@@ -1,0 +1,27 @@
+{
+  "name": "dlow-pet-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.3.13",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run --cwd apps/desktop dev",
+    "desktop": "bun scripts/desktop.ts dev",
+    "build": "bun scripts/build-runtime.ts && bun run --cwd apps/desktop build",
+    "desktop:build": "bun scripts/desktop.ts build --bundles app",
+    "typecheck": "bun run --cwd apps/desktop typecheck && tsc -p packages/agent-adapter/tsconfig.json --noEmit",
+    "test": "bun test packages tests",
+    "runtime:dev": "node --experimental-strip-types packages/agent-adapter/src/server.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.0"
+  }
+}

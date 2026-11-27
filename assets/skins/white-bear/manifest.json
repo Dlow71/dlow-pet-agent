@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "dlow.white-bear",
+  "name": "白熊",
+  "renderer": "sprite-v1",
+  "atlas": "/skins/white-bear/idle.png",
+  "cellWidth": 627,
+  "cellHeight": 627,
+  "columns": 2,
+  "crop": { "x": 154, "y": 58, "width": 320, "height": 488 },
+  "animations": { "idle": { "frames": [0, 1, 2, 3], "durations": [3400, 90, 120, 800] } },
+  "attribution": "Artwork supplied by the project owner on 2026-11-27; redistribution license pending."
+}

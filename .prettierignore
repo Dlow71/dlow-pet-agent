@@ -1,0 +1,9 @@
+.research/
+.local/
+node_modules/
+dist/
+target/
+**/gen/
+**/resources/
+bun.lock
+docs/product-plan.md

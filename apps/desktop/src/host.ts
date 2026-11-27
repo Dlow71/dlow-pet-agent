@@ -1,0 +1,158 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type { DomainEvent, HostSnapshot, Reminder, Settings } from '@dlow-pet/contracts';
+
+export const native = isTauri();
+const PREVIEW_KEY = 'dlow-pet-offline-preview-v1';
+
+function initialPreview(): HostSnapshot {
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  return {
+    settings: {
+      provider: { baseUrl: 'https://www.dlowapi.me/v1', model: 'gpt-6.1-sol', hasApiKey: false },
+      petSize: 160,
+      reducedMotion: false,
+      language: 'zh',
+      activeSkin: 'dlow.white-bear',
+    },
+    reminders: [],
+    sessions: [{ id, title: '', createdAt: now, updatedAt: now, messages: [] }],
+    activeSessionId: id,
+    runtime: { state: 'stopped' },
+    run: null,
+  };
+}
+
+function preview(): HostSnapshot {
+  try {
+    const stored = localStorage.getItem(PREVIEW_KEY);
+    if (stored) return JSON.parse(stored);
+  } catch {
+    /* A cleared browser store starts a new offline preview. */
+  }
+  const value = initialPreview();
+  localStorage.setItem(PREVIEW_KEY, JSON.stringify(value));
+  return value;
+}
+
+function savePreview(value: HostSnapshot): void {
+  localStorage.setItem(PREVIEW_KEY, JSON.stringify(value));
+  window.dispatchEvent(new Event('preview-changed'));
+}
+
+export async function snapshot(): Promise<HostSnapshot> {
+  return native ? invoke('get_snapshot') : preview();
+}
+
+export async function command<T = void>(
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
+  if (native) return invoke<T>(name, args);
+  const state = preview();
+  let result: unknown;
+  switch (name) {
+    case 'create_reminder': {
+      const title = String(args.title).trim();
+      const dueAt = Number(args.dueAt);
+      if (!title || title.length > 200 || !Number.isFinite(dueAt) || dueAt <= Date.now())
+        throw new Error('Choose a title and a future reminder time');
+      const reminder: Reminder = {
+        id: String(args.operationId),
+        title,
+        dueAt,
+        status: 'pending',
+        revision: 1,
+        createdAt: Date.now(),
+      };
+      const existing = state.reminders.find((item) => item.id === reminder.id);
+      if (!existing) state.reminders.push(reminder);
+      result = existing ?? reminder;
+      break;
+    }
+    case 'update_reminder': {
+      const reminder = state.reminders.find((item) => item.id === args.id);
+      if (!reminder || reminder.revision !== args.revision)
+        throw new Error('Reminder changed; refresh and try again');
+      reminder.status =
+        args.action === 'snooze'
+          ? 'pending'
+          : args.action === 'complete'
+            ? 'completed'
+            : 'cancelled';
+      if (args.action === 'snooze') reminder.dueAt = Date.now() + 600_000;
+      reminder.revision++;
+      break;
+    }
+    case 'save_settings': {
+      if (args.apiKey) throw new Error('Use the desktop app to save credentials securely');
+      state.settings = {
+        ...(args.settings as Settings),
+        provider: { ...(args.settings as Settings).provider, hasApiKey: false },
+      };
+      break;
+    }
+    case 'create_session': {
+      const id = crypto.randomUUID();
+      state.sessions.unshift({
+        id,
+        title: '',
+        messages: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      state.activeSessionId = id;
+      result = id;
+      break;
+    }
+    case 'select_session':
+      state.activeSessionId = String(args.id);
+      break;
+    case 'open_window':
+      window.open(`/?view=${args.kind}`, '_blank', 'noopener');
+      return undefined as T;
+    case 'stop_runtime':
+      break;
+    default:
+      throw new Error('This action requires the desktop application');
+  }
+  savePreview(state);
+  return result as T;
+}
+
+export async function subscribe(
+  onChange: () => void,
+  onDomain: (event: DomainEvent) => void,
+): Promise<() => void> {
+  if (native) {
+    const unlisten = await Promise.all([
+      listen('host-changed', onChange),
+      listen<DomainEvent>('domain-event', (event) => onDomain(event.payload)),
+      listen('quit-blocked', () =>
+        window.dispatchEvent(
+          new CustomEvent('app-error', { detail: 'Stop the current task before quitting' }),
+        ),
+      ),
+    ]);
+    return () => unlisten.forEach((fn) => fn());
+  }
+  window.addEventListener('preview-changed', onChange);
+  window.addEventListener('storage', onChange);
+  const timer = window.setInterval(() => {
+    const value = preview();
+    let changed = false;
+    for (const reminder of value.reminders) {
+      if (reminder.status === 'pending' && reminder.dueAt <= Date.now()) {
+        reminder.status = 'due';
+        changed = true;
+      }
+    }
+    if (changed) savePreview(value);
+  }, 1000);
+  return () => {
+    window.removeEventListener('preview-changed', onChange);
+    window.removeEventListener('storage', onChange);
+    clearInterval(timer);
+  };
+}
