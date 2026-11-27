@@ -30,6 +30,7 @@ pub struct Runtime {
     pub pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>,
     pub status: Mutex<RuntimeStatus>,
     pub last_activity: Mutex<i64>,
+    browsers: Mutex<HashMap<u32, u64>>,
 }
 
 impl Runtime {
@@ -43,6 +44,36 @@ impl Runtime {
                 ..Default::default()
             }),
             last_activity: Mutex::new(now_ms()),
+            browsers: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn register_browser(&self, pid: u32) -> Result<(), String> {
+        #[cfg(unix)]
+        {
+            if unsafe { libc::getpgid(pid as i32) } != pid as i32 {
+                return Err("Browser is not in its own process group".into());
+            }
+            let start = process_start(pid).ok_or("Cannot verify the browser process identity")?;
+            self.browsers.lock().unwrap().insert(pid, start);
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = pid;
+        }
+        Ok(())
+    }
+
+    pub fn cleanup_browsers(&self) {
+        #[cfg(unix)]
+        for (pid, start) in self.browsers.lock().unwrap().drain() {
+            if process_start(pid) == Some(start)
+                && unsafe { libc::getpgid(pid as i32) } == pid as i32
+            {
+                unsafe {
+                    libc::kill(-(pid as i32), libc::SIGTERM);
+                }
+            }
         }
     }
 
@@ -115,6 +146,7 @@ impl Runtime {
             .current_dir(&state.data_dir)
             .env_clear()
             .env("NODE_NO_WARNINGS", "1")
+            .env("DLOW_PET_RESOURCE_DIR", &resources)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -149,7 +181,7 @@ impl Runtime {
         tauri::async_runtime::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                if line.len() > 2_000_000 {
+                if line.len() > 24 * 1024 * 1024 {
                     break;
                 }
                 let Ok(message) = serde_json::from_str::<Value>(&line) else {
@@ -176,18 +208,22 @@ impl Runtime {
                         }
                     }
                     Some("tool") => {
-                        let result = state.execute_tool(&message);
-                        let response = match result {
-                            Ok(result) => {
-                                json!({"kind":"tool-result","id":message["id"],"ok":true,"result":result})
-                            }
-                            Err(error) => {
-                                json!({"kind":"tool-result","id":message["id"],"ok":false,"error":error})
-                            }
-                        };
-                        let _ = state.runtime.write(&response).await;
-                        state.reminder_changed.notify_one();
-                        let _ = app.emit("host-changed", ());
+                        let state = Arc::clone(&state);
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let result = state.execute_capability(&app, &message).await;
+                            let response = match result {
+                                Ok(result) => {
+                                    json!({"kind":"tool-result","id":message["id"],"ok":true,"result":result})
+                                }
+                                Err(error) => {
+                                    json!({"kind":"tool-result","id":message["id"],"ok":false,"error":error})
+                                }
+                            };
+                            let _ = state.runtime.write(&response).await;
+                            state.reminder_changed.notify_one();
+                            let _ = app.emit("host-changed", ());
+                        });
                     }
                     Some("event") => {
                         let event = &message["event"];
@@ -208,6 +244,9 @@ impl Runtime {
                             }
                             state.runtime.status.lock().unwrap().state = "ready".into();
                             *state.runtime.last_activity.lock().unwrap() = now_ms();
+                            if let Some(id) = event["runId"].as_str() {
+                                state.end_task_permissions(id);
+                            }
                         }
                         let _ = app.emit("domain-event", event);
                         if event_type != "message.delta" {
@@ -228,6 +267,7 @@ impl Runtime {
                 }
             };
             if unexpected {
+                state.runtime.cleanup_browsers();
                 if let Some(run) = state.run.lock().unwrap().as_mut() {
                     if matches!(run.status.as_str(), "running" | "starting") {
                         run.status = "interrupted".into();
@@ -264,6 +304,7 @@ impl Runtime {
             }
         }
         *state.runtime.stdin.lock().await = None;
+        state.runtime.cleanup_browsers();
         *state.runtime.status.lock().unwrap() = RuntimeStatus {
             state: "stopped".into(),
             ..Default::default()
@@ -271,4 +312,28 @@ impl Runtime {
         let _ = app.emit("host-changed", ());
         Ok(())
     }
+}
+
+#[cfg(target_os = "macos")]
+fn process_start(pid: u32) -> Option<u64> {
+    unsafe extern "C" {
+        fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut libc::c_void) -> i32;
+    }
+    let mut usage = [0u64; 12];
+    if unsafe { proc_pid_rusage(pid as i32, 0, usage.as_mut_ptr().cast()) } == 0 {
+        Some(usage[10])
+    } else {
+        None
+    }
+}
+#[cfg(target_os = "linux")]
+fn process_start(pid: u32) -> Option<u64> {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()?
+        .rsplit_once(") ")?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
 }

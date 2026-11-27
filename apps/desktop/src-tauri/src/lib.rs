@@ -1,9 +1,14 @@
+pub mod assets;
+mod capabilities;
 mod runtime;
 pub mod store;
 
+use assets::FileVault;
+use capabilities::{choose_files, open_asset, resolve_approval, PendingApproval};
 use runtime::Runtime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::{
     path::PathBuf,
     sync::{
@@ -45,6 +50,9 @@ pub struct AppState {
     reminder_changed: tokio::sync::Notify,
     has_key: AtomicBool,
     admission: tokio::sync::Mutex<()>,
+    vault: FileVault,
+    approvals: Mutex<HashMap<String, PendingApproval>>,
+    decisions: Mutex<HashMap<String, bool>>,
 }
 
 impl AppState {
@@ -61,14 +69,15 @@ impl AppState {
             .map(|value|serde_json::from_str::<Value>(&value)).transpose().map_err(|e|e.to_string())?
             .unwrap_or(json!({"provider":{"baseUrl":"https://www.dlowapi.me/v1","model":"gpt-6.1-sol","hasApiKey":false},"petSize":160,"reducedMotion":false,"language":"zh","activeSkin":"dlow.white-bear"}));
         settings["provider"]["hasApiKey"] = json!(self.has_key.load(Ordering::Relaxed));
-        Ok(settings)
-    }
-
-    fn execute_tool(&self, request: &Value) -> Result<Value, String> {
-        if !self.is_busy() {
-            return Err("No active task is authorized to call a tool".into());
+        if !settings["capabilities"].is_object() {
+            settings["capabilities"] = json!({"office":true,"browser":true});
         }
-        self.store.lock().unwrap().execute_tool(request, now_ms())
+        for name in ["office", "browser"] {
+            if !settings["capabilities"][name].is_boolean() {
+                settings["capabilities"][name] = json!(true);
+            }
+        }
+        Ok(settings)
     }
 
     fn snapshot(&self) -> Result<Value, String> {
@@ -116,9 +125,17 @@ impl AppState {
         }
         let run = self.run.lock().unwrap().clone();
         let runtime = self.runtime.status.lock().unwrap().clone();
+        let assets = self.vault.list(&self.store.lock().unwrap())?;
+        let approvals: Vec<_> = self
+            .approvals
+            .lock()
+            .unwrap()
+            .values()
+            .map(|pending| pending.public.clone())
+            .collect();
         Ok(
             json!({"settings":settings,"reminders":reminders,"sessions":sessions,"activeSessionId":active_id,
-            "runtime":runtime,"run":run}),
+            "runtime":runtime,"run":run,"assets":assets,"approvals":approvals}),
         )
     }
 }
@@ -231,7 +248,8 @@ fn save_settings(
     let stored = json!({
         "provider":{"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"],"hasApiKey":state.has_key.load(Ordering::Relaxed)},
         "petSize":pet_size,"language":settings["language"],"activeSkin":"dlow.white-bear",
-        "reducedMotion":settings["reducedMotion"].as_bool().unwrap_or(false)
+        "reducedMotion":settings["reducedMotion"].as_bool().unwrap_or(false),
+        "capabilities":{"office":settings["capabilities"]["office"].as_bool().unwrap_or(true),"browser":settings["capabilities"]["browser"].as_bool().unwrap_or(true)}
     });
     state
         .store
@@ -284,6 +302,7 @@ async fn send_message(
     session_id: String,
     message: String,
     request_id: String,
+    attachment_ids: Option<Vec<String>>,
 ) -> Result<RunSnapshot, String> {
     let _admission = state.admission.lock().await;
     if message.trim().is_empty() || message.chars().count() > 16_000 {
@@ -295,6 +314,21 @@ async fn send_message(
     let api_key = credential()?
         .get_password()
         .map_err(|_| "Configure your API key in settings first")?;
+    let ids = attachment_ids.unwrap_or_default();
+    if ids.len() > 4 {
+        return Err("Attach at most four files to a message".into());
+    }
+    let attachments: Vec<_> = {
+        let store = state.store.lock().unwrap();
+        ids.iter()
+            .map(|id| {
+                state
+                    .vault
+                    .read(&store, id, &session_id)
+                    .map(|(asset, _)| asset)
+            })
+            .collect::<Result<_, _>>()?
+    };
     {
         let mut run = state.run.lock().unwrap();
         if let Some(current) = run.as_ref() {
@@ -351,7 +385,7 @@ async fn send_message(
     let result=async {
         Runtime::ensure(&state,&app).await?;
         state.runtime.request("submit",json!({"sessionId":session_id,"message":message.trim(),"requestId":request_id,
-            "apiKey":api_key,"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"]})).await?;
+            "apiKey":api_key,"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"],"capabilities":settings["capabilities"],"attachments":attachments})).await?;
         Ok::<(),String>(())
     }.await;
     let mut current = state.run.lock().unwrap();
@@ -366,7 +400,12 @@ async fn send_message(
         }
         Err(error) => {
             run.status = "failed".into();
-            run.error = Some(error);
+            run.error = Some(error.clone());
+            let mut status = state.runtime.status.lock().unwrap();
+            if status.state == "starting" {
+                status.state = "failed".into();
+                status.error = Some(error);
+            }
         }
     }
     state
@@ -540,6 +579,11 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let state = Arc::new(AppState {
         store: Mutex::new(store),
         runtime: Runtime::new(),
+        vault: FileVault {
+            root: data_dir.join("files"),
+        },
+        approvals: Mutex::new(HashMap::new()),
+        decisions: Mutex::new(HashMap::new()),
         data_dir,
         run: Mutex::new(None),
         reminder_changed: tokio::sync::Notify::new(),
@@ -697,6 +741,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(setup_app)
         .on_window_event(|window, event| {
             if window.label() == "pet" {
@@ -720,7 +766,10 @@ pub fn run() {
             open_window,
             set_pet_visible,
             set_pet_passthrough,
-            quit_app
+            quit_app,
+            resolve_approval,
+            choose_files,
+            open_asset
         ])
         .build(tauri::generate_context!())
         .expect("Cannot initialize Dlow Pet")
@@ -728,6 +777,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 save_pet_position(app);
                 let state = app.state::<Arc<AppState>>();
+                state.runtime.cleanup_browsers();
                 if let Ok(mut child) = state.runtime.child.try_lock() {
                     if let Some(process) = child.as_mut() {
                         let _ = process.start_kill();

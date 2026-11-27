@@ -8,9 +8,7 @@ target/
 !.env.example
 .DS_Store
 *.log
-apps/desktop/src-tauri/resources/node*
-apps/desktop/src-tauri/resources/runtime.mjs
-apps/desktop/src-tauri/resources/licenses/
+apps/desktop/src-tauri/resources/
 apps/desktop/src-tauri/gen/
 test-results/
 playwright-report/

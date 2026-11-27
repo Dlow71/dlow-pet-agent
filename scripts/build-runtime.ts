@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 const root = resolve(import.meta.dir, '..');
 const output = resolve(root, 'apps/desktop/src-tauri/resources');
 await mkdir(output, { recursive: true });
+await import('./prepare-browser');
 await build({
   entryPoints: [resolve(root, 'packages/agent-adapter/src/server.ts')],
   outfile: resolve(output, 'runtime.mjs'),
@@ -16,6 +17,7 @@ await build({
   target: 'node22',
   sourcemap: false,
   minify: true,
+  external: ['playwright-core'],
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
   },

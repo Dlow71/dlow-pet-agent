@@ -40,7 +40,8 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["resources/runtime.mjs", "resources/node*", "resources/licenses/*"],
+    "resources": { "resources/": "resources/" },
+    "windows": { "webviewInstallMode": { "type": "offlineInstaller", "silent": true } },
     "macOS": { "minimumSystemVersion": "12.0" }
   }
 }

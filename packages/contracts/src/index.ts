@@ -1,6 +1,8 @@
 export const PROTOCOL_VERSION = 1;
 
 export type PetState = 'idle' | 'thinking' | 'working' | 'attention' | 'happy' | 'error';
+export type CapabilityId = 'office' | 'browser';
+export type CapabilitySettings = Record<CapabilityId, boolean>;
 export type RunStatus =
   'idle' | 'starting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
@@ -25,6 +27,7 @@ export interface Settings {
   reducedMotion: boolean;
   language: 'zh' | 'en';
   activeSkin: string;
+  capabilities: CapabilitySettings;
 }
 
 export interface ChatMessage {
@@ -33,6 +36,25 @@ export interface ChatMessage {
   text: string;
   createdAt: number;
   status?: 'streaming' | 'committed' | 'failed';
+}
+
+export interface Asset {
+  id: string;
+  sessionId: string;
+  name: string;
+  kind: 'attachment' | 'artifact' | 'screen';
+  extension: string;
+  size: number;
+  createdAt: number;
+  extractedText?: string;
+}
+
+export interface Approval {
+  id: string;
+  runId: string;
+  capability: CapabilityId;
+  summary: string;
+  createdAt: number;
 }
 
 export interface Session {
@@ -63,6 +85,8 @@ export interface HostSnapshot {
   activeSessionId: string;
   runtime: RuntimeStatus;
   run: RunSnapshot | null;
+  assets: Asset[];
+  approvals: Approval[];
 }
 
 export interface DomainEvent {

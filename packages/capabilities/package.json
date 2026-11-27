@@ -1,0 +1,21 @@
+{
+  "name": "@dlow-pet/capabilities",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@dlow-pet/contracts": "workspace:*",
+    "@earendil-works/pi-agent-core": "1.6.1",
+    "@xmldom/xmldom": "^0.9.12",
+    "docx": "^9.16.1",
+    "exceljs": "^4.4.0",
+    "fflate": "^0.8.3",
+    "playwright-core": "1.65.1",
+    "pptxgenjs": "^4.0.1",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/yauzl": "^3.4.0"
+  }
+}

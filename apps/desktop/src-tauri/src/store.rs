@@ -79,7 +79,14 @@ impl Store {
              CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL
              );
-             PRAGMA user_version=1;",
+             CREATE TABLE IF NOT EXISTS assets (
+                id TEXT PRIMARY KEY, session_id TEXT NOT NULL, name TEXT NOT NULL,
+                kind TEXT NOT NULL, extension TEXT NOT NULL, path TEXT NOT NULL,
+                size INTEGER NOT NULL, sha256 TEXT NOT NULL, created_at INTEGER NOT NULL,
+                operation_id TEXT UNIQUE, extracted_text TEXT
+             );
+             CREATE INDEX IF NOT EXISTS assets_session ON assets(session_id,created_at);
+             PRAGMA user_version=2;",
             )
             .map_err(|e| e.to_string())?;
         Ok(store)

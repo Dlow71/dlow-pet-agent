@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@dlow-pet/capabilities": "workspace:*",
     "@dlow-pet/contracts": "workspace:*",
     "@earendil-works/pi-agent-core": "1.6.1",
     "@earendil-works/pi-ai": "1.6.1"

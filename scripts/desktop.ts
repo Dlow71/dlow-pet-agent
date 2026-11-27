@@ -4,6 +4,7 @@ import { resolve, delimiter, join } from 'node:path';
 
 const root = resolve(import.meta.dir, '..');
 const args = process.argv.slice(2);
+if(args[0]==='build'&&!args.includes('--bundles'))args.push('--bundles',process.platform==='darwin'?'app':'nsis');
 if (args[0] === 'dev') await import('./build-runtime');
 const child = spawn(process.execPath, ['run', 'tauri', ...args], {
   cwd: join(root, 'apps/desktop'),
