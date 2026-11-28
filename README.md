@@ -4,6 +4,8 @@
 
 独立于 New API 仓库。DlowAPI / New API 通过兼容 API 接入，不随客户端运行或分发其服务端。
 
+已完成内容、当前实现边界和后续待办的详细汇总见 [项目进展与后续计划](PROJECT_STATUS.md)。
+
 ## v0.2 预览范围
 
 - **Office 与文本文件**：选择 DOCX、XLSX、PPTX、TXT、MD、CSV、JSON；在应用内预览文字/单元格；模型可修改 Word/PPT 文字、Excel 单元格，或按简单模板生成真实可编辑文件。结果另存副本，原文件保持不变。无需安装 Office、Python 或解析工具。
