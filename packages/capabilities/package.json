@@ -3,7 +3,10 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./office": "./src/office.ts"
+  },
   "dependencies": {
     "@dlow-pet/contracts": "workspace:*",
     "@earendil-works/pi-agent-core": "1.6.1",

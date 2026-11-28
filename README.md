@@ -1,70 +1,77 @@
 # Dlow Pet Agent
 
-一个本地优先的桌面 AI 伙伴。桌宠、气泡聊天和工作台共用会话；提醒由 Rust 宿主独立保存和调度，AI 引擎按需运行。
+本地优先的白熊桌面 Agent。桌宠、随手聊、桌面控制台与 Pi Web 网页工作台共用同一套会话和任务。提醒由 Rust 独立调度，模型与浏览器按需运行。
 
-本仓库独立于 New API。DlowAPI / New API 作为可选的 OpenAI 兼容模型服务，通过 API 接入。
+独立于 New API 仓库。DlowAPI / New API 通过兼容 API 接入，不随客户端运行或分发其服务端。
 
-## 当前交付
+## v0.2 预览范围
 
-这是 **M0 技术原型**，不是完整发行版。
+- **Office 与文本文件**：选择 DOCX、XLSX、PPTX、TXT、MD、CSV、JSON；在应用内预览文字/单元格；模型可修改 Word/PPT 文字、Excel 单元格，或按简单模板生成真实可编辑文件。结果另存副本，原文件保持不变。无需安装 Office、Python 或解析工具。
+- **专用浏览器**：随包内置固定 Playwright / Chrome for Testing 运行包，支持访问网页、读取内容、填写输入框、点击和滚动。使用独立浏览会话，不接管用户的日常浏览器。站点访问与写入按任务授权；提交、保存、删除等操作单独确认。密码由用户在浏览器中输入。
+- **Pi Web 核心界面适配**：使用固定上游版本的 ChatInput、MessageView 与国际化组件，网页通过受保护的本机服务连接同一个 Rust 宿主与 Pi Runtime。见 [适配范围](docs/adr-0002-web-and-capabilities.md)。不额外启动第二个 Agent 引擎。
+- **可选账户**：密码、2FA 或账户访问令牌登录 New API，读取本人钱包及各份订阅的用量、剩余、到期和恢复信息。不登录仍可使用本地功能和自己的模型 API。模型 Key 限额可单独查询，未设 Key 上限不会被显示成无限钱包余额。
+- **桌宠与提醒**：透明白熊、眨眼、拖动、托盘、隐藏、整窗穿透与恢复；本地单次提醒、完成、延后、取消和重启补偿。
+- **蓝色品牌**：浅蓝、青蓝、深海蓝；中文与英文界面；白熊皮肤独立于任务、数据与权限。
 
-- Tauri 2 + Rust 桌面宿主，透明置顶白熊、四帧眨眼、拖动、托盘、隐藏、整窗穿透与恢复。
-- React 工作台与小聊天窗口，使用同一个会话和执行入口。
-- SQLite 单次提醒，手动创建、模型工具创建、完成、延后十分钟、取消与重启后的到期补偿。
-- Pi Agent Core 受控运行时：流式对话、停止、单任务互斥、请求去重、本地会话保存、工具与时间预算。
-- 只有 `create_reminder` 和 `list_reminders` 两个工具。没有 Shell、插件自动加载、任意文件或 MCP 入口。
-- 密钥存储在系统凭据库中。前端不保存密钥，Node 通过私有标准输入管道按需获取密钥。
-- 运行包内包含 Node 和 Pi 适配层，应用不要求使用者安装 Node。
-- 中文、英文界面，减少动态效果与角色大小设置。
+本版本是开发预览。通用桌面鼠标键盘控制、屏幕翻译、Coding Agent、社区插件安装、周期提醒、皮肤导入、更新回退与正式发行签名尚未交付。截图翻译后移，不采用依赖用户安装 OCR 的路线。
 
-皮肤导入、文件工具、周期提醒、全局快捷键、外部浏览器工作台、自动更新、正式签名和 Windows 实机验证仍待完成。
+## 普通用户使用
 
-## 开发
+macOS 提供应用包，Windows 目标是单个正常安装程序。Node、浏览器与文件处理组件由构建流程装入应用；用户不运行终端、不安装开发工具或 Chrome。Windows 安装配置包含 WebView2 离线安装器。
 
-需要 Bun、Rust stable 和对应平台的 Tauri 原生构建工具。macOS 使用 Xcode Command Line Tools。
+当前本机验证平台是 Apple Silicon Mac；内置浏览器的最低系统要求为 macOS 13。Windows 与 Intel Mac 仍需各自构建和实机验收，不能据此宣称已全面支持。
+
+1. 启动后出现白熊，点击打开随手聊；展开图标打开 Pi Web 网页工作台。
+2. 在桌面控制台设置中填写自己的模型 API Key。默认兼容地址为 `https://www.dlowapi.me/v1`，模型可修改。
+3. 添加文件，说明要修改或生成的内容。结果以真实文件卡片展示，可预览、导出或用默认应用打开。
+4. 需要查看账户余额和订阅时再选择登录。账户登录和模型密钥独立，不会自动创建用户 API Key。
+
+网页密码登录若被站点的人机验证策略拦截，可先在其官网完成登录，再用本人账户访问令牌连接。账户访问令牌与模型 `sk-` 密钥不同。
+
+## 开发与构建
+
+开发机需要 Bun、Node **22.22.0**、Rust stable 与平台原生构建工具；终端用户不需要这些组件。macOS 使用 Xcode Command Line Tools。
 
 ```sh
 bun install --frozen-lockfile
-bun run dev             # 浏览器中的离线 UI 预览，不提供 AI 或原生桌面功能
-bun run desktop         # 原生桌宠，自动准备运行包
-```
-
-首启只显示桌宠。点击白熊打开随手聊；下方展开图标打开工作台；托盘可以显示、恢复点击或退出。
-
-也可以给应用二进制传入 `--workbench`，直接打开工作台。
-
-在设置中填写 Base URL、模型名与自己的 API Key。默认地址为 `https://www.dlowapi.me/v1`，可修改为其他兼容接口。测试连接只查询模型列表；发送消息会产生相应模型服务费用。
-
-```sh
 bun run typecheck
-bun run build
+bun run build       # 首次从官方源准备固定浏览器；构建生产 UI、运行包与许可清单
 bun run test
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
-bun run desktop:build
+bun run desktop     # 原生开发
+bun run dev         # 离线 UI 预览，不连接账户或模型
 ```
 
-macOS 应用输出到 `apps/desktop/src-tauri/target/release/bundle/macos/Dlow Pet.app`。开发脚本会在子进程 PATH 中查找 `~/.cargo/bin`，不会修改 shell 配置。
+保留已有 M0 安装包时使用：
 
-浏览器预览中的提醒保存在该浏览器的本地存储中，只有页面打开时才调度，且不与原生应用数据混用。正式提醒验收必须在原生应用中完成。
+```sh
+bun run desktop:preview
+```
 
-## 本地数据与执行边界
+该命令生成 `apps/desktop/src-tauri/target/release/bundle/macos/Dlow Pet Preview.app`，使用独立标识与数据目录，不覆盖正在运行的 `Dlow Pet.app`。初次启动会只读导入旧版的模型设置，并将已有密钥安全迁移到预览版的凭据命名空间；不会复制或修改旧版对话、提醒和账号登录。
 
-- Rust：应用数据目录中的 `companion.sqlite`，保存提醒、设置、任务和会话索引。
-- Node：同目录 `sessions/*.json`，原子写入对话与工具记录。Rust 只读取其 UI 投影。
-- 系统凭据库：服务 `com.dlow.pet-agent`、账户 `model-provider`，不随项目或应用包分发。
-- Node 随任务按需启动，无任务五分钟后关闭；关闭 AI 引擎不影响已经保存的提醒。
-- 只管理本应用创建的 Node 进程。Runtime 没有公开 HTTP 监听端口，前端不能获得通用进程或文件执行入口。
-- 应用完全退出或机器休眠期间不保证准点提醒，恢复后显示错过的提醒。数据库去重不等同于操作系统通知严格只投递一次。
-- 原型会保留中断任务并拒绝自动重跑，需要新建会话继续，避免未知结果的工具被重复执行。
+`bun run desktop:build` 构建通常名称的应用（macOS 为 app，Windows 为 nsis），仅在准备替换开发构建时使用。网页客户端使用生产构建，修改页面后运行 `bun run build` 更新网页资源。
 
-联调时可以通过 `DLOW_PET_DATA_DIR` 指定独立测试目录；不要把真实密钥放进该目录或仓库。
+## 数据与权限
 
-## 设计与下一步
+- Rust 独占写入 `companion.sqlite`：提醒、设置、任务、会话索引和文件记录。
+- Node 独占写入 `sessions/*.json`：消息、工具记录、请求去重与已加载能力。中断任务不自动重跑；当前预览版要求新建会话继续。
+- 导入文件复制为应用内不可变快照，按会话隔离；产物位于应用私有文件库，只有真实写入并登记后才显示文件卡片。
+- 密钥和账户会话存储在系统凭据库中。模型密钥绑定到规范化的接口地址与应用变体；修改地址不会把旧 Key 自动发给新服务。账号登录与模型 Key 分开管理。
+- Host / Runtime 使用私有 stdin/stdout。网页只监听 `127.0.0.1`，通过一次性开启链接、短期 HttpOnly 会话、实例专属 Cookie 路径和严格 Host/Origin 检查访问固定产品命令；没有任意进程、目录或终端接口。
+- 工具按需加载。没有任务且无活跃网页交互五分钟后关闭 Runtime；网页 SSE 订阅本身不续命。浏览器跟随 Runtime 关闭，只清理已登记的自有进程。
+- 应用运行时，模型断网或 Runtime 关闭不影响保存好的提醒。退出、关机、休眠期间错过的提醒在恢复后显示。
 
-- [原始产品规划](docs/product-plan.md)
-- [运行时路线决策](docs/adr-0001-controlled-runtime.md)
-- [阶段验收记录](docs/m0-verification.md)
-- [皮肤素材来源](assets/skins/white-bear/ATTRIBUTION.md)
+文件最多 8 MiB，一次最多四个。Office 预览为文字/单元格内容，不是完整页面排版渲染；修改范围是文字与常规单元格，复杂公式、图表编辑、扫描件和旧版 DOC/XLS/PPT 转换不在当前范围。浏览器新窗口、下载和复杂网站流程仍需继续完善。
+
+联调可用 `DLOW_PET_DATA_DIR` 指向隔离数据目录。生成资源、浏览器构建缓存和验证数据被 Git 忽略；不要在其中保存真实凭据文件。
+
+## 依据
+
+- [产品规划](docs/product-plan.md)
+- [受控 Runtime 决策](docs/adr-0001-controlled-runtime.md)
+- [网页、能力与账户接入决策](docs/adr-0002-web-and-capabilities.md)
+- [M0 历史验收](docs/m0-verification.md)
+- [v0.2 验证记录](docs/v0.2-verification.md)
+- [皮肤来源](assets/skins/white-bear/ATTRIBUTION.md)
 - [第三方说明](THIRD_PARTY_NOTICES.md)
-
-下一阶段依次补齐：更完整的提醒恢复策略与周期规则 → 授权文本文件工具与真实产物 → 皮肤包导入协议 → Windows 验证与发行准备。

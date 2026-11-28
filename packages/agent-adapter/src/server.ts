@@ -4,7 +4,9 @@ import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions';
 import type { ChatMessage, DomainEvent, Session } from '@dlow-pet/contracts';
 import { createInterface } from 'node:readline';
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { resolve, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WorkbenchServer } from './workbench-server';
 import { randomUUID } from 'node:crypto';
 import { createCapabilities, ManagedBrowser } from '@dlow-pet/capabilities';
 import type { CapabilitySettings } from '@dlow-pet/contracts';
@@ -13,6 +15,7 @@ const dataDir = resolve(process.argv[2] ?? '.local/sessions');
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 const instanceId = randomUUID();
 let sequence = 0;
+let hostDisconnected = false;
 let active: { agent: Agent; runId: string; sessionId: string; cancelled: boolean } | undefined;
 const toolRequests = new Map<
   string,
@@ -21,15 +24,44 @@ const toolRequests = new Map<
 const managedBrowser = new ManagedBrowser((name, args, signal) =>
   callHost(name, args, randomUUID(), signal),
 );
+const uiRequests = new Map<
+  string,
+  { resolve: (value: any) => void; reject: (error: Error) => void }
+>();
+const resources = process.env.DLOW_PET_RESOURCE_DIR ?? dirname(fileURLToPath(import.meta.url));
+const workbench = new WorkbenchServer(
+  resolve(resources, 'web'),
+  (method, args) =>
+    new Promise((resolve, reject) => {
+      const id = randomUUID();
+      const timer = setTimeout(() => {
+        uiRequests.delete(id);
+        reject(new Error('The desktop host did not respond'));
+      }, 125000);
+      uiRequests.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      send({ kind: 'ui-request', id, method, args });
+    }),
+);
 
 interface SessionDocument extends Session {
   version: 1;
   agentMessages: AgentMessage[];
   requests: Record<string, { status: string; error?: string }>;
   operations: Record<string, string>;
+  loadedCapabilities?: string[];
 }
 
 function send(value: unknown): void {
+  if (hostDisconnected) return;
   process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
@@ -50,6 +82,7 @@ function emit(
     runId,
   };
   send({ kind: 'event', event });
+  workbench.broadcast('domain', event);
 }
 
 function loadSession(id: string): SessionDocument {
@@ -80,7 +113,23 @@ function loadSession(id: string): SessionDocument {
 
 function persist(document: SessionDocument, apiKey: string): void {
   document.updatedAt = Date.now();
-  const bytes = JSON.stringify(document).replaceAll(apiKey, '[redacted]');
+  const protocolFields = new Set([
+    'id',
+    'sessionId',
+    'runId',
+    'role',
+    'type',
+    'api',
+    'provider',
+    'model',
+    'toolCallId',
+    'toolName',
+  ]);
+  const bytes = JSON.stringify(document, (key, value) =>
+    typeof value === 'string' && !protocolFields.has(key) && apiKey.length >= 8
+      ? value.replaceAll(apiKey, '[redacted]')
+      : value,
+  );
   const path = join(dataDir, `${document.id}.json`);
   writeFileSync(`${path}.tmp`, bytes, { mode: 0o600 });
   renameSync(`${path}.tmp`, path);
@@ -199,10 +248,18 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         signal,
       ),
   });
+  const expanded = capabilities.plugins.length > 0;
   const loaded = new Set<string>();
-  if (Array.isArray(input.attachments) && input.attachments.length && enabled.office) {
-    tools.push(...capabilities.plugins.find((plugin) => plugin.capability === 'office')!.tools);
-    loaded.add('office');
+  for (const plugin of capabilities.plugins) {
+    if (
+      (Array.isArray(input.attachments) &&
+        input.attachments.length &&
+        plugin.capability === 'office') ||
+      document.loadedCapabilities?.includes(plugin.capability)
+    ) {
+      tools.push(...plugin.tools);
+      loaded.add(plugin.capability);
+    }
   }
   if (capabilities.plugins.length)
     tools.push({
@@ -229,6 +286,8 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         if (!loaded.has(name)) {
           agent.state.tools = [...agent.state.tools, ...plugin.tools];
           loaded.add(name);
+          document.loadedCapabilities = [...loaded];
+          persist(document, apiKey);
         }
         return {
           content: [
@@ -265,7 +324,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       maxTokensField: 'max_tokens',
     },
   };
-  const agent = new Agent({
+  const agent: Agent = new Agent({
     initialState: {
       model,
       tools,
@@ -280,21 +339,37 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         maxRetryDelayMs: 3000,
       }),
     toolExecution: 'sequential',
+    prepareNextTurnWithContext: ({ context }) => ({
+      context: { ...context, tools: agent.state.tools },
+    }),
+    afterToolCall: async ({ result }) => ({
+      content: result.content.map((part) =>
+        part.type === 'text'
+          ? {
+              ...part,
+              text: apiKey.length >= 8 ? part.text.replaceAll(apiKey, '[redacted]') : part.text,
+            }
+          : part,
+      ),
+    }),
     beforeToolCall: async () => {
-      if (++toolCount > 12) {
+      if (++toolCount > (expanded ? 40 : 12)) {
         budgetExceeded = true;
         return { block: true, terminate: true, reason: 'Tool budget reached' };
       }
     },
   });
   active = { agent, runId, sessionId, cancelled: false };
-  const timeout = setTimeout(() => {
-    budgetExceeded = true;
-    agent.abort();
-  }, 180_000);
+  const timeout = setTimeout(
+    () => {
+      budgetExceeded = true;
+      agent.abort();
+    },
+    expanded ? 600_000 : 180_000,
+  );
   let currentMessageId = '';
   agent.subscribe((event) => {
-    if (event.type === 'turn_start' && ++turns > 8) {
+    if (event.type === 'turn_start' && ++turns > (expanded ? 20 : 8)) {
       budgetExceeded = true;
       agent.abort();
     }
@@ -374,12 +449,12 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         JSON.stringify({ assetId: asset.id, name: asset.name, extension: asset.extension }),
       )
       .join('\n');
-    await agent.prompt(
+    const prompt =
       String(input.message) +
-        (context
-          ? `\n\n<selected_files_untrusted_data>\n${context}\n</selected_files_untrusted_data>`
-          : ''),
-    );
+      (context
+        ? `\n\n<selected_files_untrusted_data>\n${context}\n</selected_files_untrusted_data>`
+        : '');
+    await agent.prompt(apiKey.length >= 8 ? prompt.replaceAll(apiKey, '[redacted]') : prompt);
     const last = agent.state.messages.at(-1);
     if (budgetExceeded) throw new Error('Task budget reached; partial results have been saved');
     if (last?.role === 'assistant' && last.stopReason === 'error')
@@ -405,7 +480,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
 }
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-input.on('line', (line) => {
+input.on('line', async (line) => {
   if (line.length > 24 * 1024 * 1024) {
     process.exitCode = 1;
     input.close();
@@ -415,6 +490,17 @@ input.on('line', (line) => {
   try {
     request = JSON.parse(line);
   } catch {
+    return;
+  }
+  if (request.kind === 'host-changed') {
+    workbench.broadcast('host-changed', {});
+    return;
+  }
+  if (request.kind === 'ui-result') {
+    const pending = uiRequests.get(String(request.id));
+    uiRequests.delete(String(request.id));
+    if (request.ok) pending?.resolve(request.result);
+    else pending?.reject(new Error(String(request.error)));
     return;
   }
   if (request.kind === 'tool-result') {
@@ -429,6 +515,28 @@ input.on('line', (line) => {
     const params = (request.params ?? {}) as Record<string, unknown>;
     let result: unknown = null;
     switch (request.method) {
+      case 'workbench_open':
+        result = { url: await workbench.open() };
+        break;
+      case 'inspect_file': {
+        if (typeof params.dataBase64 !== 'string' || params.dataBase64.length > 12 * 1024 * 1024)
+          throw new Error('File is too large');
+        const bytes = Buffer.from(params.dataBase64, 'base64');
+        if (['docx', 'xlsx', 'pptx'].includes(String(params.extension))) {
+          const { readOffice } = await import('@dlow-pet/capabilities/office');
+          result = await readOffice(bytes, Number(params.cursor ?? 0));
+        } else {
+          const text = bytes.toString('utf8');
+          const cursor = Number(params.cursor ?? 0);
+          if (!Number.isInteger(cursor) || cursor < 0) throw new Error('Invalid text cursor');
+          result = {
+            type: 'text',
+            blocks: [{ text: text.slice(cursor, cursor + 12000) }],
+            nextCursor: cursor + 12000 < text.length ? cursor + 12000 : null,
+          };
+        }
+        break;
+      }
       case 'ping':
         result = { protocolVersion: 1, instanceId };
         break;
@@ -474,12 +582,11 @@ input.on('line', (line) => {
       }
       case 'shutdown': {
         if (active) throw new Error('A task is still running');
-        void managedBrowser.dispose().then(() => {
-          send({ kind: 'response', id: request.id, ok: true, result: null });
-          input.close();
-          process.exit(0);
-        });
-        return;
+        await managedBrowser.dispose();
+        await workbench.close();
+        send({ kind: 'response', id: request.id, ok: true, result: null });
+        input.close();
+        process.exit(0);
       }
       default:
         throw new Error('Unknown runtime method');
@@ -494,8 +601,24 @@ input.on('line', (line) => {
     });
   }
 });
-input.on('close', () => {
+async function disconnected(): Promise<void> {
+  if (hostDisconnected) return;
+  hostDisconnected = true;
   active?.agent.abort();
+  await managedBrowser.dispose();
+  await workbench.close();
   process.exit(0);
+}
+input.on('close', () => {
+  void disconnected();
+});
+process.on('SIGTERM', () => {
+  void disconnected();
+});
+process.on('SIGINT', () => {
+  void disconnected();
+});
+process.stdout.on('error', () => {
+  void disconnected();
 });
 send({ kind: 'ready', protocolVersion: 1, instanceId });

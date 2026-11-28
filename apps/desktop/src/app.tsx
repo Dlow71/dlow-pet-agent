@@ -30,16 +30,23 @@ import {
   Square,
   Sun,
   X,
+  Files,
+  UserRound,
+  Paperclip,
+  Globe,
 } from 'lucide-react';
-import type { Reminder, Settings } from '@dlow-pet/contracts';
+import type { Reminder, Settings, Asset } from '@dlow-pet/contracts';
+import { FileCards, FilePreview, ApprovalCards, AccountPanel } from './components/product-panels';
 import { PetCanvas } from './components/pet-canvas';
 import { native } from './host';
 import { useHost, type Host } from './use-host';
 
-type Tab = 'overview' | 'chat' | 'reminders' | 'appearance' | 'settings';
+type Tab = 'overview' | 'chat' | 'files' | 'account' | 'reminders' | 'appearance' | 'settings';
 const navigation = [
   { id: 'overview', label: 'Overview', icon: Home },
   { id: 'chat', label: 'Conversations', icon: MessageCircle },
+  { id: 'files', label: 'Files', icon: Files },
+  { id: 'account', label: 'Account', icon: UserRound },
   { id: 'reminders', label: 'Reminders', icon: Bell },
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'settings', label: 'Settings', icon: Settings2 },
@@ -126,6 +133,23 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const [reminderOpen, setReminderOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [toast, setToast] = useState('');
+  const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
+  const [previewFile, setPreviewFile] = useState<Asset>();
+  const [importing, setImporting] = useState(false);
+  useEffect(() => setSelectedFiles([]), [state.activeSessionId]);
+  const chooseFiles = async () => {
+    setImporting(true);
+    try {
+      const files = await host.act<Asset[]>('choose_files', { sessionId: state.activeSessionId });
+      if (files?.length) {
+        setSelectedFiles(files.map((file) => file.id));
+        setTab('chat');
+      }
+    } catch {
+    } finally {
+      setImporting(false);
+    }
+  };
   const pending = state.reminders.filter(
     (reminder) => reminder.status === 'pending' || reminder.status === 'due',
   );
@@ -172,7 +196,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             {t('New conversation')}
             <span>↗</span>
           </button>
-          <nav aria-label="Main navigation">
+          <nav aria-label={t('Main navigation')}>
             {navigation.map((item) => (
               <button
                 key={item.id}
@@ -215,7 +239,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               <span>{t('Saved locally')}</span>
               <span className="status-dot" />
             </div>
-            <small>v0.1.0 · Alpha</small>
+            <small>v0.2.0 · Alpha</small>
           </div>
         </aside>
       )}
@@ -250,12 +274,24 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               <IconButton
                 label={t('Open workbench')}
                 onClick={() => {
-                  void host.act('open_window', { kind: 'workbench' }).catch(() => {});
+                  void host.act('open_web_workbench').catch(() => {});
                 }}
               >
                 <Expand size={16} />
               </IconButton>
             ) : (
+              <button
+                className="button small"
+                disabled={!native}
+                onClick={() => {
+                  void host.act('open_web_workbench').catch(() => {});
+                }}
+              >
+                <Globe size={14} />
+                {t('Open Pi Web')}
+              </button>
+            )}
+            {!panel && (
               <span className="local-label">
                 <Leaf size={14} />
                 {t('Saved locally')}
@@ -264,6 +300,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           </div>
         </header>
         <main className={`page page-${tab}`}>
+          {tab !== 'chat' && <ApprovalCards host={host} />}
           {tab === 'overview' && (
             <>
               <div className="page-intro">
@@ -419,8 +456,54 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               setDraft={setDraft}
               openSettings={() => setTab('settings')}
               busy={busy}
+              selectedFiles={selectedFiles}
+              clearFiles={() => setSelectedFiles([])}
+              chooseFiles={() => void chooseFiles()}
+              importing={importing}
+              onPreview={setPreviewFile}
             />
           )}
+          {tab === 'files' && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">{t('Files and outputs')}</div>
+                  <h1>{t('Real files. Ready to use.')}</h1>
+                  <p>
+                    {t(
+                      'Read and edit Word, Excel and PowerPoint files without installing Office. Originals stay untouched.',
+                    )}
+                  </p>
+                </div>
+                <button
+                  className="button primary"
+                  disabled={!native || importing}
+                  onClick={() => void chooseFiles()}
+                >
+                  {importing ? (
+                    <LoaderCircle size={15} className="spin" />
+                  ) : (
+                    <Paperclip size={15} />
+                  )}{' '}
+                  {t('Add files')}
+                </button>
+              </div>
+              <FileCards
+                host={host}
+                assets={state.assets.filter((file) => file.sessionId === state.activeSessionId)}
+                onPreview={setPreviewFile}
+              />
+              {!state.assets.some((file) => file.sessionId === state.activeSessionId) && (
+                <div className="empty-large">
+                  <Files size={32} />
+                  <h3>{t('Bring a document. Leave with a result.')}</h3>
+                  <p>{t('Select up to four files, 8 MiB each, then tell Bear what to change.')}</p>
+                </div>
+              )}
+              <p className="fine-print">DOCX · XLSX · PPTX · TXT · MD · CSV · JSON</p>
+            </>
+          )}
+          {tab === 'account' && <AccountPanel host={host} />}
           {tab === 'reminders' && (
             <>
               <div className="page-heading">
@@ -575,6 +658,9 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           }}
         />
       )}
+      {previewFile && (
+        <FilePreview host={host} asset={previewFile} onClose={() => setPreviewFile(undefined)} />
+      )}
       {toast && (
         <div className="success-toast" role="status">
           <Check size={17} />
@@ -591,18 +677,29 @@ function Chat({
   setDraft,
   openSettings,
   busy,
+  selectedFiles,
+  clearFiles,
+  chooseFiles,
+  importing,
+  onPreview,
 }: {
   host: Host;
   draft: string;
   setDraft: (value: string) => void;
   openSettings: () => void;
   busy: boolean;
+  selectedFiles: string[];
+  clearFiles: () => void;
+  chooseFiles: () => void;
+  importing: boolean;
+  onPreview: (asset: Asset) => void;
 }) {
   const { t } = useTranslation();
   const state = host.state!;
   const session = state.sessions.find((item) => item.id === state.activeSessionId);
   const end = useRef<HTMLDivElement>(null);
   const [sending, setSending] = useState(false);
+  const request = useRef<{ text: string; session: string; id: string } | undefined>(undefined);
   const configured = state.settings.provider.hasApiKey;
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end', behavior: 'instant' });
@@ -614,14 +711,23 @@ function Chat({
       return;
     }
     const text = draft;
+    if (
+      !request.current ||
+      request.current.text !== text ||
+      request.current.session !== state.activeSessionId
+    )
+      request.current = { text, session: state.activeSessionId, id: crypto.randomUUID() };
     setSending(true);
     try {
       await host.act('send_message', {
         sessionId: state.activeSessionId,
         message: text,
-        requestId: crypto.randomUUID(),
+        requestId: request.current.id,
+        attachmentIds: selectedFiles,
       });
       setDraft('');
+      clearFiles();
+      request.current = undefined;
     } catch {
       /* Keep the user's unsent draft. */
     } finally {
@@ -630,6 +736,7 @@ function Chat({
   };
   return (
     <div className="chat-layout">
+      <ApprovalCards host={host} />
       <div className="chat-heading">
         <div>
           <h2>{session?.title || t('Conversations')}</h2>
@@ -685,7 +792,14 @@ function Chat({
                   )}
                 </div>
                 <div className="message-text">
-                  {message.text || <span className="thinking-dots">•••</span>}
+                  {message.role === 'tool' ? (
+                    <details className="tool-details">
+                      <summary>{t('Local tool')}</summary>
+                      <pre>{message.text}</pre>
+                    </details>
+                  ) : (
+                    message.text || <span className="thinking-dots">•••</span>
+                  )}
                 </div>
               </div>
             </article>
@@ -698,10 +812,39 @@ function Chat({
         </div>
       )}
       <div className="composer-area">
+        {!!selectedFiles.length && (
+          <div className="selected-files">
+            {selectedFiles.map((id) => {
+              const file = state.assets.find((file) => file.id === id);
+              return file ? (
+                <button type="button" key={id} onClick={() => onPreview(file)}>
+                  <Files size={13} />
+                  {file.name}
+                </button>
+              ) : null;
+            })}
+            <button type="button" onClick={clearFiles} aria-label={t('Remove selected files')}>
+              <X size={13} />
+            </button>
+          </div>
+        )}
+        <FileCards
+          host={host}
+          assets={state.assets
+            .filter((file) => file.sessionId === state.activeSessionId && file.kind === 'artifact')
+            .slice(0, 3)}
+          onPreview={onPreview}
+        />
         {busy && (
           <div className="run-status">
             <LoaderCircle size={13} className="spin" />
-            {t(host.activity === 'working' ? 'Using a local tool…' : 'Thinking…')}
+            {t(
+              state.approvals.length
+                ? 'Waiting for your permission…'
+                : host.activity === 'working'
+                  ? 'Using a local tool…'
+                  : 'Thinking…',
+            )}
             <button
               className="text-button"
               onClick={() => {
@@ -736,6 +879,16 @@ function Chat({
           />
           <div className="composer-bottom">
             <span>
+              <button
+                type="button"
+                className="icon-button"
+                disabled={!native || importing}
+                aria-label={t('Add files')}
+                title={t('Add files')}
+                onClick={chooseFiles}
+              >
+                {importing ? <LoaderCircle size={15} className="spin" /> : <Paperclip size={16} />}
+              </button>
               <ShieldCheck size={13} />
               {t(configured ? 'Saved locally' : 'Model not configured')}
             </span>
@@ -1101,6 +1254,48 @@ function SettingsPage({ host, onSaved }: { host: Host; onSaved: () => void }) {
             </select>
           </label>
         </section>
+        <section className="card settings-card capability-settings">
+          <div className="settings-section-title">
+            <span className="setting-icon">
+              <Files size={18} />
+            </span>
+            <div>
+              <h2>{t('Built-in tools, ready when needed.')}</h2>
+              <p>{t('Capabilities load on demand; access stays under your control.')}</p>
+            </div>
+          </div>
+          {(
+            [
+              {
+                id: 'office',
+                label: 'Office files',
+                detail: 'Read and create editable documents without extra software.',
+              },
+              {
+                id: 'browser',
+                label: 'Dedicated browser',
+                detail: 'The browser engine is included in the app and starts only when used.',
+              },
+            ] as const
+          ).map((item) => (
+            <label className="capability-toggle" key={item.id}>
+              <span>
+                <strong>{t(item.label)}</strong>
+                <small>{t(item.detail)}</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.capabilities[item.id]}
+                onChange={(event) =>
+                  setSettings({
+                    ...settings,
+                    capabilities: { ...settings.capabilities, [item.id]: event.target.checked },
+                  })
+                }
+              />
+            </label>
+          ))}
+        </section>
         <div className="settings-save">
           <button className="button primary" disabled={saving} type="submit">
             {saving ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
@@ -1269,7 +1464,7 @@ function Pet({ host }: { host: Host }) {
         <IconButton
           label={t('Open workbench')}
           onClick={() => {
-            void host.act('open_window', { kind: 'workbench' }).catch(() => {});
+            void host.act('open_web_workbench').catch(() => {});
           }}
         >
           <Expand size={16} />

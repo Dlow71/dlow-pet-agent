@@ -17,6 +17,7 @@ export class ManagedBrowser {
   private page?: Page;
   private references = new Map<string, ElementHandle>();
   private generation = 0;
+  private closing?: Promise<void>;
 
   constructor(
     private bridge: HostBridge,
@@ -25,6 +26,7 @@ export class ManagedBrowser {
 
   private async ensure(signal?: AbortSignal): Promise<Page> {
     signal?.throwIfAborted();
+    if (this.closing) await this.closing;
     if (this.page && !this.page.isClosed()) return this.page;
     if (this.server) await this.dispose();
     const { chromium } = await import('playwright-core');
@@ -40,6 +42,7 @@ export class ManagedBrowser {
       if (!existsSync(executable)) throw new Error('The bundled browser executable is missing');
       this.server = await chromium.launchServer({
         executablePath: executable,
+        chromiumSandbox: true,
         headless: this.options.headless ?? false,
         host: '127.0.0.1',
         port: 0,
@@ -66,7 +69,14 @@ export class ManagedBrowser {
     } catch (error) {
       await this.dispose();
       throw new Error(
-        `Cannot start the built-in browser. Reinstall the complete Dlow Pet application. ${error instanceof Error ? error.message.slice(0, 160) : ''}`,
+        `Cannot start the built-in browser. Reinstall the complete Dlow Pet application. ${
+          error instanceof Error
+            ? error.message
+                .split('\n', 1)[0]
+                .replace(/wss?:\/\/\S+/g, '[local transport]')
+                .slice(0, 160)
+            : ''
+        }`,
       );
     }
   }
@@ -108,6 +118,17 @@ export class ManagedBrowser {
   async inspect(signal?: AbortSignal): Promise<Record<string, unknown>> {
     const page = await this.ensure(signal);
     signal?.throwIfAborted();
+    if (/^https?:/.test(page.url()))
+      await this.bridge(
+        'request_approval',
+        {
+          capability: 'browser',
+          origin: new URL(page.url()).origin,
+          access: 'read',
+          summary: `Read: ${page.url()}`,
+        },
+        signal,
+      );
     this.invalidateReferences();
     const candidates = page.locator(
       'a:visible,button:visible,input:visible,textarea:visible,select:visible,[role="button"]:visible,[role="textbox"]:visible',
@@ -121,6 +142,12 @@ export class ManagedBrowser {
       const details = await element.evaluate((node) => {
         const element = node as HTMLElement;
         const input = node as HTMLInputElement;
+        const sensitive =
+          input.type === 'password' ||
+          /one-time-code/i.test(input.autocomplete) ||
+          /password|secret|api.?key|token|密钥|密码|验证码|otp/i.test(
+            `${input.name} ${element.getAttribute('aria-label') ?? ''}`,
+          );
         return {
           tag: element.tagName.toLowerCase(),
           role: element.getAttribute('role'),
@@ -133,7 +160,8 @@ export class ManagedBrowser {
             ''
           ).slice(0, 180),
           type: input.type ?? '',
-          ...(input.type !== 'password' && typeof input.value === 'string'
+          ...(element.tagName === 'A' ? { href: (element as HTMLAnchorElement).href } : {}),
+          ...(!sensitive && typeof input.value === 'string'
             ? { value: input.value.slice(0, 300) }
             : {}),
         };
@@ -173,24 +201,65 @@ export class ManagedBrowser {
         const element = this.references.get(String(args.ref));
         if (!element || !(await element.evaluate((node) => node.isConnected)))
           throw new Error('The element ref is stale. Inspect the page again.');
+        if (
+          action === 'fill' &&
+          (await element.evaluate((node) => (node as HTMLInputElement).type === 'password'))
+        )
+          throw new Error(
+            'Enter passwords yourself in the dedicated browser. The agent does not fill password fields.',
+          );
         const label = await element.evaluate((node) =>
           (
-            node.getAttribute('aria-label') ||
+            (node as Element).getAttribute('aria-label') ||
             (node as HTMLElement).innerText ||
             (node as HTMLInputElement).placeholder ||
-            node.tagName
+            (node as Element).tagName
           ).slice(0, 180),
         );
+        const target = await element.evaluate((node) => ({
+          href: (node as HTMLAnchorElement).href,
+          submit:
+            (node as HTMLButtonElement).type === 'submit' && !!(node as HTMLButtonElement).form,
+        }));
+        const actionUrl = page.url();
+        if (
+          action === 'click' &&
+          target.href &&
+          !/^https?:/i.test(target.href) &&
+          !target.href.startsWith('javascript:')
+        )
+          throw new Error(
+            'External application and local-file links are not exposed by browser tools',
+          );
+        const critical =
+          action === 'click' &&
+          (target.submit ||
+            /delete|remove|erase|discard|send|submit|publish|pay|purchase|buy|checkout|transfer|confirm|authoriz|grant|reset|save|删除|清空|发送|提交|发布|付款|支付|购买|转账|确认|授权|重置|保存/i.test(
+              label,
+            ));
         await this.bridge(
           'request_approval',
           {
             capability: 'browser',
-            origin: new URL(page.url()).origin,
-            summary: `${action === 'click' ? 'Click' : 'Fill'}: ${label}\n${page.url()}`,
+            origin: new URL(actionUrl).origin,
+            access: critical ? 'action' : 'write',
+            summary: `${action === 'click' ? 'Click' : 'Fill'}: ${label}\n${actionUrl}`,
           },
           signal,
         );
         signal?.throwIfAborted();
+        const currentLabel = await element.evaluate((node) =>
+          (
+            (node as Element).getAttribute('aria-label') ||
+            (node as HTMLElement).innerText ||
+            (node as HTMLInputElement).placeholder ||
+            (node as Element).tagName
+          ).slice(0, 180),
+        );
+        if (currentLabel !== label || page.url() !== actionUrl)
+          throw new Error(
+            'The target changed while waiting for permission. Inspect the page again.',
+          );
         if (action === 'click') await element.click({ timeout: 10_000 });
         else {
           if (typeof args.text !== 'string' || args.text.length > 4000)
@@ -212,12 +281,34 @@ export class ManagedBrowser {
   }
 
   async dispose(): Promise<void> {
+    if (this.closing) return this.closing;
     this.invalidateReferences();
     const server = this.server;
     this.server = undefined;
     this.page = undefined;
     this.context = undefined;
     this.browser = undefined;
-    if (server) await server.close().catch(() => server.kill().catch(() => {}));
+    if (server) {
+      this.closing = (async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            server.close().catch(() => server.kill()),
+            new Promise<void>((resolve) => {
+              timer = setTimeout(() => {
+                void server
+                  .kill()
+                  .catch(() => {})
+                  .then(resolve);
+              }, 3000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+          this.closing = undefined;
+        }
+      })();
+      return this.closing;
+    }
   }
 }

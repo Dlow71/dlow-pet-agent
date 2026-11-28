@@ -55,6 +55,7 @@ export interface Approval {
   capability: CapabilityId;
   summary: string;
   createdAt: number;
+  once?: boolean;
 }
 
 export interface Session {
@@ -87,6 +88,31 @@ export interface HostSnapshot {
   run: RunSnapshot | null;
   assets: Asset[];
   approvals: Approval[];
+  account: AccountView;
+}
+
+export interface AccountView {
+  status: 'signed_out' | 'saved' | 'signed_in' | 'needs_2fa' | 'error';
+  baseUrl: string;
+  user?: { id: number; username?: string; displayName?: string } | null;
+  wallet?: { remainingQuota: number; usedQuota?: number; requestCount?: number } | null;
+  display: { kind: string; quotaPerUnit?: number | null; symbol: string; rate: number };
+  subscriptions: {
+    id: number;
+    title: string;
+    status: string;
+    totalQuota: number;
+    usedQuota: number;
+    remainingQuota?: number | null;
+    remainingPercent?: number | null;
+    unlimited: boolean;
+    endsAt?: number | null;
+    resetPeriod: string;
+    nextResetAt?: number | null;
+  }[];
+  subscriptionError?: string | null;
+  error?: string | null;
+  fetchedAt?: number | null;
 }
 
 export interface DomainEvent {

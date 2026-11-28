@@ -1,10 +1,21 @@
+pub mod account;
 pub mod assets;
 mod capabilities;
+mod credentials;
 mod runtime;
 pub mod store;
+mod web;
+use credentials::ModelCredentials;
 
+use account::{
+    account_connect, account_login, account_logout, account_refresh, account_verify,
+    provider_usage, AccountState,
+};
 use assets::FileVault;
-use capabilities::{choose_files, open_asset, resolve_approval, PendingApproval};
+use capabilities::{
+    choose_files, export_asset, open_asset, preview_asset, resolve_approval, upload_asset,
+    PendingApproval,
+};
 use runtime::Runtime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -21,10 +32,11 @@ use store::{Reminder, Store};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_notification::NotificationExt;
 use uuid::Uuid;
+use web::{get_transcript, open_web_workbench};
 
 pub fn now_ms() -> i64 {
     SystemTime::now()
@@ -49,10 +61,12 @@ pub struct AppState {
     run: Mutex<Option<RunSnapshot>>,
     reminder_changed: tokio::sync::Notify,
     has_key: AtomicBool,
+    credentials: ModelCredentials,
     admission: tokio::sync::Mutex<()>,
     vault: FileVault,
     approvals: Mutex<HashMap<String, PendingApproval>>,
     decisions: Mutex<HashMap<String, bool>>,
+    account: AccountState,
 }
 
 impl AppState {
@@ -135,14 +149,9 @@ impl AppState {
             .collect();
         Ok(
             json!({"settings":settings,"reminders":reminders,"sessions":sessions,"activeSessionId":active_id,
-            "runtime":runtime,"run":run,"assets":assets,"approvals":approvals}),
+            "runtime":runtime,"run":run,"assets":assets,"approvals":approvals,"account":self.account.view.lock().unwrap().clone()}),
         )
     }
-}
-
-fn credential() -> Result<keyring::Entry, String> {
-    keyring::Entry::new("com.dlow.pet-agent", "model-provider")
-        .map_err(|e| format!("System credential store is unavailable: {e}"))
 }
 
 #[tauri::command]
@@ -239,11 +248,29 @@ fn save_settings(
         if key.len() > 8192 {
             return Err("API key is too long".into());
         }
-        credential()?
+        state
+            .credentials
+            .entry(
+                settings["provider"]["baseUrl"]
+                    .as_str()
+                    .ok_or("Missing model URL")?,
+            )?
             .set_password(key.trim())
             .map_err(|e| format!("Cannot save the API key securely: {e}"))?;
         state.has_key.store(true, Ordering::Relaxed);
     }
+    state.has_key.store(
+        state
+            .credentials
+            .entry(
+                settings["provider"]["baseUrl"]
+                    .as_str()
+                    .ok_or("Missing model URL")?,
+            )?
+            .get_password()
+            .is_ok(),
+        Ordering::Relaxed,
+    );
     settings["provider"]["hasApiKey"] = json!(state.has_key.load(Ordering::Relaxed));
     let stored = json!({
         "provider":{"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"],"hasApiKey":state.has_key.load(Ordering::Relaxed)},
@@ -311,7 +338,13 @@ async fn send_message(
     Uuid::parse_str(&request_id).map_err(|_| "Invalid request ID")?;
     Uuid::parse_str(&session_id).map_err(|_| "Invalid session ID")?;
     let settings = state.settings()?;
-    let api_key = credential()?
+    let api_key = state
+        .credentials
+        .entry(
+            settings["provider"]["baseUrl"]
+                .as_str()
+                .ok_or("Missing model URL")?,
+        )?
         .get_password()
         .map_err(|_| "Configure your API key in settings first")?;
     let ids = attachment_ids.unwrap_or_default();
@@ -446,7 +479,13 @@ async fn stop_runtime(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result
 #[tauri::command]
 async fn test_connection(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     let settings = state.settings()?;
-    let key = credential()?
+    let key = state
+        .credentials
+        .entry(
+            settings["provider"]["baseUrl"]
+                .as_str()
+                .ok_or("Missing model URL")?,
+        )?
         .get_password()
         .map_err(|_| "Configure an API key first")?;
     let base = settings["provider"]["baseUrl"]
@@ -576,6 +615,33 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             .set("activeSessionId", &id)
             .map_err(std::io::Error::other)?;
     }
+    let credential_service = app.config().identifier.clone();
+    let model_credentials = ModelCredentials::new(credential_service.clone());
+    let legacy_database = if credential_service != "com.dlow.pet-agent"
+        && std::env::var_os("DLOW_PET_DATA_DIR").is_none()
+    {
+        app.path()
+            .app_data_dir()?
+            .parent()
+            .map(|parent| parent.join("com.dlow.pet-agent/companion.sqlite"))
+    } else {
+        None
+    };
+    let _ = model_credentials.migrate(&store, legacy_database.as_deref());
+    let configured = store
+        .get("settings")
+        .ok()
+        .flatten()
+        .and_then(|data| serde_json::from_str::<Value>(&data).ok());
+    let configured_base = configured
+        .as_ref()
+        .and_then(|data| data["provider"]["baseUrl"].as_str())
+        .unwrap_or("https://www.dlowapi.me/v1");
+    let has_model_key = model_credentials
+        .entry(configured_base)
+        .ok()
+        .and_then(|entry| entry.get_password().ok())
+        .is_some();
     let state = Arc::new(AppState {
         store: Mutex::new(store),
         runtime: Runtime::new(),
@@ -584,17 +650,22 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         },
         approvals: Mutex::new(HashMap::new()),
         decisions: Mutex::new(HashMap::new()),
+        account: AccountState::new(credential_service),
+        credentials: model_credentials,
         data_dir,
         run: Mutex::new(None),
         reminder_changed: tokio::sync::Notify::new(),
         admission: tokio::sync::Mutex::new(()),
-        has_key: AtomicBool::new(
-            credential()
-                .and_then(|entry| entry.get_password().map_err(|e| e.to_string()))
-                .is_ok(),
-        ),
+        has_key: AtomicBool::new(has_model_key),
     });
     app.manage(Arc::clone(&state));
+    let signals = Arc::clone(&state);
+    app.listen("host-changed", move |_| {
+        let state = Arc::clone(&signals);
+        tauri::async_runtime::spawn(async move {
+            let _ = state.runtime.write(&json!({"kind":"host-changed"})).await;
+        });
+    });
     let show = MenuItem::with_id(app, "show", "显示白熊 / Show pet", true, None::<&str>)?;
     let workbench = MenuItem::with_id(
         app,
@@ -769,7 +840,18 @@ pub fn run() {
             quit_app,
             resolve_approval,
             choose_files,
-            open_asset
+            open_asset,
+            account_login,
+            account_verify,
+            account_connect,
+            account_refresh,
+            account_logout,
+            provider_usage,
+            preview_asset,
+            upload_asset,
+            export_asset,
+            open_web_workbench,
+            get_transcript
         ])
         .build(tauri::generate_context!())
         .expect("Cannot initialize Dlow Pet")

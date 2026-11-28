@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, copyFileSync, constants, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -15,11 +15,15 @@ class RuntimeClient {
   private pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private observers = new Set<() => void>();
 
-  constructor(readonly directory: string) {
+  constructor(
+    readonly directory: string,
+    resources = resolve('apps/desktop/src-tauri/resources'),
+    toolResult?: (message: any) => unknown,
+  ) {
     this.process = spawn(
-      'node',
-      [resolve('apps/desktop/src-tauri/resources/runtime.mjs'), directory],
-      { stdio: 'pipe' },
+      resolve(resources, process.platform === 'win32' ? 'node.exe' : 'node'),
+      [resolve(resources, 'runtime.mjs'), directory],
+      { stdio: 'pipe', env: { DLOW_PET_RESOURCE_DIR: resources } },
     );
     let buffer = '';
     this.process.stdout.on('data', (chunk) => {
@@ -41,12 +45,14 @@ class RuntimeClient {
             kind: 'tool-result',
             id: message.id,
             ok: true,
-            result: {
-              id: 'fixture-reminder',
-              title: message.args.title,
-              dueAt: 1900000000000,
-              status: 'pending',
-            },
+            result: toolResult
+              ? toolResult(message)
+              : {
+                  id: 'fixture-reminder',
+                  title: message.args.title,
+                  dueAt: 1900000000000,
+                  status: 'pending',
+                },
           });
         }
         for (const notify of this.observers) notify();
@@ -92,6 +98,107 @@ class RuntimeClient {
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   while (cleanups.length) cleanups.pop()!();
+});
+
+test('compiled runtime loads Office tools on demand and creates an editable file using only bundled Node and JavaScript', async () => {
+  const portable = mkdtempSync(join(tmpdir(), 'dlow-portable-'));
+  const data = mkdtempSync(join(tmpdir(), 'dlow-portable-data-'));
+  const resources = resolve('apps/desktop/src-tauri/resources');
+  copyFileSync(
+    join(resources, process.platform === 'win32' ? 'node.exe' : 'node'),
+    join(portable, process.platform === 'win32' ? 'node.exe' : 'node'),
+    constants.COPYFILE_FICLONE,
+  );
+  copyFileSync(join(resources, 'runtime.mjs'), join(portable, 'runtime.mjs'));
+  const output = join(data, 'report.docx');
+  let writes = 0;
+  const runtime = new RuntimeClient(data, portable, (message) => {
+    if (message.name === 'check_capability') return { allowed: true };
+    if (message.name === 'create_artifact') {
+      writes++;
+      writeFileSync(output, Buffer.from(message.args.dataBase64, 'base64'));
+      return { id: 'fixture-output', name: message.args.name, kind: 'artifact' };
+    }
+    throw new Error('Unexpected host tool');
+  });
+  cleanups.push(() => {
+    runtime.close();
+    rmSync(portable, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true });
+  });
+  let calls = 0;
+  const baseUrl = await provider((body, response) => {
+    calls++;
+    const names = body.tools.map((tool: any) => tool.function.name);
+    if (!names.includes('create_office')) {
+      chunk(response, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'load-office',
+            type: 'function',
+            function: { name: 'load_capability', arguments: '{"capability":"office"}' },
+          },
+        ],
+      });
+      chunk(response, {}, 'tool_calls');
+      finish(response);
+    } else if (
+      !body.messages.some(
+        (message: any) =>
+          message.role === 'tool' && String(message.content).includes('fixture-output'),
+      )
+    ) {
+      chunk(response, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'create-office',
+            type: 'function',
+            function: {
+              name: 'create_office',
+              arguments: JSON.stringify({
+                format: 'docx',
+                outputName: 'report.docx',
+                title: 'Portable report',
+                paragraphs: ['Created without Python or Office.'],
+              }),
+            },
+          },
+        ],
+      });
+      chunk(response, {}, 'tool_calls');
+      finish(response);
+    } else {
+      chunk(response, { role: 'assistant', content: 'Created the real document.' });
+      chunk(response, {}, 'stop');
+      finish(response);
+    }
+  });
+  const params = {
+    sessionId: randomUUID(),
+    requestId: randomUUID(),
+    message: 'Create a Word report',
+    apiKey: 'fixture-key',
+    baseUrl,
+    model: 'fixture-model',
+    capabilities: { office: true, browser: false },
+  };
+  await runtime.request('submit', params);
+  await runtime.until(() =>
+    runtime.events.some((event) => event.type === 'run.completed' || event.type === 'run.failed'),
+  );
+  expect(runtime.events.filter((event) => event.type === 'run.failed')).toEqual([]);
+  expect(calls).toBe(3);
+  expect(writes).toBe(1);
+  const { readOffice } = await import('../packages/capabilities/src/office');
+  expect(JSON.stringify(await readOffice(readFileSync(output)))).toContain(
+    'Created without Python or Office.',
+  );
+  await runtime.request('submit', params);
+  expect(writes).toBe(1);
 });
 
 function client(): RuntimeClient {

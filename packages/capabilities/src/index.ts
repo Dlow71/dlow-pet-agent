@@ -89,10 +89,16 @@ export function createCapabilities(context: CapabilityContext): {
           replacements: {
             type: 'array',
             maxItems: 40,
-            items: object({ find: string, replace: string, all: { type: 'boolean' } }, [
-              'find',
-              'replace',
-            ]),
+            items: object(
+              {
+                find: string,
+                replace: string,
+                all: { type: 'boolean' },
+                part: string,
+                paragraph: { type: 'integer', minimum: 0 },
+              },
+              ['find', 'replace'],
+            ),
           },
           cells: {
             type: 'array',

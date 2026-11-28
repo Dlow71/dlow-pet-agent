@@ -1,6 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { DomainEvent, HostSnapshot, Reminder, Settings } from '@dlow-pet/contracts';
+import { webWorkbench, webInvoke, webSubscribe } from './web-client';
+export { webWorkbench } from './web-client';
 
 export const native = isTauri();
 const PREVIEW_KEY = 'dlow-pet-offline-preview-v1';
@@ -15,19 +17,35 @@ function initialPreview(): HostSnapshot {
       reducedMotion: false,
       language: 'zh',
       activeSkin: 'dlow.white-bear',
+      capabilities: { office: true, browser: true },
     },
     reminders: [],
     sessions: [{ id, title: '', createdAt: now, updatedAt: now, messages: [] }],
     activeSessionId: id,
     runtime: { state: 'stopped' },
     run: null,
+    assets: [],
+    approvals: [],
+    account: {
+      status: 'signed_out',
+      baseUrl: 'https://www.dlowapi.me',
+      display: { kind: 'QUOTA', quotaPerUnit: null, symbol: '', rate: 1 },
+      subscriptions: [],
+    },
   };
 }
 
 function preview(): HostSnapshot {
   try {
     const stored = localStorage.getItem(PREVIEW_KEY);
-    if (stored) return JSON.parse(stored);
+    if (stored) {
+      const value = JSON.parse(stored) as HostSnapshot;
+      value.assets ??= [];
+      value.approvals ??= [];
+      value.settings.capabilities ??= { office: true, browser: true };
+      value.account ??= initialPreview().account;
+      return value;
+    }
   } catch {
     /* A cleared browser store starts a new offline preview. */
   }
@@ -42,7 +60,7 @@ function savePreview(value: HostSnapshot): void {
 }
 
 export async function snapshot(): Promise<HostSnapshot> {
-  return native ? invoke('get_snapshot') : preview();
+  return native ? invoke('get_snapshot') : webWorkbench ? webInvoke('get_snapshot') : preview();
 }
 
 export async function command<T = void>(
@@ -50,6 +68,7 @@ export async function command<T = void>(
   args: Record<string, unknown> = {},
 ): Promise<T> {
   if (native) return invoke<T>(name, args);
+  if (webWorkbench) return webInvoke<T>(name, args);
   const state = preview();
   let result: unknown;
   switch (name) {
@@ -125,6 +144,7 @@ export async function subscribe(
   onChange: () => void,
   onDomain: (event: DomainEvent) => void,
 ): Promise<() => void> {
+  if (webWorkbench) return webSubscribe(onChange, onDomain);
   if (native) {
     const unlisten = await Promise.all([
       listen('host-changed', onChange),

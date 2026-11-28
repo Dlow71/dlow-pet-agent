@@ -111,179 +111,210 @@ impl Runtime {
         }
     }
 
-    pub async fn ensure(state: &Arc<AppState>, app: &AppHandle) -> Result<(), String> {
-        let mut child = state.runtime.child.lock().await;
-        if let Some(process) = child.as_mut() {
-            if process.try_wait().map_err(|e| e.to_string())?.is_none() {
-                return Ok(());
+    pub fn ensure<'a>(
+        state: &'a Arc<AppState>,
+        app: &'a AppHandle,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async move {
+            let mut child = state.runtime.child.lock().await;
+            if let Some(process) = child.as_mut() {
+                if process.try_wait().map_err(|e| e.to_string())?.is_none() {
+                    return Ok(());
+                }
             }
-        }
-        *state.runtime.status.lock().unwrap() = RuntimeStatus {
-            state: "starting".into(),
-            ..Default::default()
-        };
-        let _ = app.emit("host-changed", ());
-        let resources = if cfg!(debug_assertions) {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources")
-        } else {
-            app.path()
-                .resource_dir()
-                .map_err(|e| e.to_string())?
-                .join("resources")
-        };
-        let node = resources.join(if cfg!(windows) { "node.exe" } else { "node" });
-        let script = resources.join("runtime.mjs");
-        if !node.is_file() || !script.is_file() {
-            return Err(
+            *state.runtime.status.lock().unwrap() = RuntimeStatus {
+                state: "starting".into(),
+                ..Default::default()
+            };
+            let _ = app.emit("host-changed", ());
+            let resources = if cfg!(debug_assertions) {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources")
+            } else {
+                app.path()
+                    .resource_dir()
+                    .map_err(|e| e.to_string())?
+                    .join("resources")
+            };
+            let node = resources.join(if cfg!(windows) { "node.exe" } else { "node" });
+            let script = resources.join("runtime.mjs");
+            if !node.is_file() || !script.is_file() {
+                return Err(
                 "Runtime package is missing. Run bun run build before starting the desktop app."
                     .into(),
             );
-        }
-        let mut command = Command::new(node);
-        command
-            .arg(script)
-            .arg(state.data_dir.join("sessions"))
-            .current_dir(&state.data_dir)
-            .env_clear()
-            .env("NODE_NO_WARNINGS", "1")
-            .env("DLOW_PET_RESOURCE_DIR", &resources)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        {
-            command.creation_flags(0x08000000);
-            for name in ["SYSTEMROOT", "WINDIR", "TEMP", "TMP"] {
-                if let Some(value) = std::env::var_os(name) {
-                    command.env(name, value);
+            }
+            let mut command = Command::new(node);
+            command
+                .arg(script)
+                .arg(state.data_dir.join("sessions"))
+                .current_dir(&state.data_dir)
+                .env_clear()
+                .env("NODE_NO_WARNINGS", "1")
+                .env("DLOW_PET_RESOURCE_DIR", &resources)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .kill_on_drop(true);
+            #[cfg(windows)]
+            {
+                command.creation_flags(0x08000000);
+                for name in ["SYSTEMROOT", "WINDIR", "TEMP", "TMP"] {
+                    if let Some(value) = std::env::var_os(name) {
+                        command.env(name, value);
+                    }
                 }
             }
-        }
-        let mut process = command
-            .spawn()
-            .map_err(|e| format!("Cannot start bundled Node runtime: {e}"))?;
-        let pid = process.id();
-        let stdout = process
-            .stdout
-            .take()
-            .ok_or("Runtime output is unavailable")?;
-        *state.runtime.stdin.lock().await = process.stdin.take();
-        *state.runtime.status.lock().unwrap() = RuntimeStatus {
-            state: "starting".into(),
-            pid,
-            error: None,
-        };
-        *state.runtime.last_activity.lock().unwrap() = now_ms();
-        *child = Some(process);
-        let state = Arc::clone(state);
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if line.len() > 24 * 1024 * 1024 {
-                    break;
-                }
-                let Ok(message) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
-                match message["kind"].as_str() {
-                    Some("ready") if message["protocolVersion"] == 1 => {
-                        state.runtime.status.lock().unwrap().state = "ready".into();
-                        let _ = app.emit("host-changed", ());
-                    }
-                    Some("response") => {
-                        if let Some(id) = message["id"].as_str() {
-                            if let Some(sender) = state.runtime.pending.lock().unwrap().remove(id) {
-                                let result = if message["ok"] == true {
-                                    Ok(message["result"].clone())
-                                } else {
-                                    Err(message["error"]
-                                        .as_str()
-                                        .unwrap_or("Runtime request failed")
-                                        .into())
-                                };
-                                let _ = sender.send(result);
-                            }
-                        }
-                    }
-                    Some("tool") => {
-                        let state = Arc::clone(&state);
-                        let app = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let result = state.execute_capability(&app, &message).await;
-                            let response = match result {
-                                Ok(result) => {
-                                    json!({"kind":"tool-result","id":message["id"],"ok":true,"result":result})
-                                }
-                                Err(error) => {
-                                    json!({"kind":"tool-result","id":message["id"],"ok":false,"error":error})
-                                }
-                            };
-                            let _ = state.runtime.write(&response).await;
-                            state.reminder_changed.notify_one();
-                            let _ = app.emit("host-changed", ());
-                        });
-                    }
-                    Some("event") => {
-                        let event = &message["event"];
-                        let event_type = event["type"].as_str().unwrap_or("");
-                        if matches!(event_type, "run.completed" | "run.failed" | "run.cancelled") {
-                            let status = event_type.trim_start_matches("run.");
-                            let mut current = state.run.lock().unwrap();
-                            if let Some(run) = current.as_mut() {
-                                if Some(run.id.as_str()) == event["runId"].as_str() {
-                                    run.status = status.into();
-                                    run.error =
-                                        event["payload"]["error"].as_str().map(str::to_string);
-                                    let _ = state.store.lock().unwrap().conn.execute(
-                                        "UPDATE runs SET status=?2,error=?3 WHERE id=?1",
-                                        rusqlite::params![run.id, run.status, run.error],
-                                    );
-                                }
-                            }
-                            state.runtime.status.lock().unwrap().state = "ready".into();
-                            *state.runtime.last_activity.lock().unwrap() = now_ms();
-                            if let Some(id) = event["runId"].as_str() {
-                                state.end_task_permissions(id);
-                            }
-                        }
-                        let _ = app.emit("domain-event", event);
-                        if event_type != "message.delta" {
-                            let _ = app.emit("host-changed", ());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            let unexpected = {
-                let mut status = state.runtime.status.lock().unwrap();
-                if status.pid == pid && status.state != "stopped" {
-                    status.state = "failed".into();
-                    status.error = Some("Agent runtime stopped unexpectedly".into());
-                    true
-                } else {
-                    false
-                }
+            let mut process = command
+                .spawn()
+                .map_err(|e| format!("Cannot start bundled Node runtime: {e}"))?;
+            let pid = process.id();
+            let stdout = process
+                .stdout
+                .take()
+                .ok_or("Runtime output is unavailable")?;
+            *state.runtime.stdin.lock().await = process.stdin.take();
+            *state.runtime.status.lock().unwrap() = RuntimeStatus {
+                state: "starting".into(),
+                pid,
+                error: None,
             };
-            if unexpected {
-                state.runtime.cleanup_browsers();
-                if let Some(run) = state.run.lock().unwrap().as_mut() {
-                    if matches!(run.status.as_str(), "running" | "starting") {
-                        run.status = "interrupted".into();
-                        let _ = state.store.lock().unwrap().conn.execute(
-                            "UPDATE runs SET status='interrupted' WHERE id=?1",
-                            [&run.id],
-                        );
+            *state.runtime.last_activity.lock().unwrap() = now_ms();
+            *child = Some(process);
+            let state = Arc::clone(state);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut lines = BufReader::new(stdout).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if line.len() > 24 * 1024 * 1024 {
+                        break;
+                    }
+                    let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                        continue;
+                    };
+                    match message["kind"].as_str() {
+                        Some("ui-request") => {
+                            let app = app.clone();
+                            let state = Arc::clone(&state);
+                            tauri::async_runtime::spawn(async move {
+                                let result = crate::web::dispatch(
+                                    &app,
+                                    message["method"].as_str().unwrap_or(""),
+                                    message["args"].clone(),
+                                )
+                                .await;
+                                let response = match result {
+                                    Ok(value) => {
+                                        json!({"kind":"ui-result","id":message["id"],"ok":true,"result":value})
+                                    }
+                                    Err(error) => {
+                                        json!({"kind":"ui-result","id":message["id"],"ok":false,"error":error})
+                                    }
+                                };
+                                let _ = state.runtime.write(&response).await;
+                            });
+                        }
+                        Some("ready") if message["protocolVersion"] == 1 => {
+                            state.runtime.status.lock().unwrap().state = "ready".into();
+                            let _ = app.emit("host-changed", ());
+                        }
+                        Some("response") => {
+                            if let Some(id) = message["id"].as_str() {
+                                if let Some(sender) =
+                                    state.runtime.pending.lock().unwrap().remove(id)
+                                {
+                                    let result = if message["ok"] == true {
+                                        Ok(message["result"].clone())
+                                    } else {
+                                        Err(message["error"]
+                                            .as_str()
+                                            .unwrap_or("Runtime request failed")
+                                            .into())
+                                    };
+                                    let _ = sender.send(result);
+                                }
+                            }
+                        }
+                        Some("tool") => {
+                            let state = Arc::clone(&state);
+                            let app = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                let result = state.execute_capability(&app, &message).await;
+                                let response = match result {
+                                    Ok(result) => {
+                                        json!({"kind":"tool-result","id":message["id"],"ok":true,"result":result})
+                                    }
+                                    Err(error) => {
+                                        json!({"kind":"tool-result","id":message["id"],"ok":false,"error":error})
+                                    }
+                                };
+                                let _ = state.runtime.write(&response).await;
+                                state.reminder_changed.notify_one();
+                                let _ = app.emit("host-changed", ());
+                            });
+                        }
+                        Some("event") => {
+                            let event = &message["event"];
+                            let event_type = event["type"].as_str().unwrap_or("");
+                            if matches!(
+                                event_type,
+                                "run.completed" | "run.failed" | "run.cancelled"
+                            ) {
+                                let status = event_type.trim_start_matches("run.");
+                                let mut current = state.run.lock().unwrap();
+                                if let Some(run) = current.as_mut() {
+                                    if Some(run.id.as_str()) == event["runId"].as_str() {
+                                        run.status = status.into();
+                                        run.error =
+                                            event["payload"]["error"].as_str().map(str::to_string);
+                                        let _ = state.store.lock().unwrap().conn.execute(
+                                            "UPDATE runs SET status=?2,error=?3 WHERE id=?1",
+                                            rusqlite::params![run.id, run.status, run.error],
+                                        );
+                                    }
+                                }
+                                state.runtime.status.lock().unwrap().state = "ready".into();
+                                *state.runtime.last_activity.lock().unwrap() = now_ms();
+                                if let Some(id) = event["runId"].as_str() {
+                                    state.end_task_permissions(id);
+                                }
+                            }
+                            let _ = app.emit("domain-event", event);
+                            if event_type != "message.delta" {
+                                let _ = app.emit("host-changed", ());
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                for (_, sender) in state.runtime.pending.lock().unwrap().drain() {
-                    let _ = sender.send(Err("Agent runtime stopped".into()));
+                let unexpected = {
+                    let mut status = state.runtime.status.lock().unwrap();
+                    if status.pid == pid && status.state != "stopped" {
+                        status.state = "failed".into();
+                        status.error = Some("Agent runtime stopped unexpectedly".into());
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if unexpected {
+                    state.runtime.cleanup_browsers();
+                    if let Some(run) = state.run.lock().unwrap().as_mut() {
+                        if matches!(run.status.as_str(), "running" | "starting") {
+                            run.status = "interrupted".into();
+                            let _ = state.store.lock().unwrap().conn.execute(
+                                "UPDATE runs SET status='interrupted' WHERE id=?1",
+                                [&run.id],
+                            );
+                        }
+                    }
+                    for (_, sender) in state.runtime.pending.lock().unwrap().drain() {
+                        let _ = sender.send(Err("Agent runtime stopped".into()));
+                    }
+                    let _ = app.emit("host-changed", ());
                 }
-                let _ = app.emit("host-changed", ());
-            }
-        });
-        Ok(())
+            });
+            Ok(())
+        })
     }
 
     pub async fn stop(state: &Arc<AppState>, app: &AppHandle) -> Result<(), String> {

@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdir, copyFile, chmod } from 'node:fs/promises';
+import { mkdir, copyFile, chmod, writeFile, readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -23,6 +23,11 @@ await build({
   },
 });
 const nodePath = execFileSync('node', ['-p', 'process.execPath'], { encoding: 'utf8' }).trim();
+const nodeVersion = execFileSync(nodePath, ['-p', 'process.versions.node'], {
+  encoding: 'utf8',
+}).trim();
+if (nodeVersion !== '22.22.0')
+  throw new Error('Use the pinned Node 22.22.0 toolchain to build the self-contained application.');
 const nodeOutput = resolve(output, process.platform === 'win32' ? 'node.exe' : 'node');
 await copyFile(nodePath, nodeOutput);
 await chmod(nodeOutput, 0o755);
@@ -42,5 +47,20 @@ await copyFile(
 await copyFile(
   resolve(root, 'assets/licenses/Pi-LICENSE.txt'),
   resolve(licenses, 'Pi-LICENSE.txt'),
+);
+await import('./prepare-licenses');
+await writeFile(
+  resolve(output, 'runtime-info.json'),
+  JSON.stringify(
+    {
+      node: nodeVersion,
+      pi: '1.6.1',
+      platform: process.platform,
+      arch: process.arch,
+      browser: JSON.parse(await readFile(resolve(output, 'browser-runtime.json'), 'utf8')),
+    },
+    null,
+    2,
+  ),
 );
 console.log(`Bundled Pi runtime and Node (${process.platform}/${process.arch}).`);

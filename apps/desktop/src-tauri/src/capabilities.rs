@@ -9,7 +9,7 @@ use std::{sync::Arc, time::Duration};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
-use tokio::{io::AsyncWriteExt, process::Command, sync::oneshot};
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
 #[derive(Clone, Serialize)]
@@ -20,6 +20,7 @@ pub struct Approval {
     pub capability: String,
     pub summary: String,
     pub created_at: i64,
+    pub once: bool,
 }
 pub struct PendingApproval {
     pub public: Approval,
@@ -79,6 +80,7 @@ impl AppState {
         scope: &str,
         summary: String,
     ) -> Result<(), String> {
+        let once = scope.starts_with("action:");
         let scope = format!("{run_id}:{capability}:{scope}");
         if let Some(allowed) = self.decisions.lock().unwrap().get(&scope).copied() {
             return if allowed {
@@ -95,6 +97,7 @@ impl AppState {
             capability: capability.into(),
             summary: summary.chars().take(1000).collect(),
             created_at: now_ms(),
+            once,
         };
         self.approvals.lock().unwrap().insert(
             id.clone(),
@@ -141,14 +144,27 @@ impl AppState {
                 {
                     return Err("Use a valid HTTP(S) origin".into());
                 }
-                let access = if args["access"] == "read" {
+                let access = if args["access"] == "action" {
+                    "action"
+                } else if args["access"] == "read" {
                     "read"
                 } else {
                     "write"
                 };
                 let detail = args["summary"].as_str().unwrap_or("Browser action");
-                self.approval(app,&run_id,"browser",&format!("{access}:{origin}"),format!("{}\n{}\n{}",if access=="read"{"允许本任务访问并读取此站点 / Allow this task to visit and read this site"}else{"允许本任务在此站点填写和点击，包括提交表单 / Allow this task to fill and click on this site, including form submissions"},origin,detail)).await?;
+                let scope = if access == "action" {
+                    format!(
+                        "action:{origin}:{}",
+                        request["operationId"]
+                            .as_str()
+                            .ok_or("Missing action identity")?
+                    )
+                } else {
+                    format!("{access}:{origin}")
+                };
+                self.approval(app,&run_id,"browser",&scope,format!("{}\n{}\n{}",if access=="read"{"允许本任务访问并读取此站点 / Allow this task to visit and read this site"}else if access=="action"{"请单独确认这次提交、保存或敏感操作 / Confirm this submission, save or sensitive action separately"}else{"允许本任务在此站点填写和点击；提交、删除等操作会另行确认 / Allow this task to fill and click; submissions and sensitive actions require separate confirmation"},origin,detail)).await?;
                 self.task_identity(request)?;
+                self.require_capability(capability)?;
                 Ok(json!({"allowed":true}))
             }
             Some("read_asset") => {
@@ -254,7 +270,7 @@ pub async fn choose_files(
     let mut imported = Vec::new();
     for file in files {
         let path = file.into_path().map_err(|_| "Choose a local file")?;
-        let mut asset = state
+        let asset = state
             .vault
             .import(&state.store.lock().unwrap(), &path, &session_id)?;
         imported.push(asset);
@@ -269,4 +285,103 @@ pub fn open_asset(app: AppHandle, state: State<Arc<AppState>>, id: String) -> Re
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn upload_asset(
+    app: AppHandle,
+    state: State<Arc<AppState>>,
+    session_id: String,
+    name: String,
+    data_base64: String,
+) -> Result<Asset, String> {
+    let store = state.store.lock().unwrap();
+    let exists: bool = store
+        .conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
+            [&session_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !exists {
+        return Err("Conversation does not exist".into());
+    }
+    if data_base64.len() > MAX_ASSET_BYTES * 4 / 3 + 4 {
+        return Err("File exceeds 8 MiB".into());
+    }
+    let bytes = STANDARD
+        .decode(data_base64)
+        .map_err(|_| "Invalid file encoding")?;
+    let asset = state
+        .vault
+        .create(&store, &session_id, &name, "attachment", &bytes, None, None)?;
+    let _ = app.emit("host-changed", ());
+    Ok(asset)
+}
+
+#[tauri::command]
+pub async fn preview_asset(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    cursor: Option<u64>,
+) -> Result<Value, String> {
+    let (asset, bytes) = {
+        let store = state.store.lock().unwrap();
+        let meta = state.vault.get(&store, &id)?;
+        state.vault.read(&store, &id, &meta.session_id)?
+    };
+    if !matches!(
+        asset.extension.as_str(),
+        "txt" | "md" | "csv" | "json" | "docx" | "xlsx" | "pptx"
+    ) {
+        return Err("Use the default image viewer for this output".into());
+    }
+    crate::runtime::Runtime::ensure(&state, &app).await?;
+    *state.runtime.last_activity.lock().unwrap() = now_ms();
+    state.runtime.request("inspect_file",json!({"extension":asset.extension,"dataBase64":STANDARD.encode(bytes),"cursor":cursor.unwrap_or(0)})).await
+}
+
+#[tauri::command]
+pub async fn export_asset(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<bool, String> {
+    let (asset, bytes) = {
+        let store = state.store.lock().unwrap();
+        let meta = state.vault.get(&store, &id)?;
+        state.vault.read(&store, &id, &meta.session_id)?
+    };
+    let Some(file) = app
+        .dialog()
+        .file()
+        .set_file_name(&asset.name)
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let path = file.into_path().map_err(|_| "Choose a local output path")?;
+    let parent = path.parent().ok_or("Choose an output directory")?;
+    let temp = parent.join(format!(".dlow-export-{}", Uuid::new_v4()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let write = (|| {
+        use std::io::Write;
+        let mut file = options.open(&temp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &path)
+    })();
+    if write.is_err() {
+        let _ = std::fs::remove_file(&temp);
+        return Err("Cannot save to the selected location".into());
+    }
+    Ok(true)
 }

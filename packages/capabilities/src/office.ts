@@ -1,5 +1,6 @@
 import * as yauzl from 'yauzl';
 import { zipSync } from 'fflate';
+import { posix } from 'node:path';
 import {
   DOMParser,
   XMLSerializer,
@@ -11,6 +12,7 @@ const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PRESENTATION = 'http://schemas.openxmlformats.org/presentationml/2006/main';
 const MAX_FILE = 8 * 1024 * 1024,
   MAX_EXPANDED = 64 * 1024 * 1024,
   MAX_PART = 8 * 1024 * 1024;
@@ -28,6 +30,21 @@ function parse(bytes: Uint8Array): XmlDocument {
 }
 function elements(root: XmlDocument | XmlElement, namespace: string, name: string): XmlElement[] {
   return Array.from(root.getElementsByTagNameNS(namespace, name));
+}
+function inlineTextNodes(paragraph: XmlElement, namespace: string): XmlElement[] {
+  return elements(paragraph, namespace, 't').filter((node) => {
+    let parent = node.parentNode;
+    while (parent && parent !== paragraph) {
+      if (
+        parent.nodeType === 1 &&
+        (parent as XmlElement).namespaceURI === namespace &&
+        (parent as XmlElement).localName === 'p'
+      )
+        return false;
+      parent = parent.parentNode;
+    }
+    return parent === paragraph;
+  });
 }
 function serialized(document: XmlDocument): Uint8Array {
   return Buffer.from(new XMLSerializer().serializeToString(document));
@@ -103,8 +120,8 @@ function workbookSheets(parts: Map<string, Uint8Array>): { name: string; path: s
   );
   return elements(workbook, SHEET, 'sheet').map((sheet) => {
     const target = targets.get(sheet.getAttributeNS(REL, 'id')) ?? '';
-    const path = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-    if (!parts.has(path) || path.includes('..'))
+    const path = posix.normalize(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+    if (!parts.has(path) || path.startsWith('../'))
       throw new Error('Unsupported worksheet relationship');
     return { name: sheet.getAttribute('name') ?? '', path };
   });
@@ -134,21 +151,43 @@ export async function readOffice(bytes: Uint8Array, cursor = 0): Promise<Record<
   const type = typeOf(parts);
   const blocks: Record<string, unknown>[] = [];
   if (type === 'docx' || type === 'pptx') {
-    const paths = [...parts.keys()]
+    let paths = [...parts.keys()]
       .filter((path) =>
         type === 'docx'
           ? /^word\/(document|header\d+|footer\d+)\.xml$/.test(path)
           : /^ppt\/slides\/slide\d+\.xml$/.test(path),
       )
       .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (type === 'pptx') {
+      const order = elements(parse(parts.get('ppt/presentation.xml')!), PRESENTATION, 'sldId');
+      const relationships = parse(parts.get('ppt/_rels/presentation.xml.rels')!);
+      const targets = new Map(
+        Array.from(relationships.getElementsByTagName('Relationship')).map((element) => [
+          element.getAttribute('Id'),
+          element.getAttribute('Target') ?? '',
+        ]),
+      );
+      paths = order.map((slide) => {
+        const target = targets.get(slide.getAttributeNS(REL, 'id')) ?? '';
+        const path = posix.normalize(target.startsWith('/') ? target.slice(1) : `ppt/${target}`);
+        if (!parts.has(path)) throw new Error('Slide relationship is missing');
+        return path;
+      });
+    }
     for (const path of paths) {
       const namespace = type === 'docx' ? WORD : DRAWING;
       const paragraphs = elements(parse(parts.get(path)!), namespace, 'p');
       for (const [index, paragraph] of paragraphs.entries()) {
-        const text = elements(paragraph, namespace, 't')
+        const text = inlineTextNodes(paragraph, namespace)
           .map((node) => node.textContent)
           .join('');
-        if (text.trim()) blocks.push({ part: path, paragraph: index, text });
+        if (text.trim())
+          blocks.push({
+            part: path,
+            paragraph: index,
+            text,
+            ...(type === 'pptx' ? { slide: paths.indexOf(path) + 1 } : {}),
+          });
         if (blocks.length > 10000) throw new Error('Document contains more than 10000 text blocks');
       }
     }
@@ -197,6 +236,8 @@ export interface TextReplacement {
   find: string;
   replace: string;
   all?: boolean;
+  part?: string;
+  paragraph?: number;
 }
 export interface CellEdit {
   sheet: string;
@@ -229,10 +270,13 @@ export async function editOffice(
       if (!replacement.find || replacement.find.length > 2000 || replacement.replace.length > 10000)
         throw new Error('Invalid replacement text length');
       let found = 0;
-      for (const { document } of documents) {
-        for (const paragraph of elements(document, namespace, 'p')) {
+      for (const { document, path } of documents) {
+        if (replacement.part && replacement.part !== path) continue;
+        for (const [paragraphIndex, paragraph] of elements(document, namespace, 'p').entries()) {
+          if (replacement.paragraph !== undefined && replacement.paragraph !== paragraphIndex)
+            continue;
           if (found && !replacement.all) break;
-          const nodes = elements(paragraph, namespace, 't');
+          const nodes = inlineTextNodes(paragraph, namespace);
           const text = nodes.map((node) => node.textContent ?? '').join('');
           const matches: number[] = [];
           let position = text.indexOf(replacement.find);
@@ -487,7 +531,7 @@ export async function createOffice(input: {
           fontFace: 'Aptos',
           fontSize: 21,
           color: '526349',
-          paraSpaceAfterPt: 20,
+          paraSpaceAfter: 20,
           margin: 0.1,
           fit: 'shrink',
         },

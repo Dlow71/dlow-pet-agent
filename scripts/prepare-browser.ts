@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module';
 import { existsSync, constants } from 'node:fs';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, writeFile, readdir, readlink, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { resolve, dirname, relative, join } from 'node:path';
+import { resolve, dirname, relative, join, isAbsolute, sep } from 'node:path';
 
 const root = resolve(import.meta.dir, '..');
 const require = createRequire(resolve(root, 'packages/capabilities/package.json'));
@@ -39,16 +39,36 @@ const path = relative(cache, executable);
 if (path.startsWith('..')) throw new Error('Chromium executable escaped its private build cache');
 const directory = path.split(/[\\/]/)[0];
 const target = resolve(output, 'browser-runtime', directory);
+async function externalLinks(directory: string, root = directory): Promise<boolean> {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isSymbolicLink()) {
+      const link = await readlink(path);
+      if (isAbsolute(link) || !resolve(directory, link).startsWith(resolve(root) + sep))
+        return true;
+    } else if (entry.isDirectory() && (await externalLinks(path, root))) return true;
+  }
+  return false;
+}
+if (existsSync(target) && (await externalLinks(target)))
+  await rm(target, { recursive: true, force: true });
 if (!existsSync(resolve(output, 'browser-runtime', path))) {
   await mkdir(dirname(target), { recursive: true });
   await cp(resolve(cache, directory), target, {
     recursive: true,
     mode: constants.COPYFILE_FICLONE,
+    verbatimSymlinks: true,
   });
 }
 const dependencies = resolve(output, 'node_modules/playwright-core');
 await mkdir(dirname(dependencies), { recursive: true });
-await cp(packageRoot, dependencies, { recursive: true, mode: constants.COPYFILE_FICLONE });
+await cp(packageRoot, dependencies, {
+  recursive: true,
+  mode: constants.COPYFILE_FICLONE,
+  verbatimSymlinks: true,
+});
+if (await externalLinks(target))
+  throw new Error('Bundled browser links must stay inside the packaged runtime.');
 await writeFile(
   resolve(output, 'browser-runtime.json'),
   JSON.stringify(

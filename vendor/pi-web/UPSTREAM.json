@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/agegr/pi-web",
+  "commit": "7b77aa1a01a74597280dd5bbc9221195411bddf4",
+  "version": "0.19.0",
+  "license": "MIT",
+  "reuse": ["ChatInput", "MessageView", "I18nProvider"],
+  "backend": "Dlow host adapter; upstream management endpoints are not exposed",
+  "patches": [
+    "ChatInput hostManaged mode disables upstream session lookup and shell indicators; embedding host supplies accessible label and placeholder"
+  ]
+}

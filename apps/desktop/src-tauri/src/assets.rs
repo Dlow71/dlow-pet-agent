@@ -31,6 +31,9 @@ pub struct FileVault {
 }
 
 impl FileVault {
+    pub fn get(&self, store: &Store, id: &str) -> Result<Asset, String> {
+        store.conn.query_row("SELECT id,session_id,name,kind,extension,size,created_at,extracted_text FROM assets WHERE id=?1",[id],|row|Ok(Asset{id:row.get(0)?,session_id:row.get(1)?,name:row.get(2)?,kind:row.get(3)?,extension:row.get(4)?,size:row.get(5)?,created_at:row.get(6)?,extracted_text:row.get(7)?})).map_err(|_|"File is not registered in this application".into())
+    }
     pub fn list(&self, store: &Store) -> Result<Vec<Asset>, String> {
         let mut query=store.conn.prepare("SELECT id,session_id,name,kind,extension,size,created_at,extracted_text FROM assets ORDER BY created_at DESC LIMIT 200").map_err(|e|e.to_string())?;
         let rows = query
@@ -88,11 +91,11 @@ impl FileVault {
                 .optional()
                 .map_err(|e| e.to_string())?;
             if let Some(id) = existing {
-                return self
-                    .list(store)?
-                    .into_iter()
-                    .find(|asset| asset.id == id && asset.session_id == session_id)
-                    .ok_or("Operation belongs to another conversation".into());
+                let asset = self.get(store, &id)?;
+                if asset.session_id != session_id {
+                    return Err("Operation belongs to another conversation".into());
+                }
+                return Ok(asset);
             }
         }
         if bytes.is_empty() || bytes.len() > MAX_ASSET_BYTES {
@@ -200,11 +203,7 @@ impl FileVault {
         {
             return Err("File changed after it was imported; select it again".into());
         }
-        let asset = self
-            .list(store)?
-            .into_iter()
-            .find(|asset| asset.id == id)
-            .ok_or("File is not in the recent file list")?;
+        let asset = self.get(store, id)?;
         Ok((asset, bytes))
     }
 
