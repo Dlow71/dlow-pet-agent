@@ -1,6 +1,15 @@
 //! Native process environment and ownership, shared by both private workers.
 use std::ffi::OsString;
 
+/// Tauri returns verbatim Windows paths; Node 22 cannot resolve a main script
+/// such as \\?\C:\app\runtime.mjs. Simplify paths at the process boundary only.
+pub fn worker_path(path: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(windows)]
+    { dunce::simplified(path).to_path_buf() }
+    #[cfg(not(windows))]
+    { path.to_path_buf() }
+}
+
 pub fn worker_environment() -> Vec<(&'static str, OsString)> {
     ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL",
      "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",

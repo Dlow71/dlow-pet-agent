@@ -130,11 +130,11 @@ impl ComputerService {
             std::fs::set_permissions(&paths.state_root, std::fs::Permissions::from_mode(0o700))
                 .map_err(|e| e.to_string())?;
         }
-        let mut command = Command::new(&paths.node);
+        let mut command = Command::new(crate::platform::worker_path(&paths.node));
         command
-            .arg(&paths.script)
-            .arg(&paths.state_root)
-            .current_dir(&paths.state_root)
+            .arg(crate::platform::worker_path(&paths.script))
+            .arg(crate::platform::worker_path(&paths.state_root))
+            .current_dir(crate::platform::worker_path(&paths.state_root))
             .env_clear()
             .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
             .env("NODE_NO_WARNINGS", "1")
@@ -346,7 +346,8 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn bundled_windows_adapter_reports_real_availability() {
-        let resources = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources");
+        // Match app.path().resource_dir(), including the Windows verbatim prefix.
+        let resources = std::fs::canonicalize(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources")).unwrap();
         let root = std::env::temp_dir().join(format!("dlow-installed-computer-{}", Uuid::new_v4()));
         let paths = ServicePaths {
             node: resources.join("node.exe"),

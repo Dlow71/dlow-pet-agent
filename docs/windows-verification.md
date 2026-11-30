@@ -9,6 +9,7 @@
 - Windows 使用 MSVC 构建 NSIS 安装程序，包含 Node 22.22.0、固定 Chromium、rg/fd、文件处理库和 WebView2 离线安装器。
 - Windows Worker 保留必要系统环境；Job Object 只管理本产品启动的 Worker 与后代，关闭或崩溃时回收，不管理已运行的官方服务或用户浏览器。
 - Windows ZIP 解压使用系统 `tar.exe`；测试使用平台对应命令及 junction，等待子进程真正关闭后再回收临时文件。
+- Tauri 的 Windows 资源路径带 `\\?\` 前缀，Node 22 直接使用它作为主脚本参数会报 `EISDIR` 并退出。宿主在 Worker 进程边界通过 `dunce::simplified` 转为兼容路径，涵盖 Runtime、Computer Use、资源 PATH 与工作目录；Rust 集成测试使用真实 canonicalize 路径复现并覆盖此问题。
 - Windows Computer Use 通过 MCP 连接已安装的官方 Codex `cua-repl` / `node_repl` / `@oai/sky`，校验固定安装目录，保留官方操作说明及每次任务授权；不分发官方二进制、不传模型密钥。
 - macOS 保留原有社区适配器与 Unix 进程身份检查；两平台共用工具 schema、图片块、任务权限及 UI。中英文界面使用平台适合的凭据库文案与快捷键。
 - Windows / macOS 更新入口共用签名机制；多个平台签名合并到一个 `latest.json`，拒绝重复平台及错误产物扩展名。原更新公钥不变。
@@ -23,7 +24,7 @@ Windows x64 本机已成功构建 release NSIS 安装程序。开发工具为 Bu
 - 用户授权的 Newbee `gpt-6.1-sol` 实际读取并修复 `sum.mjs`，创建覆盖正数、负数和零的 Node 测试，运行 3 项测试通过，并收到完整 `run.completed`。项目位于仓库外隔离目录。
 - Chat Completions 与 Responses 的真实短回复均 HTTP 200，分别收到 `[DONE]` 和 `response.completed`。此网关的该模型支持 `low/medium/high/xhigh/max`，不支持 `minimal`；本轮使用 `low`。一次未明确推理强度的长流遭遇 `UND_ERR_SOCKET`，按失败记录，没有自动重放副作用。
 - 原生 WebView2 已实际打开、编辑模型设置，将授权 Key 保存到 Windows 系统凭据库并成功读取模型列表。Key 不写入源码、命令参数、浏览器存储或对话。
-- 打包的 Windows Computer Use 侧车已连接官方服务，返回 `windows-sky`、工具目录及窗口列表。首次原生应用内检测出现侧车提前关闭，单独侧车和 Rust 真实服务调用均成功；最终安装验收结果将在本记录补充。
+- 打包的 Windows Computer Use 侧车已连接官方服务，返回 `windows-sky`、工具目录及窗口列表。首次原生检测与对话失败的共同原因是上述路径前缀；修复后，使用相同扩展路径的 Rust 真实服务测试已通过，最终原生结果另行记录。
 
 ## 构建与发布
 

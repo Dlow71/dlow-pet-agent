@@ -140,6 +140,8 @@ impl Runtime {
                     .map_err(|e| e.to_string())?
                     .join("resources")
             };
+            let resources = crate::platform::worker_path(&resources);
+            let data_dir = crate::platform::worker_path(&state.data_dir);
             let node = resources.join(if cfg!(windows) { "node.exe" } else { "node" });
             let script = resources.join("runtime.mjs");
             if !node.is_file() || !script.is_file() {
@@ -151,8 +153,8 @@ impl Runtime {
             let mut command = Command::new(node);
             command
                 .arg(script)
-                .arg(state.data_dir.join("sessions"))
-                .current_dir(&state.data_dir)
+                .arg(data_dir.join("sessions"))
+                .current_dir(&data_dir)
                 .env_clear()
                 .env("NODE_NO_WARNINGS", "1")
                 .env("DLOW_PET_RESOURCE_DIR", &resources)

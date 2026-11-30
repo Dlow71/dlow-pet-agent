@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createServer, type ServerResponse } from 'node:http';
 import { RuntimeClient } from './helpers/runtime-client';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -280,7 +280,7 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
           return call('read_skill', { name: 'downloaded-workflow' });
         case 2:
           expect(system).toContain('DOWNLOADED_SKILL_RULE');
-          expect(system).toContain(JSON.stringify(skillRoot).slice(1, -1));
+          expect(system).toContain(JSON.stringify(realpathSync(skillRoot)).slice(1, -1));
           return call('read_skill_resource', {
             name: 'downloaded-workflow',
             path: 'scripts/run.cjs',
