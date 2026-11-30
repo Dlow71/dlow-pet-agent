@@ -1510,6 +1510,6 @@ try {
 } finally {
   await browser.close();
   await service.close();
-  runtime.close();
+  await runtime.close();
   await rm(directory, { recursive: true, force: true });
 }
