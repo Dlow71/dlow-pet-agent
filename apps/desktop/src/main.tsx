@@ -8,6 +8,7 @@ import './components/chat-markdown.css';
 import { I18nProvider } from 'pi-web/components';
 import { App } from './app';
 import { initializeAppearance } from './appearance';
+import './components/motion.css';
 
 initializeAppearance();
 document.documentElement.dataset.view =

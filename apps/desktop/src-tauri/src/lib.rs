@@ -4,6 +4,9 @@ mod capabilities;
 mod computer;
 mod context_usage;
 mod credentials;
+mod conversations;
+mod terminal;
+mod model_providers;
 mod runtime;
 mod platform;
 mod skills;
@@ -38,11 +41,11 @@ use store::{Reminder, Store};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_notification::NotificationExt;
 use uuid::Uuid;
-use web::{get_transcript, open_web_workbench};
+use web::get_transcript;
 use workspace::{choose_workspace, configure_workspace, workspace_action};
 
 pub fn now_ms() -> i64 {
@@ -67,6 +70,7 @@ pub struct AppState {
     updating: AtomicBool,
     app_version: String,
     runtime: Runtime,
+    terminals: Arc<terminal::Terminals>,
     computer: Arc<computer::ComputerService>,
     data_dir: PathBuf,
     run: Mutex<Option<RunSnapshot>>,
@@ -119,6 +123,7 @@ impl AppState {
                 settings["provider"][key] = value.clone();
             }
         }
+        model_providers::migrate(&mut settings);
         Ok(settings)
     }
 
@@ -173,6 +178,11 @@ impl AppState {
                 serde_json::to_value(self.store.lock().unwrap().session_workspace(&id)?)
                     .map_err(|e| e.to_string())?;
             sessions.push(session);
+        }
+        let draft = self.store.lock().unwrap().active_draft(&active_id)?;
+        if let Some(mut draft) = draft {
+            draft["workspace"] = serde_json::to_value(self.store.lock().unwrap().session_workspace(&active_id)?).map_err(|e| e.to_string())?;
+            sessions.insert(0, draft);
         }
         let run = self.run.lock().unwrap().clone();
         let runtime = self.runtime.status.lock().unwrap().clone();
@@ -239,6 +249,8 @@ fn save_settings(
     state: State<Arc<AppState>>,
     mut settings: Value,
     api_key: Option<String>,
+    credential_provider_id: Option<String>,
+    api_keys: Option<HashMap<String, String>>,
 ) -> Result<(), String> {
     if state.is_busy() {
         return Err("Wait for the current task before changing model settings".into());
@@ -283,7 +295,7 @@ fn save_settings(
     let api = settings["provider"]["api"]
         .as_str()
         .unwrap_or("openai-completions");
-    if !matches!(api, "openai-completions" | "openai-responses") {
+    if !matches!(api, "openai-completions" | "openai-responses" | "anthropic-messages") {
         return Err("Unsupported model API".into());
     }
     let max_tokens = settings["provider"]["maxTokens"].as_u64().unwrap_or(8192);
@@ -319,52 +331,53 @@ fn save_settings(
     settings["language"] = json!(language);
     settings["activeSkin"] = json!("dlow.white-bear");
     let previous = state.settings()?;
-    let mode = settings["provider"]["keyStorage"]
-        .as_str()
-        .unwrap_or(credentials::SYSTEM)
-        .to_owned();
-    ModelCredentials::validate_mode(&mode)?;
-    let previous_mode = previous["provider"]["keyStorage"]
-        .as_str()
-        .unwrap_or(credentials::SYSTEM);
+    model_providers::normalize(&mut settings, &previous)?;
+    let active_id = settings["provider"]["providerId"].as_str().unwrap_or("legacy").to_owned();
+    let credential_id = credential_provider_id.as_deref().unwrap_or(&active_id);
     let key = api_key
         .as_deref()
         .map(str::trim)
         .filter(|key| !key.is_empty());
-    if mode != previous_mode && key.is_none() {
-        return Err(
-            "Re-enter your API key to change storage. Existing keys are not copied automatically."
-                .into(),
-        );
+    let mut keys = api_keys.unwrap_or_default();
+    keys.retain(|_, value| !value.trim().is_empty());
+    for value in keys.values_mut() { *value = value.trim().to_owned(); }
+    if let Some(key) = key { keys.insert(credential_id.to_owned(), key.to_owned()); }
+    if !settings["modelProviders"].as_array().unwrap().iter().any(|p| p["id"] == credential_id) {
+        return Err("Provider does not exist".into());
     }
-    let base = settings["provider"]["baseUrl"]
-        .as_str()
-        .ok_or("Missing model URL")?;
-    if let Some(key) = key {
-        if key.len() > 8192 {
-            return Err("API key is too long".into());
+    if keys.len() > 50 || keys.values().any(|key| key.len() > 8192) { return Err("API key is too long".into()); }
+    if keys.keys().any(|id| !settings["modelProviders"].as_array().unwrap().iter().any(|p| p["id"] == *id)) { return Err("Provider does not exist".into()); }
+    // Check all metadata before writing any credential. Each profile owns a separate key slot.
+    for p in settings["modelProviders"].as_array().unwrap() {
+        let old = previous["modelProviders"].as_array().unwrap().iter().find(|old| old["id"] == p["id"]);
+        if !keys.contains_key(p["id"].as_str().unwrap()) && old.is_some_and(|old| old["hasApiKey"] == true && old["keyStorage"] != p["keyStorage"]) {
+            return Err("Re-enter your API key to change storage. Existing keys are not copied automatically.".into());
         }
-        state.credentials.save(base, &mode, key)?;
     }
-    let same_endpoint = previous["provider"]["baseUrl"]
-        .as_str()
-        .and_then(|base| account::account_base(base).ok())
-        == account::account_base(base).ok();
-    let known = key.is_some()
-        || (same_endpoint && mode == previous_mode && state.has_key.load(Ordering::Relaxed));
-    state.has_key.store(
-        state.credentials.is_configured(base, &mode, known)?,
-        Ordering::Relaxed,
-    );
+    for p in settings["modelProviders"].as_array_mut().unwrap() {
+        let id = p["id"].as_str().unwrap().to_owned();
+        let base = p["baseUrl"].as_str().unwrap();
+        let mode = p["keyStorage"].as_str().unwrap();
+        let supplied = keys.get(&id).map(String::as_str);
+        if let Some(key) = supplied { state.credentials.save_scoped(base, mode, key, Some(&id))?; }
+        let old = previous["modelProviders"].as_array().unwrap().iter().find(|old| old["id"] == id);
+        let known = supplied.is_some() || old.is_some_and(|old| old["hasApiKey"] == true && old["baseUrl"] == p["baseUrl"] && old["keyStorage"] == p["keyStorage"]);
+        let configured = state.credentials.configured_scoped(base, mode, known, Some(&id))?;
+        p["hasApiKey"] = json!(configured);
+    }
+    let active = settings["modelProviders"].as_array().unwrap().iter().find(|p| p["id"] == active_id).unwrap();
+    let mode = active["keyStorage"].clone();
+    state.has_key.store(active["hasApiKey"] == true, Ordering::Relaxed);
     settings["provider"]["hasApiKey"] = json!(state.has_key.load(Ordering::Relaxed));
     let stored = json!({
-        "provider":{"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"],"hasApiKey":state.has_key.load(Ordering::Relaxed),"keyStorage":mode,
+        "modelProviders":settings["modelProviders"],
+        "provider":{"providerId":active_id,"providerName":settings["provider"]["providerName"],"enabled":settings["provider"]["enabled"],"reasoningLevels":settings["provider"]["reasoningLevels"],"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"],"hasApiKey":state.has_key.load(Ordering::Relaxed),"keyStorage":mode,
           "api":settings["provider"]["api"].as_str().unwrap_or("openai-completions"),"maxTokens":max_tokens,"contextWindow":context_window,
           "reasoning":settings["provider"]["reasoning"].as_str().unwrap_or("off"),"temperature":settings["provider"]["temperature"],"vision":settings["provider"]["vision"].as_bool().unwrap_or(false),"autoCompact":settings["provider"]["autoCompact"].as_bool().unwrap_or(true),
           "maxTokensField":if settings["provider"]["maxTokensField"]=="max_completion_tokens" {"max_completion_tokens"}else{"max_tokens"}},
         "petSize":pet_size,"language":settings["language"],"activeSkin":"dlow.white-bear",
         "reducedMotion":settings["reducedMotion"].as_bool().unwrap_or(false),
-        "capabilities":{"office":settings["capabilities"]["office"].as_bool().unwrap_or(true),"browser":settings["capabilities"]["browser"].as_bool().unwrap_or(true),"computer":settings["capabilities"]["computer"].as_bool().unwrap_or(false),"local":settings["capabilities"]["local"].as_bool().unwrap_or(true)}
+        "capabilities":{"office":settings["capabilities"]["office"].as_bool().unwrap_or(true),"browser":settings["capabilities"]["browser"].as_bool().unwrap_or(true),"computer":settings["capabilities"]["computer"].as_bool().unwrap_or(false),"local":settings["capabilities"]["local"].as_bool().unwrap_or(true),"subagents":settings["capabilities"]["subagents"].as_bool().unwrap_or(true)}
     });
     state
         .store
@@ -385,7 +398,7 @@ fn create_session(
         .store
         .lock()
         .unwrap()
-        .create_conversation(workspace_id.as_deref())?;
+        .begin_draft(workspace_id.as_deref())?;
     let _ = app.emit("host-changed", ());
     Ok(id)
 }
@@ -472,14 +485,8 @@ async fn send_message(
     }
     skills::refresh(&app, &state, &workspace).await?;
     let execution = skills::execution_context(&app, &state, &workspace)?;
-    let api_key = state.credentials.load(
-        settings["provider"]["baseUrl"]
-            .as_str()
-            .ok_or("Missing model URL")?,
-        settings["provider"]["keyStorage"]
-            .as_str()
-            .unwrap_or(credentials::SYSTEM),
-    )?;
+    if settings["provider"]["enabled"] == false { return Err("Enable this provider in model settings first".into()); }
+    let api_key = state.credentials.load_provider(&settings["provider"])?;
     let ids = attachment_ids.unwrap_or_default();
     if ids.len() > 4 {
         return Err("Attach at most four files to a message".into());
@@ -520,7 +527,7 @@ async fn send_message(
         let exists: bool = store
             .conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 UNION ALL SELECT 1 FROM conversation_drafts WHERE id=?1)",
                 [&session_id],
                 |r| r.get(0),
             )
@@ -554,6 +561,7 @@ async fn send_message(
                 return Err("Skill is unavailable or disabled".into());
             }
         }
+        store.materialize_draft(&session_id)?;
         store
             .conn
             .execute(
@@ -643,17 +651,14 @@ async fn stop_runtime(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result
 }
 
 #[tauri::command]
-async fn test_connection(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+async fn test_connection(state: State<'_, Arc<AppState>>, provider_id: Option<String>) -> Result<Value, String> {
     let settings = state.settings()?;
-    let key = state.credentials.load(
-        settings["provider"]["baseUrl"]
-            .as_str()
-            .ok_or("Missing model URL")?,
-        settings["provider"]["keyStorage"]
-            .as_str()
-            .unwrap_or(credentials::SYSTEM),
-    )?;
-    let base = settings["provider"]["baseUrl"]
+    let provider = if let Some(id) = provider_id {
+        let p = settings["modelProviders"].as_array().unwrap().iter().find(|p| p["id"] == id).ok_or("Provider does not exist")?;
+        let mut p = p.clone(); p["providerId"] = json!(id); p
+    } else { settings["provider"].clone() };
+    let key = state.credentials.load_provider(&provider)?;
+    let base = provider["baseUrl"]
         .as_str()
         .ok_or("Missing base URL")?;
     let client = reqwest::Client::builder()
@@ -661,9 +666,11 @@ async fn test_connection(state: State<'_, Arc<AppState>>) -> Result<Value, Strin
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
-    let response = client
-        .get(format!("{base}/models"))
-        .bearer_auth(key)
+    let request = client.get(format!("{base}/models"));
+    let request = if provider["api"] == "anthropic-messages" {
+        request.header("x-api-key", key).header("anthropic-version", "2023-06-01")
+    } else { request.bearer_auth(key) };
+    let response = request
         .send()
         .await
         .map_err(|_| "Cannot connect to the model service")?;
@@ -772,14 +779,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(std::io::Error::other)?
         .is_none()
     {
-        let id = Uuid::new_v4().to_string();
-        store.conn.execute(
-            "INSERT INTO sessions(id,title,created_at) VALUES(?1,'',?2)",
-            rusqlite::params![id, now_ms()],
-        )?;
-        store
-            .set("activeSessionId", &id)
-            .map_err(std::io::Error::other)?;
+        store.begin_draft(None).map_err(std::io::Error::other)?;
     }
     let credential_service = app.config().identifier.clone();
     let model_credentials = ModelCredentials::new(credential_service.clone(), &data_dir);
@@ -810,8 +810,9 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let hint = configured
         .as_ref()
         .is_some_and(|data| data["provider"]["hasApiKey"] == true);
+    let configured_scope = configured.as_ref().and_then(|data| data["provider"]["providerId"].as_str());
     let has_model_key = model_credentials
-        .is_configured(configured_base, configured_mode, hint)
+        .configured_scoped(configured_base, configured_mode, hint, configured_scope)
         .unwrap_or(false);
     let state = Arc::new(AppState {
         updates: updates::Updates::default(),
@@ -819,6 +820,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         app_version: app.package_info().version.to_string(),
         store: Mutex::new(store),
         runtime: Runtime::new(),
+        terminals: Arc::new(terminal::Terminals::default()),
         computer: Arc::new(computer::ComputerService::new()),
         vault: FileVault {
             root: data_dir.join("files"),
@@ -834,13 +836,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         has_key: AtomicBool::new(has_model_key),
     });
     app.manage(Arc::clone(&state));
-    let signals = Arc::clone(&state);
-    app.listen("host-changed", move |_| {
-        let state = Arc::clone(&signals);
-        tauri::async_runtime::spawn(async move {
-            let _ = state.runtime.write(&json!({"kind":"host-changed"})).await;
-        });
-    });
     let workbench = MenuItem::with_id(
         app,
         "workbench",
@@ -988,6 +983,13 @@ pub fn run() {
             update_reminder,
             save_settings,
             create_session,
+            web::browser_preview,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close,
+            conversations::delete_session,
+            conversations::remove_workspace,
             select_session,
             set_session_archived,
             send_message,
@@ -1015,7 +1017,6 @@ pub fn run() {
             preview_asset,
             upload_asset,
             export_asset,
-            open_web_workbench,
             get_transcript
         ])
         .build(tauri::generate_context!())
@@ -1030,6 +1031,7 @@ pub fn run() {
                 let state = app.state::<Arc<AppState>>();
                 state.runtime.cleanup_browsers();
                 state.computer.terminate();
+                state.terminals.close_all();
                 if let Ok(mut child) = state.runtime.child.try_lock() {
                     if let Some(process) = child.as_mut() {
                         let _ = process.start_kill();

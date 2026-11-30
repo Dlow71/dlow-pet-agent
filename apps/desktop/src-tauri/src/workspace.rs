@@ -91,7 +91,7 @@ impl Store {
     }
 
     pub fn session_workspace(&self, session: &str) -> Result<Option<Workspace>, String> {
-        self.conn.query_row("SELECT w.id,w.root,w.name,w.commands FROM workspaces w JOIN session_workspaces s ON s.workspace_id=w.id WHERE s.session_id=?1",[session],
+        self.conn.query_row("SELECT w.id,w.root,w.name,w.commands FROM workspaces w JOIN (SELECT session_id,workspace_id FROM session_workspaces UNION ALL SELECT id,workspace_id FROM conversation_drafts) s ON s.workspace_id=w.id WHERE s.session_id=?1",[session],
             |row| Ok(Workspace {id:row.get(0)?,root:row.get(1)?,name:row.get(2)?,commands:row.get(3)?})).optional().map_err(|e| e.to_string())
     }
 
@@ -104,8 +104,13 @@ impl Store {
                 |row| row.get(0),
             )
             .map_err(|e| e.to_string())?;
-        if !exists {
+        let draft = self.active_draft(session)?.is_some();
+        if !exists && !draft {
             return Err("Conversation does not exist".into());
+        }
+        if draft {
+            self.conn.execute("UPDATE conversation_drafts SET workspace_id=?2 WHERE id=?1", rusqlite::params![session,workspace]).map_err(|e| e.to_string())?;
+            return Ok(());
         }
         if let Some(workspace) = workspace {
             let exists: bool = self
@@ -158,7 +163,7 @@ impl AppState {
         let exists: bool = store
             .conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND id NOT IN (SELECT session_id FROM archived_sessions))",
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND id NOT IN (SELECT session_id FROM archived_sessions) UNION ALL SELECT 1 FROM conversation_drafts WHERE id=?1)",
                 [session],
                 |row| row.get(0),
             )

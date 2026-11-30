@@ -16,7 +16,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(directory, 'index.html'),
-        workbench: resolve(directory, 'pi-web.html'),
       },
     },
   },

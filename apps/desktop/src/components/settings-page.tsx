@@ -126,7 +126,7 @@ export function SettingsPage({
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    const includesModel = category === 'model' || category === 'all';
+    const includesModel = false;
     const next = {
       ...state.settings,
       ...(includesModel
@@ -158,7 +158,7 @@ export function SettingsPage({
       setSaving(false);
     }
   };
-  if (category === 'appearance' || category === 'account' || category === 'skills') return null;
+  if (category === 'appearance' || category === 'account' || category === 'skills' || category === 'model') return null;
   const [title, subtitle] = headings[category];
   return (
     <div className="preferences-content">
@@ -169,277 +169,6 @@ export function SettingsPage({
         </div>
       </div>
       <form onSubmit={(event) => void save(event)} className="settings-form">
-        {(category === 'model' || category === 'all') && (
-          <section className="settings-card model-settings" aria-label={t('Model service')}>
-            <h2 className="settings-subheading">{t('Connection')}</h2>
-            <div className="settings-fields">
-              <SettingRow
-                label="Base URL"
-                detail={t('OpenAI-compatible endpoint, including New API.')}
-              >
-                <input
-                  type="url"
-                  required
-                  aria-label={t('Base URL')}
-                  value={settings.provider.baseUrl}
-                  onChange={(event) => patchProvider({ baseUrl: event.target.value })}
-                />
-              </SettingRow>
-              <SettingRow label="Model ID">
-                <input
-                  required
-                  aria-label={t('Model ID')}
-                  value={settings.provider.model}
-                  onChange={(event) => patchProvider({ model: event.target.value })}
-                />
-              </SettingRow>
-              <SettingRow
-                label="API key storage"
-                detail={
-                  <>
-                    {t(
-                      (settings.provider.keyStorage ?? 'system') === 'local'
-                        ? 'Saved as plain text in your app data folder, protected by local file permissions. Other software running as you can read it.'
-                        : 'Uses your operating system credential store. Development builds may require authorization again after an update.',
-                    )}
-                    {(settings.provider.keyStorage ?? 'system') !==
-                      (state.settings.provider.keyStorage ?? 'system') && (
-                      <span className="field-notice">
-                        {t(
-                          'Re-enter your API key to change storage. Existing keys are not copied automatically.',
-                        )}
-                      </span>
-                    )}
-                  </>
-                }
-              >
-                <select
-                  aria-label={t('API key storage')}
-                  value={settings.provider.keyStorage ?? 'system'}
-                  disabled={!connected}
-                  onChange={(event) =>
-                    patchProvider({ keyStorage: event.target.value as 'system' | 'local' })
-                  }
-                >
-                  <option value="system">{t('System credential store')}</option>
-                  <option value="local">
-                    {t('Local configuration file (no keychain prompts)')}
-                  </option>
-                </select>
-              </SettingRow>
-              <SettingRow
-                label="API key"
-                detail={t(
-                  'Your key is never sent to the chat interface or stored in browser storage.',
-                )}
-              >
-                <input
-                  type="password"
-                  aria-label={t('API key')}
-                  required={
-                    (settings.provider.keyStorage ?? 'system') !==
-                    (state.settings.provider.keyStorage ?? 'system')
-                  }
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={!connected}
-                  value={key}
-                  onChange={(event) => {
-                    setKey(event.target.value);
-                    setConnection('');
-                  }}
-                  placeholder={t(
-                    state.settings.provider.hasApiKey &&
-                      (settings.provider.keyStorage ?? 'system') ===
-                        (state.settings.provider.keyStorage ?? 'system')
-                      ? 'Key saved · leave blank to keep it'
-                      : 'Enter your API key',
-                  )}
-                />
-              </SettingRow>
-              <div className="connection-row setting-action-row">
-                <div className="field-label">
-                  {t('Connection check')}
-                  <small role="status">
-                    {connection ||
-                      t(
-                        providerDirty
-                          ? 'Save model changes before testing the connection.'
-                          : 'Checks the model list without generating a response.',
-                      )}
-                  </small>
-                </div>
-                <button
-                  className="button small"
-                  type="button"
-                  disabled={
-                    !connected || testing || !state.settings.provider.hasApiKey || providerDirty
-                  }
-                  onClick={() => {
-                    setTesting(true);
-                    setConnection('');
-                    void host
-                      .act<{ selectedModelListed: boolean; models: string[] }>('test_connection')
-                      .then((result) => {
-                        setModels(result?.models ?? []);
-                        setConnection(
-                          t(
-                            result?.selectedModelListed
-                              ? 'Connected. Selected model is listed.'
-                              : 'Connected, but the selected model is not listed.',
-                          ),
-                        );
-                      })
-                      .catch(() => {})
-                      .finally(() => setTesting(false));
-                  }}
-                >
-                  {testing ? (
-                    <LoaderCircle size={14} className="spin" />
-                  ) : (
-                    <ShieldCheck size={14} />
-                  )}
-                  {t(testing ? 'Connecting…' : 'Test connection')}
-                </button>
-              </div>
-              {!!models.length && (
-                <SettingRow label="Available models">
-                  <select
-                    aria-label={t('Available models')}
-                    value={settings.provider.model}
-                    onChange={(event) => patchProvider({ model: event.target.value })}
-                  >
-                    {!models.includes(settings.provider.model) && (
-                      <option value={settings.provider.model}>{settings.provider.model}</option>
-                    )}
-                    {models.map((model) => (
-                      <option key={model} value={model}>
-                        {model}
-                      </option>
-                    ))}
-                  </select>
-                </SettingRow>
-              )}
-            </div>
-            <div className="advanced-model-fields">
-              <h2 className="settings-subheading">{t('Model behavior')}</h2>
-              <SettingRow label="API protocol">
-                <select
-                  aria-label={t('API protocol')}
-                  value={settings.provider.api ?? 'openai-completions'}
-                  onChange={(event) =>
-                    patchProvider({ api: event.target.value as ProviderSettings['api'] })
-                  }
-                >
-                  <option value="openai-completions">OpenAI Chat Completions</option>
-                  <option value="openai-responses">OpenAI Responses</option>
-                </select>
-              </SettingRow>
-              <SettingRow
-                label="Reasoning effort"
-                detail={t(
-                  'Choose a level supported by your model. Temperature is omitted when reasoning is enabled.',
-                )}
-              >
-                <select
-                  aria-label={t('Reasoning effort')}
-                  value={settings.provider.reasoning ?? 'off'}
-                  onChange={(event) =>
-                    patchProvider({
-                      reasoning: event.target.value as ProviderSettings['reasoning'],
-                    })
-                  }
-                >
-                  {['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => (
-                    <option key={level} value={level}>
-                      {t(level)}
-                    </option>
-                  ))}
-                </select>
-              </SettingRow>
-              <SettingRow label="Context window (tokens)">
-                <input
-                  type="number"
-                  aria-label={t('Context window (tokens)')}
-                  min="4096"
-                  max="2000000"
-                  required
-                  value={settings.provider.contextWindow ?? 131072}
-                  onChange={(event) => patchProvider({ contextWindow: Number(event.target.value) })}
-                />
-              </SettingRow>
-              <SettingRow label="Maximum output tokens">
-                <input
-                  type="number"
-                  aria-label={t('Maximum output tokens')}
-                  min="256"
-                  max="65536"
-                  required
-                  value={settings.provider.maxTokens ?? 8192}
-                  onChange={(event) => patchProvider({ maxTokens: Number(event.target.value) })}
-                />
-              </SettingRow>
-              <SettingRow label="Temperature (optional)">
-                <input
-                  type="number"
-                  aria-label={t('Temperature (optional)')}
-                  min="0"
-                  max="2"
-                  step="0.1"
-                  placeholder={t('Model default')}
-                  value={settings.provider.temperature ?? ''}
-                  onChange={(event) =>
-                    patchProvider({
-                      temperature: event.target.value === '' ? null : Number(event.target.value),
-                    })
-                  }
-                />
-              </SettingRow>
-              <SettingRow label="Output token parameter">
-                <select
-                  aria-label={t('Output token parameter')}
-                  value={settings.provider.maxTokensField ?? 'max_tokens'}
-                  onChange={(event) =>
-                    patchProvider({
-                      maxTokensField: event.target.value as ProviderSettings['maxTokensField'],
-                    })
-                  }
-                >
-                  <option value="max_tokens">max_tokens</option>
-                  <option value="max_completion_tokens">max_completion_tokens</option>
-                </select>
-              </SettingRow>
-              <SettingRow
-                label="Model accepts images"
-                detail={t(
-                  'Enable only when your model supports image input. Attachments and Computer Use screenshots are sent to your model service.',
-                )}
-              >
-                <input
-                  className="setting-switch"
-                  type="checkbox"
-                  aria-label={t('Model accepts images')}
-                  checked={settings.provider.vision ?? false}
-                  onChange={(event) => patchProvider({ vision: event.target.checked })}
-                />
-              </SettingRow>
-              <SettingRow
-                label="Automatically compact long context"
-                detail={t(
-                  'Uses Pi summarization as context fills up. The complete local transcript is preserved.',
-                )}
-              >
-                <input
-                  className="setting-switch"
-                  type="checkbox"
-                  aria-label={t('Automatically compact long context')}
-                  checked={settings.provider.autoCompact ?? true}
-                  onChange={(event) => patchProvider({ autoCompact: event.target.checked })}
-                />
-              </SettingRow>
-            </div>
-          </section>
-        )}
         {(category === 'general' || category === 'all') && (
           <section className="preferences-section general-settings">
             <h2>{t('Language')}</h2>
@@ -472,6 +201,11 @@ export function SettingsPage({
                     'Read and edit local files, run commands, and prepare skills and dependencies when no project is selected. Uses your OS access. Selected projects keep their own command permissions.',
                 },
                 {
+                  id: 'subagents',
+                  label: 'Collaborating agents',
+                  detail: 'Delegate independent analysis and reviews to up to three assistants. They share the current model and can only read the selected project. Additional model requests use your provider quota.',
+                },
+                {
                   id: 'office',
                   label: 'Office files',
                   detail: 'Read and create editable documents without extra software.',
@@ -495,8 +229,8 @@ export function SettingsPage({
                   type="checkbox"
                   aria-label={t(item.label)}
                   checked={
-                    item.id === 'local'
-                      ? settings.capabilities.local !== false
+                    (item.id === 'local' || item.id === 'subagents')
+                      ? settings.capabilities[item.id] !== false
                       : settings.capabilities[item.id] === true
                   }
                   onChange={(event) =>
@@ -571,7 +305,7 @@ export function SettingsPage({
             )}
           </section>
         )}
-        {(dirty || saving || category === 'model' || category === 'all') && (
+        {(dirty || saving || category === 'all') && (
           <div className="settings-save">
             <span>
               {t(

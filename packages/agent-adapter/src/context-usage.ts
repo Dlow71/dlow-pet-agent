@@ -48,7 +48,7 @@ export function estimateRequestUsage(
   return {
     modelId: model.id,
     baseUrl: model.baseUrl ?? '',
-    api: model.api === 'openai-responses' ? 'openai-responses' : 'openai-completions',
+    api: model.api === 'anthropic-messages' ? 'anthropic-messages' : model.api === 'openai-responses' ? 'openai-responses' : 'openai-completions',
     contextWindow: model.contextWindow,
     maxOutputTokens: model.maxTokens,
     usedTokens,

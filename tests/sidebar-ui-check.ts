@@ -250,7 +250,8 @@ try {
   assert.equal(state.activeSessionId, 'conversation-1');
   await group.getByRole('button', { name: '优化页面视觉与布局', exact: true }).click();
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();
-  await page.getByRole('dialog').getByRole('combobox').selectOption('workspace-1');
+  await page.getByRole('dialog').getByRole('combobox').click();
+  await page.locator('[role="option"]').filter({ hasText: state.workspaces[1].name }).click();
   await page.getByRole('button', { name: 'Create conversation', exact: true }).click();
   assert.equal(
     calls.findLast((call) => call.method === 'create_session')?.args.workspaceId,

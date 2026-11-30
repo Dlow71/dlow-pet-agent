@@ -1,7 +1,9 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { modelUiChinese } from './model-ui-translations';
 
 const zh: Record<string, string> = {
+  ...modelUiChinese,
   'Local files and commands': '本地文件与命令',
   'Read and edit local files, run commands, and prepare skills and dependencies when no project is selected. Uses your OS access. Selected projects keep their own command permissions.': '未选择项目时，可读写本地文件、执行命令，以及准备技能和依赖，使用当前用户的系统权限。已选择的项目沿用各自的命令权限。',
   'Reload skills': '重新发现技能',

@@ -280,6 +280,13 @@ export class ManagedBrowser {
     return page.screenshot({ type: 'png', fullPage: false, timeout: 10_000 });
   }
 
+  /** Observe the existing controlled page without opening another browser or navigating. */
+  async preview(): Promise<{ url:string; title:string; image:string } | null> {
+    const page=this.page;
+    if (!page || page.isClosed()) return null;
+    return {url:page.url(),title:await page.title(),image:Buffer.from(await page.screenshot({type:'jpeg',quality:60,fullPage:false,timeout:5000})).toString('base64')};
+  }
+
   async dispose(): Promise<void> {
     if (this.closing) return this.closing;
     this.invalidateReferences();

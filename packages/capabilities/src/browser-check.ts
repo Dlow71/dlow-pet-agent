@@ -33,6 +33,8 @@ const browser = new ManagedBrowser(
   { headless: true, resourceDir: resolve('apps/desktop/src-tauri/resources') },
 );
 try {
+  assert.equal(await browser.preview(), null);
+  assert.equal(browserPid, 0, 'Preview must not start a browser');
   let page = await browser.open(`http://127.0.0.1:${(server.address() as { port: number }).port}`);
   assert.equal(page.title, 'Browser fixture');
   assert(browserPid > 1);
@@ -63,11 +65,18 @@ try {
   assert.match(String(page.text), /Saved/);
   const png = await browser.screenshot();
   assert.deepEqual([...png.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  const pidBeforePreview = browserPid;
+  const preview = await browser.preview();
+  assert.equal(preview?.title, 'Browser fixture');
+  assert.equal(preview?.url, page.url);
+  assert.deepEqual([...Buffer.from(preview!.image, 'base64').slice(0, 3)], [255, 216, 255]);
+  assert.equal(browserPid, pidBeforePreview, 'Preview must reuse the controlled browser');
 } finally {
   await browser.dispose();
   server.closeAllConnections();
   server.close();
 }
+assert.equal(await browser.preview(), null);
 let alive = true;
 try {
   process.kill(browserPid, 0);

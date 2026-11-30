@@ -10,12 +10,15 @@ import {
   MessageCircle,
   Plus,
   SquarePen,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Workspace } from '@dlow-pet/contracts';
 import type { Host } from '../use-host';
 import './workspace-navigation.css';
+import { Modal } from './floating-panel';
+import { AnimatedSelect } from './animated-select';
 
 export function WorkspaceNavigation({
   host,
@@ -34,7 +37,7 @@ export function WorkspaceNavigation({
         workspaces
           .filter(
             (workspace) =>
-              !state.sessions.some((session) => session.workspace?.id === workspace.id),
+              !state.sessions.some((session) => !session.isDraft && session.workspace?.id === workspace.id),
           )
           .map((workspace) => workspace.id),
       ),
@@ -44,6 +47,17 @@ export function WorkspaceNavigation({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiving, setArchiving] = useState('');
   const [selected, setSelected] = useState('');
+  const [removal, setRemoval] = useState<{ kind: 'session' | 'workspace'; id: string; name: string }>();
+  const [removing, setRemoving] = useState(false);
+  const remove = async () => {
+    if (!removal || removing) return;
+    setRemoving(true);
+    try {
+      await host.act(removal.kind === 'session' ? 'delete_session' : 'remove_workspace', { id: removal.id });
+      setRemoval(undefined);
+    } catch { /* Host displays the error and keeps confirmation available for retry. */ }
+    finally { setRemoving(false); }
+  };
   const dialogElement = useRef<HTMLElement>(null);
   const archiveButton = useRef<HTMLButtonElement>(null);
   const archived = state.archivedSessions ?? [];
@@ -170,9 +184,9 @@ export function WorkspaceNavigation({
       <div className="project-groups">
         {[...workspaces, null].map((workspace) => {
           const id = workspace?.id ?? 'general';
-          const sessions = state.sessions.filter((session) =>
-            workspace ? session.workspace?.id === workspace.id : !session.workspace,
-          );
+          const sessions = state.sessions.filter((session) => !session.isDraft && (
+            workspace ? session.workspace?.id === workspace.id : !session.workspace
+          ));
           const expanded = !collapsed.has(id);
           const name = workspace?.name ?? t('Conversations without a project');
           return (
@@ -200,6 +214,8 @@ export function WorkspaceNavigation({
                   <small>{sessions.length}</small>
                   <ChevronDown size={13} className={expanded ? '' : 'collapsed'} />
                 </button>
+                {workspace && <button className="project-remove icon-button" aria-label={t('Remove workspace {{name}}', { name })} title={t('Remove workspace')} disabled={busy || removing}
+                  onClick={() => setRemoval({kind:'workspace',id:workspace.id,name})}><Trash2 size={13}/></button>}
                 <button
                   className="project-new icon-button"
                   aria-label={t('New conversation in {{name}}', { name })}
@@ -233,6 +249,8 @@ export function WorkspaceNavigation({
                           <span className="status-dot" />
                         )}
                       </button>
+                      <button className="conversation-delete icon-button" aria-label={t('Delete {{name}}', {name:session.title || t('New conversation')})} title={t('Delete conversation')}
+                        disabled={removing || (busy && state.run?.sessionId === session.id)} onClick={() => setRemoval({kind:'session',id:session.id,name:session.title || t('New conversation')})}><Trash2 size={14}/></button>
                       <button
                         className="conversation-archive icon-button"
                         aria-label={t('Archive {{name}}', {
@@ -313,6 +331,8 @@ export function WorkspaceNavigation({
                         ).format(session.archivedAt)}
                       </small>
                     </div>
+                    <button className="icon-button" aria-label={t('Delete {{name}}', {name:session.title || t('New conversation')})} title={t('Delete conversation')} disabled={removing}
+                      onClick={() => setRemoval({kind:'session',id:session.id,name:session.title || t('New conversation')})}><Trash2 size={15}/></button>
                     <button
                       className="button small"
                       disabled={!!archiving}
@@ -331,6 +351,14 @@ export function WorkspaceNavigation({
           </div>,
           document.body,
         )}
+      <Modal open={!!removal} label={t(removal?.kind === 'workspace' ? 'Remove workspace' : 'Delete conversation')} onClose={() => { if (!removing) setRemoval(undefined); }}>
+        <div className="conversation-confirm">
+          <header><Trash2 size={20}/><h2>{t(removal?.kind === 'workspace' ? 'Remove workspace' : 'Delete conversation')}</h2></header>
+          <strong>{removal?.name}</strong>
+          <p>{t(removal?.kind === 'workspace' ? 'Conversations will move out of this workspace. Files on your computer will stay where they are.' : 'This will permanently delete this conversation and its local attachment copies. Exported files and project files will be kept.')}</p>
+          <footer><button className="button" disabled={removing} onClick={() => setRemoval(undefined)}>{t('Cancel')}</button><button className="button danger" disabled={removing} onClick={() => void remove()}>{t(removing ? 'Removing…' : removal?.kind === 'workspace' ? 'Remove workspace' : 'Delete conversation')}</button></footer>
+        </div>
+      </Modal>
       {dialog &&
         createPortal(
           <div className="new-session-backdrop" onClick={() => setDialog(false)}>
@@ -355,14 +383,8 @@ export function WorkspaceNavigation({
               <p>{t('Choose where this conversation belongs.')}</p>
               <label className="field">
                 {t('Workspace for this conversation')}
-                <select value={selected} onChange={(event) => setSelected(event.target.value)}>
-                  <option value="">{t('Conversations without a project')}</option>
-                  {workspaces.map((workspace) => (
-                    <option key={workspace.id} value={workspace.id}>
-                      {workspace.name} · {workspace.root}
-                    </option>
-                  ))}
-                </select>
+                <AnimatedSelect label={t('Workspace for this conversation')} value={selected} onChange={setSelected}
+                  options={[{value:'',label:t('Conversations without a project')},...workspaces.map(w=>({value:w.id,label:w.name,detail:w.root}))]}/>
               </label>
               {selected && (
                 <code className="new-session-path">

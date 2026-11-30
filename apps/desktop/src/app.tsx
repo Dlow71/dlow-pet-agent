@@ -35,6 +35,8 @@ import {
   FolderCode,
   PanelLeft,
   RefreshCw,
+  Terminal as TerminalIcon,
+  PanelRight,
 } from 'lucide-react';
 import type { Reminder, Asset, ProviderSettings } from '@dlow-pet/contracts';
 import { FileCards, FilePreview, ApprovalCards } from './components/product-panels';
@@ -48,6 +50,8 @@ import { skillUnavailable } from './components/skills-panel';
 import { ToolProgress } from './components/tool-progress';
 import { ComposerAttachments } from './components/composer-attachments';
 import { WorkspaceNavigation, ConversationWorkspace } from './components/workspace-navigation';
+import { ReasoningControl } from './components/reasoning-control';
+import { getModelProviders, reasoningLevels, selectProviderModel } from './model-providers';
 import {
   ChatInput,
   MarkdownBody,
@@ -58,6 +62,9 @@ import {
 import { useHost, type Host } from './use-host';
 import './components/preferences.css';
 import './components/sidebar-layout.css';
+import { TerminalPanel } from './components/terminal-panel';
+import { BrowserPanel } from './components/browser-panel';
+import './components/side-panel.css';
 
 type Tab =
   'overview' | 'chat' | 'workspace' | 'files' | 'account' | 'reminders' | 'appearance' | 'settings';
@@ -200,6 +207,10 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     };
   }, [sidebarOpen]);
   const [reminderOpen, setReminderOpen] = useState(false);
+  const [sidePanel,setSidePanel] = useState<'terminal' | 'chat' | 'browser' | null>(null);
+  const [terminalStarted,setTerminalStarted] = useState(false);
+  const openSidePanel = (kind:'terminal' | 'chat' | 'browser') => { setSidePanel(kind); if(kind === 'terminal')setTerminalStarted(true); };
+  const closeSidePanel = () => { setSidePanel(null);setTerminalStarted(false); };
   const [prompt, setPrompt] = useState<{ id: string; text: string; sessionId: string }>();
   const [toast, setToast] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
@@ -218,6 +229,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     if (category) setSettingsCategory(category);
     else {
       setTab(next);
+      if(next === 'chat' && sidePanel === 'chat')setSidePanel(terminalStarted ? 'terminal' : null);
       setSettingsCategory(null);
     }
   };
@@ -259,6 +271,22 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     const timer = setTimeout(() => setToast(''), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
+  const chatElement = (<Chat
+                host={host}
+                prompt={prompt}
+                consumePrompt={() => setPrompt(undefined)}
+                openSettings={(category = 'general') => setSettingsCategory(category)}
+                openWorkspace={() => navigate('workspace')}
+                active={settingsCategory === null}
+                busy={busy}
+                selectedFiles={selectedFiles}
+                clearFiles={() => setSelectedFiles([])}
+                selectFiles={(sessionId, ids) => {
+                  if (activeSession.current === sessionId) setSelectedFiles(ids);
+                }}
+                importing={importing}
+                onPreview={setPreviewFile}
+              />);
   const startPrompt = (text: string) => {
     setPrompt({ id: crypto.randomUUID(), text: t(text), sessionId: state.activeSessionId });
     navigate('chat');
@@ -394,6 +422,11 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               )}
             </div>
             <div className="topbar-right">
+              {!panel && <>
+                <IconButton label={t('Open terminal')} onClick={()=>openSidePanel('terminal')}><TerminalIcon size={17}/></IconButton>
+                <IconButton label={t('View controlled browser')} onClick={()=>openSidePanel('browser')}><Globe size={17}/></IconButton>
+                <IconButton label={t('Open side chat')} onClick={()=>openSidePanel('chat')}><PanelRight size={17}/></IconButton>
+              </>}
               <span className={`runtime-pill ${state.runtime.state}`}>
                 <span className="status-dot" />
                 {t(runtimeLabels[state.runtime.state])}
@@ -412,28 +445,9 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   <Settings2 size={17} />
                 </IconButton>
               )}
-              {!panel && (
-                <details className="workbench-more">
-                  <summary aria-label={t('More options')} title={t('More options')}>
-                    <Ellipsis size={19} />
-                  </summary>
-                  <div>
-                    <button
-                      disabled={!native}
-                      onClick={(event) => {
-                        event.currentTarget.closest('details')?.removeAttribute('open');
-                        void host.act('open_web_workbench').catch(() => {});
-                      }}
-                    >
-                      <Globe size={15} />
-                      {t('Open Pi Web')}
-                      <small>{t('Legacy')}</small>
-                    </button>
-                  </div>
-                </details>
-              )}
             </div>
           </header>
+          <div className="workbench-body">
           <main className={`page page-${tab}`}>
             {tab !== 'chat' && <ApprovalCards host={host} />}
             {tab === 'overview' && (
@@ -569,28 +583,12 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                     <ShieldCheck size={13} />
                     {t('Runs without AI')}
                   </span>
-                  <span>{t('Prototype · macOS verification in progress')}</span>
+                  <span>{t('Saved locally')}</span>
                 </footer>
               </>
             )}
-            {tab === 'chat' && (
-              <Chat
-                host={host}
-                prompt={prompt}
-                consumePrompt={() => setPrompt(undefined)}
-                openSettings={(category = 'general') => setSettingsCategory(category)}
-                openWorkspace={() => navigate('workspace')}
-                active={settingsCategory === null}
-                busy={busy}
-                selectedFiles={selectedFiles}
-                clearFiles={() => setSelectedFiles([])}
-                selectFiles={(sessionId, ids) => {
-                  if (activeSession.current === sessionId) setSelectedFiles(ids);
-                }}
-                importing={importing}
-                onPreview={setPreviewFile}
-              />
-            )}
+            {tab === 'chat' && sidePanel !== 'chat' && chatElement}
+            {tab === 'chat' && sidePanel === 'chat' && <div className="side-chat-placeholder"><MessageCircle size={28}/><h2>{t('Conversation is open in the side panel')}</h2><button className="button" onClick={closeSidePanel}>{t('Expand conversation')}</button></div>}
             {tab === 'files' && (
               <>
                 <div className="page-heading">
@@ -694,6 +692,19 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               />
             </div>
           </main>
+          {sidePanel && <aside className="workbench-side-panel" aria-label={t('Side panel')}>
+            <header role="tablist" aria-label={t('Side panel')}>
+              <button role="tab" aria-selected={sidePanel==='chat'} onClick={()=>openSidePanel('chat')}><MessageCircle size={14}/>{t('Chat')}</button>
+              <button role="tab" aria-selected={sidePanel==='terminal'} onClick={()=>openSidePanel('terminal')}><TerminalIcon size={14}/>{t('Terminal')}</button>
+              <button role="tab" aria-selected={sidePanel==='browser'} onClick={()=>openSidePanel('browser')}><Globe size={14}/>{t('Browser')}</button>
+              <button className="icon-button side-panel-expand" title={t('Expand conversation')} aria-label={t('Expand conversation')} onClick={()=>{closeSidePanel();navigate('chat');}}><Expand size={15}/></button>
+              <button className="icon-button" title={t('Close side panel')} aria-label={t('Close side panel')} onClick={closeSidePanel}><X size={16}/></button>
+            </header>
+            {sidePanel==='chat' && chatElement}
+            {sidePanel==='browser' && <BrowserPanel/>}
+            {terminalStarted && <TerminalPanel sessionId={state.activeSessionId} workspaceName={currentSession?.workspace?.name ?? t('Local workspace')} visible={sidePanel==='terminal'}/>}
+          </aside>}
+          </div>
           {panel && (
             <nav className="panel-navigation">
               {navigation
@@ -804,7 +815,8 @@ function Chat({
   const request = useRef<
     { text: string; session: string; attachments: string; id: string } | undefined
   >(undefined);
-  const configured = state.settings.provider.hasApiKey;
+  const configured = state.settings.provider.hasApiKey && state.settings.provider.enabled !== false;
+  const providerProfiles = getModelProviders(state.settings);
   useEffect(() => {
     if (prompt?.sessionId !== state.activeSessionId) return;
     input.current?.setText(prompt.text);
@@ -1151,19 +1163,22 @@ function Chat({
               onAbort={() => {
                 void host.act('cancel_run').catch(() => {});
               }}
-              model={{ provider: 'dlow-compatible', modelId: state.settings.provider.model }}
-              modelList={[...new Set([state.settings.provider.model, ...models])].map((id) => ({
-                id,
-                name: id,
-                provider: 'dlow-compatible',
-                providerName: t('Model service'),
-              }))}
-              onModelChange={(_provider, model) => {
-                void updateProvider({ model });
+              model={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
+              modelList={providerProfiles.filter(p => p.enabled).flatMap(p => {
+                const configured = p.models.map(m => ({ id: m.id, name: m.name || m.id, provider: p.id, providerName: t(p.name) }));
+                return p.id === (state.settings.provider.providerId ?? 'legacy') ? [...configured, ...models.filter(id => !p.models.some(m => m.id === id)).map(id => ({ id, name:id, provider:p.id, providerName:t(p.name) }))] : configured;
+              })}
+              onModelChange={(providerId, modelId) => {
+                const p = providerProfiles.find(p => p.id === providerId);
+                if (!p) return;
+                const m = p.models.find(m => m.id === modelId);
+                void updateProvider(m ? selectProviderModel(p, m) : { model:modelId });
               }}
               modelSwitching={modelSwitching || busy || sending}
               thinkingLevel={state.settings.provider.reasoning ?? 'off'}
-              availableThinkingLevels={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']}
+              availableThinkingLevels={reasoningLevels(state.settings.provider)}
+              hostReasoningControl={<ReasoningControl value={state.settings.provider.reasoning ?? 'off'} levels={reasoningLevels(state.settings.provider)} model={state.settings.provider.model}
+                disabled={modelSwitching || busy || sending} onChange={reasoning => void updateProvider({reasoning})}/>}
               onThinkingLevelChange={(level) => {
                 void updateProvider({
                   reasoning: (level === 'auto' ? 'off' : level) as ProviderSettings['reasoning'],

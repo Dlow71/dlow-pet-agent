@@ -368,7 +368,7 @@ pub async fn choose_files(
         .unwrap()
         .conn
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 UNION ALL SELECT 1 FROM conversation_drafts WHERE id=?1)",
             [&session_id],
             |row| row.get(0),
         )
@@ -422,7 +422,7 @@ pub fn upload_asset(
     let exists: bool = store
         .conn
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1 UNION ALL SELECT 1 FROM conversation_drafts WHERE id=?1)",
             [&session_id],
             |row| row.get(0),
         )

@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { chromium } from '../packages/capabilities/node_modules/playwright-core/index.mjs';
-import { WorkbenchServer } from '../packages/agent-adapter/src/workbench-server.ts';
+import { WorkbenchServer } from './helpers/ui-server.ts';
 import { RuntimeClient } from './helpers/runtime-client.ts';
+import { getModelProviders, modelConfiguration } from '../apps/desktop/src/model-providers.ts';
 
 const resources = resolve('apps/desktop/src-tauri/resources');
 const directory = await mkdtemp(join(tmpdir(), 'dlow-workspace-ui-'));
@@ -102,7 +103,7 @@ for (const name of ['document-workflow', 'web-compare', 'project-review']) {
   state.skills.push({ ...metadata, id, source: 'bundled', mode: 'auto' });
   skillRoots.set(id, { snapshot: root });
 }
-const service = new WorkbenchServer(resolve(resources, 'web'), async (method, args) => {
+const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args) => {
   if (method === 'get_snapshot') return state;
   if (method === 'refresh_skills') return { skills: state.skills, diagnostics: [] };
   // UI fixture only. Real installation and GUI execution are verified separately.
@@ -220,6 +221,14 @@ const service = new WorkbenchServer(resolve(resources, 'web'), async (method, ar
     providerSaves++;
     state.settings = args.settings;
     state.settings.provider.baseUrl = state.settings.provider.baseUrl.trim().replace(/\/+$/, '');
+    state.settings.modelProviders = getModelProviders(state.settings);
+    const profile = state.settings.modelProviders.find((p: any) => p.id === (state.settings.provider.providerId ?? 'legacy'));
+    if (profile) {
+      profile.baseUrl = state.settings.provider.baseUrl;
+      const index = profile.models.findIndex((m: any) => m.id === state.settings.provider.model);
+      if (index < 0) profile.models.push(modelConfiguration(state.settings.provider));
+      else profile.models[index] = { ...profile.models[index], ...modelConfiguration(state.settings.provider) };
+    }
     return;
   }
   if (method === 'upload_asset') {
@@ -330,7 +339,7 @@ try {
   page.on('dialog', (dialog) => {
     void dialog.accept();
   });
-  await page.goto(url.replace('pi-web.html', 'index.html'), { waitUntil: 'networkidle' });
+  await page.goto(url.replace('index.html', 'index.html'), { waitUntil: 'networkidle' });
   assert.equal(await page.locator('.rail-brand img, .brand img').getAttribute('alt'), 'DLOWAPI');
   assert.equal(await page.locator('.chat-welcome img').getAttribute('src'), '/brand.png');
   assert.equal(
@@ -411,7 +420,10 @@ try {
   assert.equal(state.settings.provider.model, 'fixture-coder');
   assert.equal(providerSaves, 1);
   await page.getByRole('button', { name: 'Change reasoning level', exact: true }).click();
-  await page.getByText('high', { exact: true }).click();
+  await page.getByRole('slider', { name: 'Reasoning effort', exact: true }).focus();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
   await page.waitForFunction(() =>
     document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('high'),
   );
@@ -661,35 +673,13 @@ try {
   await settingsCategory('Account');
   await page.getByRole('heading', { name: 'Your account, at a glance.', exact: true }).waitFor();
   await settingsCategory('Model service');
-  const rowRects = await page.locator('.model-settings .setting-row').evaluateAll((rows) =>
-    rows.map((row) => {
-      const rect = row.getBoundingClientRect();
-      return { top: rect.top, bottom: rect.bottom };
-    }),
-  );
-  assert.equal(rowRects.length, 12);
-  for (let index = 1; index < rowRects.length; index++) {
-    assert.ok(
-      rowRects[index].top >= rowRects[index - 1].bottom - 1,
-      'Each configuration occupies a separate row',
-    );
-  }
-  await page.getByRole('combobox', { name: /^API key storage/ }).selectOption('local');
-  await page
-    .getByText(
-      'Re-enter your API key to change storage. Existing keys are not copied automatically.',
-      { exact: true },
-    )
-    .waitFor();
-  assert.equal(
-    await page.locator('.settings-fields input[type="password"]').getAttribute('required'),
-    '',
-  );
-  assert.equal(
-    await page.getByRole('button', { name: 'Test connection', exact: true }).isDisabled(),
-    true,
-  );
-  await page.getByRole('combobox', { name: /^API key storage/ }).selectOption('system');
+  await page.locator('.provider-storage summary').click();
+  await page.getByRole('combobox', { name: /^API key storage/ }).click();
+  await page.getByRole('option', { name: 'Local configuration file (no keychain prompts)', exact: true }).click();
+  await page.getByText('Re-enter your API key to change storage. Existing keys are not copied automatically.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Fetch models', exact: true }).isDisabled(), true);
+  await page.getByRole('combobox', { name: /^API key storage/ }).click();
+  await page.getByRole('option', { name: 'System credential store', exact: true }).click();
   await page.getByLabel('Maximum output tokens', { exact: true }).fill('4096');
   await page
     .getByRole('textbox', { name: 'Base URL', exact: true })
@@ -765,7 +755,7 @@ try {
   await page.locator('.workspace-navigation > .new-chat').click();
   const dialog = page.getByRole('dialog');
   const picker = dialog.getByRole('combobox');
-  assert.equal(await picker.inputValue(), projectId);
+  assert.equal(await picker.getAttribute('data-value'), projectId);
   await dialog.getByRole('button', { name: 'Create conversation', exact: true }).focus();
   await page.keyboard.press('Tab');
   assert.equal(
@@ -774,7 +764,8 @@ try {
       .evaluate((button) => button === document.activeElement),
     true,
   );
-  await picker.selectOption(secondId);
+  await picker.click();
+  await page.getByRole('option', {name:/^second-project/}).click();
   await dialog.getByRole('button', { name: 'Create conversation', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(state.sessions[0].workspace.id, secondId);
@@ -831,7 +822,7 @@ try {
     },
   ];
   state.activeSessionId = id;
-  await page.goto((await service.open()).replace('pi-web.html', 'index.html'), {
+  await page.goto((await service.open()).replace('index.html', 'index.html'), {
     waitUntil: 'networkidle',
   });
   const markdown = page.locator('.desktop-chat-markdown');
@@ -1127,7 +1118,7 @@ try {
   );
   await settingsCategory('Appearance');
   assert.equal(await page.locator('canvas').count(), 0);
-  assert.equal(await page.locator('input[type=range]').count(), 2);
+  assert.equal(await page.locator('input[type=range]:visible').count(), 2);
   assert.equal(await page.getByText('White Bear', { exact: true }).count(), 0);
   await page.screenshot({
     path: resolve('.local/screenshots/dlowapi-appearance.png'),
@@ -1180,8 +1171,12 @@ try {
     for (const theme of ['light', 'dark'] as const) {
       await setTheme(theme);
       await settingsCategory('Model service');
+      // Measure the enabled Save action; its idle disabled state is intentionally muted.
+      const providerName = page.getByRole('textbox', { name: 'Provider name', exact: true });
+      await providerName.fill((await providerName.inputValue()).trim() + ' ');
+      await page.locator('.provider-save-bar .button:not(:disabled)').waitFor();
       const contrast = await page
-        .locator('.settings-workspace .preferences-content')
+        .locator('.settings-workspace .model-management')
         .evaluate((element) => {
           function luminance(color: string): number {
             const rgb = color
@@ -1199,12 +1194,12 @@ try {
             return (values[0] + 0.05) / (values[1] + 0.05);
           }
           const control = element.querySelector<HTMLSelectElement>(
-            '.advanced-model-fields select',
+            '.provider-connection-fields .select-trigger',
           )!;
           const field = getComputedStyle(control);
-          const help = getComputedStyle(element.querySelector('.field small')!);
-          const label = getComputedStyle(element.querySelector('.field-label')!);
-          const button = getComputedStyle(element.querySelector('.button.primary')!);
+          const help = getComputedStyle(element.querySelector('.model-use-row small')!);
+          const label = getComputedStyle(element.querySelector('.model-field > span')!);
+          const button = getComputedStyle(element.querySelector('.provider-save-bar .button')!);
           function color(token: string): string {
             const probe = document.createElement('span');
             probe.style.color = `var(${token})`;
@@ -1219,7 +1214,7 @@ try {
             label: ratio(label.color, bg),
             field: ratio(field.color, field.backgroundColor),
             border: ratio(field.borderTopColor, field.backgroundColor),
-            button: ratio(button.color, color('--accent')),
+            button: ratio(button.color, button.backgroundColor),
             fieldHeight: control.getBoundingClientRect().height,
             helpSize: parseFloat(help.fontSize),
           };
@@ -1426,7 +1421,7 @@ try {
   await page.getByRole('combobox', { name: '界面主题', exact: true }).selectOption('auto');
   state.settings.language = 'en';
   await page.setViewportSize({ width: 420, height: 720 });
-  await page.goto((await service.open()).replace('pi-web.html', 'index.html?view=panel'), {
+  await page.goto((await service.open()).replace('index.html', 'index.html?view=panel'), {
     waitUntil: 'networkidle',
   });
   await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor();
@@ -1436,7 +1431,7 @@ try {
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto((await service.open()).replace('pi-web.html', 'index.html'), {
+  await page.goto((await service.open()).replace('index.html', 'index.html'), {
     waitUntil: 'networkidle',
   });
   await page.getByRole('button', { name: 'Open sidebar', exact: true }).click();

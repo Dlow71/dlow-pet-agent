@@ -225,27 +225,6 @@ impl Runtime {
                         continue;
                     };
                     match message["kind"].as_str() {
-                        Some("ui-request") => {
-                            let app = app.clone();
-                            let state = Arc::clone(&state);
-                            tauri::async_runtime::spawn(async move {
-                                let result = crate::web::dispatch(
-                                    &app,
-                                    message["method"].as_str().unwrap_or(""),
-                                    message["args"].clone(),
-                                )
-                                .await;
-                                let response = match result {
-                                    Ok(value) => {
-                                        json!({"kind":"ui-result","id":message["id"],"ok":true,"result":value})
-                                    }
-                                    Err(error) => {
-                                        json!({"kind":"ui-result","id":message["id"],"ok":false,"error":error})
-                                    }
-                                };
-                                let _ = state.runtime.write(&response).await;
-                            });
-                        }
                         Some("ready") if message["protocolVersion"] == 1 => {
                             state.runtime.status.lock().unwrap().state = "ready".into();
                             let _ = app.emit("host-changed", ());

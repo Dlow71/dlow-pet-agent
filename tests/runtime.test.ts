@@ -156,6 +156,74 @@ function finish(response: ServerResponse): void {
   response.end('data: [DONE]\n\n');
 }
 
+test('Anthropic models use messages protocol, scoped key header, real SSE text and durable history', async () => {
+  const runtime=client(); let calls=0;
+  const server=createServer(async(request,response)=>{
+    expect(new URL(request.url!,'http://localhost').pathname).toBe('/v1/messages'); expect(request.headers['x-api-key']).toBe('fixture-anthropic-key');
+    let text='';for await(const part of request)text+=part;
+    const body=JSON.parse(text);expect(body.model).toBe('fixture-claude'); expect(body.max_tokens).toBe(2048);calls++;
+    response.writeHead(200,{'Content-Type':'text/event-stream'});
+    const event=(name:string,value:unknown)=>response.write(`event: ${name}\ndata: ${JSON.stringify(value)}\n\n`);
+    event('message_start',{type:'message_start',message:{id:'anthropic-fixture',type:'message',role:'assistant',model:'fixture-claude',content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:10,output_tokens:0}}});
+    event('content_block_start',{type:'content_block_start',index:0,content_block:{type:'text',text:''}});
+    event('content_block_delta',{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'Anthropic fixture received.'}});
+    event('content_block_stop',{type:'content_block_stop',index:0});
+    event('message_delta',{type:'message_delta',delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:6}});
+    event('message_stop',{type:'message_stop'}); response.end();
+  });
+  await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));
+  cleanups.push(()=>{server.closeAllConnections();server.close();});
+  await runtime.request('submit',{sessionId:randomUUID(),requestId:randomUUID(),message:'Check Anthropic',apiKey:'fixture-anthropic-key',baseUrl:`http://127.0.0.1:${(server.address() as any).port}/v1`,model:'fixture-claude',provider:{api:'anthropic-messages',maxTokens:2048},capabilities:{office:false,browser:false,subagents:false}});
+  await runtime.until(()=>runtime.events.some(e=>['run.completed','run.failed'].includes(e.type)));
+  expect(runtime.events.filter(e=>e.type==='run.failed')).toEqual([]);
+  expect(runtime.events.some(e=>e.type==='message.committed'&&e.payload.message?.text==='Anthropic fixture received.')).toBe(true);
+  expect(calls).toBe(1);
+});
+
+test('Pi delegation runs isolated agents concurrently, excludes write tools and reports actual findings',async()=>{
+  const runtime=client();let concurrent=0;let maximum=0;let children=0;
+  const baseUrl=await provider((body,response)=>{
+    if(JSON.stringify(body.messages[0]).includes('independent DLOWAPI research assistant')){
+      expect(JSON.stringify(body.messages)).not.toContain('PRIVATE_PARENT_CONTEXT');
+      expect((body.tools??[]).some((t:any)=>['write','edit','bash','powershell','delegate_tasks','create_reminder'].includes(t.function.name))).toBe(false);
+      concurrent++;children++;maximum=Math.max(maximum,concurrent);
+      setTimeout(()=>{chunk(response,{role:'assistant',content:'Independent finding '+children});chunk(response,{},'stop');finish(response);concurrent--;},100);
+    } else if(!body.messages.some((m:any)=>m.role==='tool')){
+      chunk(response,{role:'assistant',tool_calls:[{index:0,id:'delegate-fixture',type:'function',function:{name:'delegate_tasks',arguments:JSON.stringify({tasks:[{name:'Architecture',task:'Review the supplied architecture: local-first desktop.'},{name:'Compatibility',task:'Review Windows and macOS compatibility constraints.'}]})}}]});chunk(response,{},'tool_calls');finish(response);
+    }else{
+      const result=JSON.parse(body.messages.findLast((m:any)=>m.role==='tool').content);
+      expect(result.agents.length).toBe(2);expect(result.agents.every((r:any)=>r.status==='completed'&&r.text.includes('Independent finding'))).toBe(true);
+      chunk(response,{role:'assistant',content:'Reviewed both independent findings.'});chunk(response,{},'stop');finish(response);
+    }
+  });
+  await runtime.request('submit',{sessionId:randomUUID(),requestId:randomUUID(),message:'PRIVATE_PARENT_CONTEXT. Delegate two reviews.',apiKey:'fixture-delegation-key',baseUrl,model:'fixture-model',capabilities:{office:false,browser:false,subagents:true}});
+  await runtime.until(()=>runtime.events.some(e=>['run.completed','run.failed'].includes(e.type)));
+  expect(runtime.events.filter(e=>e.type==='run.failed')).toEqual([]);expect(children).toBe(2);expect(maximum).toBe(2);
+  expect(runtime.events.some(e=>e.type==='tool.progress'&&e.payload.toolName==='delegate_tasks'&&String(e.payload.output).includes('completed'))).toBe(true);
+});
+
+test('cancelling the parent settles all active delegated agents without completing the task',async()=>{
+  const runtime=client();let children=0;
+  let ready!:()=>void;
+  const started=new Promise<void>(resolve=>{ready=resolve;});
+  const baseUrl=await provider((body,response)=>{
+    if(JSON.stringify(body.messages[0]).includes('independent DLOWAPI research assistant')){
+      chunk(response,{role:'assistant',content:'Analysis in progress'});
+      if(++children===2)ready();
+    }else{
+      chunk(response,{role:'assistant',tool_calls:[{index:0,id:'delegate-cancel',type:'function',function:{name:'delegate_tasks',arguments:JSON.stringify({tasks:[{name:'First',task:'Review first topic.'},{name:'Second',task:'Review second topic.'}]})}}]});chunk(response,{},'tool_calls');finish(response);
+    }
+  });
+  const requestId=randomUUID();
+  await runtime.request('submit',{sessionId:randomUUID(),requestId,message:'Delegate two analyses until cancelled.',apiKey:'fixture-key',baseUrl,model:'fixture-model',capabilities:{office:false,browser:false,subagents:true}});
+  await Promise.race([started,new Promise((_,reject)=>setTimeout(()=>reject(Error('Delegated streams did not start')),5000))]);
+  await runtime.request('cancel',{runId:requestId});
+  await runtime.until(()=>runtime.events.some(e=>e.type==='run.cancelled'));
+  expect(children).toBe(2);
+  expect(runtime.events.some(e=>e.type==='tool.progress'&&String(e.payload.output).match(/First · cancelled[\s\S]*Second · cancelled/))).toBe(true);
+  expect(runtime.events.some(e=>e.type==='run.completed')).toBe(false);
+});
+
 test('compiled runtime sends selected image bytes to vision models without Office and retains them in later turns', async () => {
   const data = mkdtempSync(join(tmpdir(), 'dlow-vision-'));
   const png =
@@ -296,6 +364,7 @@ test('real Pi loop streams, invokes the host bridge, commits history and dedupli
     } else {
       expect(body.tools.map((tool: any) => tool.function.name).sort()).toEqual([
         'create_reminder',
+        'delegate_tasks',
         'list_reminders',
       ]);
       chunk(response, {

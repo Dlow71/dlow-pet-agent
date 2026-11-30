@@ -440,6 +440,20 @@
   color: var(--text);
   background: var(--bg);
 }
+.conversation-row .project-conversation { padding-right:64px; }
+.conversation-row .conversation-delete { position:absolute; right:31px; top:5px; width:28px; height:28px; opacity:0; color:var(--text-muted); }
+.conversation-row:hover .conversation-delete, .conversation-row:focus-within .conversation-delete, .conversation-row.selected .conversation-delete { opacity:1; }
+.conversation-delete:hover, .project-remove:hover { color:var(--danger,#d74343); background:var(--bg); }
+.project-remove { flex-shrink:0; width:24px; height:26px; color:var(--text-muted); opacity:0; }
+.project-group-heading:hover .project-remove, .project-group-heading:focus-within .project-remove { opacity:1; }
+.conversation-confirm { width:min(420px,calc(100vw - 48px)); padding:26px; }
+.conversation-confirm header { display:flex; align-items:center; gap:10px; margin-bottom:20px; }
+.conversation-confirm h2 { font-size:1.05rem; font-weight:600; }
+.conversation-confirm > strong { display:block; overflow-wrap:anywhere; font-weight:500; }
+.conversation-confirm p { color:var(--text-muted); font-size:.875rem; line-height:1.8; margin:12px 0 24px; }
+.conversation-confirm footer { display:flex; justify-content:flex-end; gap:10px; }
+.button.danger { color:white; background:#bf3d43; border-color:#bf3d43; }
+@media (hover:none) { .conversation-row .conversation-delete, .project-remove { opacity:1; } }
 .archived-link {
   display: flex;
   align-items: center;

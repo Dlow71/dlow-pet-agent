@@ -72,6 +72,7 @@ interface Props {
   hostAttachmentCount?: number;
   /** Host-owned read-only status rendered beside the model picker. */
   hostStatus?: React.ReactNode;
+  hostReasoningControl?: React.ReactNode;
   onLoadFileIndex?: (query?: string) => Promise<{ files: string[]; truncated?: boolean }>;
   placeholder?: string;
   ariaLabel?: string;
@@ -786,6 +787,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   hostManaged = false,
   hostAttachmentCount = 0,
   hostStatus,
+  hostReasoningControl,
   onLoadFileIndex,
   placeholder,
   ariaLabel,
@@ -3156,7 +3158,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 backdropFilter: "blur(10px)",
               } : null),
             }}>
-            {onThinkingLevelChange && (
+            {hostReasoningControl ?? (onThinkingLevelChange && (
               <div ref={thinkingDropdownRef} style={{ position: "relative" }}>
                 <button
                   onClick={() => setThinkingDropdownOpen((v) => !v)}
@@ -3249,7 +3251,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   </div>
                 )}
               </div>
-            )}
+            ))}
             {!isStreaming && onToolPresetChange && (
               <div ref={toolDropdownRef} style={{
                 // On a phone the menu opens from the strip's right edge, not

@@ -19,6 +19,7 @@ import { AccountPanel } from './product-panels';
 import { SettingsPage, type SettingsCategory } from './settings-page';
 import './settings-workspace.css';
 import { SkillsPanel } from './skills-panel';
+import { ModelManagement } from './model-management';
 
 const categories = [
   {
@@ -218,6 +219,7 @@ export function SettingsWorkspace({
           aria-label={t(categories.find((item) => item.id === category)!.label)}
         >
           <SettingsPage host={host} category={category} onSaved={onSaved} />
+          <div hidden={category !== 'model'}><ModelManagement host={host} onSaved={onSaved}/></div>
           {category === 'appearance' && <AppearancePanel host={host} />}
           {category === 'skills' && <SkillsPanel host={host} onUse={onUseSkill} />}
           {category === 'account' && (

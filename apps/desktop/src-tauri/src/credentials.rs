@@ -57,9 +57,13 @@ impl ModelCredentials {
         }
     }
 
-    fn binding(base: &str) -> Result<String, String> {
+    fn binding(base: &str, scope: Option<&str>) -> Result<String, String> {
         let base = crate::account::account_base(base)?;
-        Ok(Sha256::digest(base.as_bytes())
+        let identity = match scope.filter(|id| *id != "legacy") {
+            Some(id) => format!("{base}\nprovider:{id}"),
+            None => base,
+        };
+        Ok(Sha256::digest(identity.as_bytes())
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect())
@@ -139,8 +143,12 @@ impl ModelCredentials {
 
     /// Metadata checks for system storage never resolve the secret or prompt for access.
     pub fn is_configured(&self, base: &str, mode: &str, saved_hint: bool) -> Result<bool, String> {
+        self.configured_scoped(base, mode, saved_hint, None)
+    }
+
+    pub fn configured_scoped(&self, base: &str, mode: &str, saved_hint: bool, scope: Option<&str>) -> Result<bool, String> {
         Self::validate_mode(mode)?;
-        let binding = Self::binding(base)?;
+        let binding = Self::binding(base, scope)?;
         if mode == LOCAL {
             return Ok(self.read_local()?.providers.contains_key(&binding));
         }
@@ -150,8 +158,12 @@ impl ModelCredentials {
 
     /// Cache successful reads, missing items AND denied reads: no repeated dialogs per message.
     pub fn load(&self, base: &str, mode: &str) -> Result<String, String> {
+        self.load_scoped(base, mode, None)
+    }
+
+    pub fn load_scoped(&self, base: &str, mode: &str, scope: Option<&str>) -> Result<String, String> {
         Self::validate_mode(mode)?;
-        let binding = Self::binding(base)?;
+        let binding = Self::binding(base, scope)?;
         let cache_key = format!("{mode}:{binding}");
         let mut cache = self.cache.lock().unwrap();
         let result = cache.entry(cache_key).or_insert_with(|| {
@@ -167,8 +179,12 @@ impl ModelCredentials {
     }
 
     pub fn save(&self, base: &str, mode: &str, key: &str) -> Result<(), String> {
+        self.save_scoped(base, mode, key, None)
+    }
+
+    pub fn save_scoped(&self, base: &str, mode: &str, key: &str, scope: Option<&str>) -> Result<(), String> {
         Self::validate_mode(mode)?;
-        let binding = Self::binding(base)?;
+        let binding = Self::binding(base, scope)?;
         let mut cache = self.cache.lock().unwrap();
         if mode == LOCAL {
             self.save_local(binding.clone(), key)?;
@@ -177,6 +193,11 @@ impl ModelCredentials {
         }
         cache.insert(format!("{mode}:{binding}"), Ok(Some(key.to_owned())));
         Ok(())
+    }
+
+    pub fn load_provider(&self, provider: &serde_json::Value) -> Result<String, String> {
+        self.load_scoped(provider["baseUrl"].as_str().ok_or("Missing model URL")?,
+            provider["keyStorage"].as_str().unwrap_or(SYSTEM), provider["providerId"].as_str())
     }
 
     /// Import non-secret settings only. Copying credentials requires an explicit user action.
@@ -290,6 +311,11 @@ mod tests {
             cache: Mutex::new(HashMap::new()),
         };
         assert_eq!(restarted.load(base, LOCAL).unwrap(), "local-fixture-key");
+        restarted.save_scoped(base, LOCAL, "profile-one-key", Some("one")).unwrap();
+        restarted.save_scoped(base, LOCAL, "profile-two-key", Some("two")).unwrap();
+        assert_eq!(restarted.load_scoped(base, LOCAL, Some("one")).unwrap(), "profile-one-key");
+        assert_eq!(restarted.load_scoped(base, LOCAL, Some("two")).unwrap(), "profile-two-key");
+        assert_eq!(restarted.load_scoped(base, LOCAL, Some("legacy")).unwrap(), "local-fixture-key");
         assert!(!restarted
             .is_configured("https://unknown.test/v1", LOCAL, true)
             .unwrap());

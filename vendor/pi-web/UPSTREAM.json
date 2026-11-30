@@ -4,7 +4,7 @@
   "version": "0.19.0",
   "license": "MIT",
   "reuse": [
-    "ChatInput (full composer in the native desktop client; frozen web entry retained)",
+    "ChatInput (full composer in the native desktop client; standalone web entry isolated on an archive branch)",
     "MessageView",
     "MarkdownBody (also used by native desktop replies)",
     "I18nProvider",
@@ -12,7 +12,7 @@
     "file autocomplete and input history",
     "Catppuccin file icon subset"
   ],
-  "backend": "Dlow host adapter: authenticated workspace, model settings and shared Agent runtime; upstream Next.js server, plugin management and PTY endpoints are not distributed",
+  "backend": "Dlow native host adapter: workspace, provider settings and shared Agent runtime; standalone HTTP workbench moved to test fixtures; upstream Next.js server, plugin management and PTY endpoints are not distributed",
   "patches": [
     "ChatInput hostStatus slot renders the desktop context indicator beside the model picker without calling upstream session APIs",
     "ChatInput hostManaged keeps sessions and shell execution under the Dlow host; the full composer exposes model selection, reasoning, input history and compaction callbacks",
@@ -23,6 +23,7 @@
     "Entry exports useTheme; desktop appearance reuses the upstream auto/light/dark preference and synchronizes syntax highlighting",
     "Entry exports syncChatFontSize to synchronize desktop-owned display preferences with composer resizing without duplicate persistence; useTheme respects the desktop reduce-motion preference",
     "ChatInput hostAttachmentCount enables image-only host submissions; clipboard image events reuse host uploads and keep upstream inline-image state separate",
-    "Standalone pi-web-main entry is frozen as of 2026-11-29; retained for compatibility without new feature work"
+    "Standalone pi-web-main entry was isolated on archive/pi-web-before-model-management-20261201 and removed from production inputs on 2026-12-01; shared client components and attribution remain",
+    "ChatInput hostReasoningControl slot renders the host-owned adaptive reasoning slider; provider selection uses host-owned profiles and model metadata"
   ]
 }

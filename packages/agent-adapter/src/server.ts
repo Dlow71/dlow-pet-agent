@@ -2,6 +2,7 @@ import { Agent, type AgentMessage, type AgentTool } from '@earendil-works/pi-age
 import type { ImageContent, Model } from '@earendil-works/pi-ai';
 import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions';
 import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses';
+import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages';
 import type {
   ChatMessage,
   ContextUsage,
@@ -9,12 +10,12 @@ import type {
   Session,
   SkillBinding,
 } from '@dlow-pet/contracts';
+import { createSubagentTool } from './subagents';
 import { createSkillSupport, inspectSkill, unpackSkill, discoverSkills } from './skills';
 import { createInterface } from 'node:readline';
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { resolve, join, dirname, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WorkbenchServer } from './workbench-server';
 import { randomUUID } from 'node:crypto';
 import { createCapabilities, ManagedBrowser } from '@dlow-pet/capabilities';
 import type { CapabilitySettings } from '@dlow-pet/contracts';
@@ -53,10 +54,6 @@ const toolRequests = new Map<
 const managedBrowser = new ManagedBrowser((name, args, signal) =>
   callHost(name, args, randomUUID(), signal),
 );
-const uiRequests = new Map<
-  string,
-  { resolve: (value: any) => void; reject: (error: Error) => void }
->();
 const resources = process.env.DLOW_PET_RESOURCE_DIR ?? dirname(fileURLToPath(import.meta.url));
 // A bundled Node must also be usable by project commands when the app was opened from Finder.
 process.env.PATH = [
@@ -65,29 +62,6 @@ process.env.PATH = [
 ]
   .filter(Boolean)
   .join(delimiter);
-const workbench = new WorkbenchServer(
-  resolve(resources, 'web'),
-  (method, args) =>
-    new Promise((resolve, reject) => {
-      const id = randomUUID();
-      const timer = setTimeout(() => {
-        uiRequests.delete(id);
-        reject(new Error('The desktop host did not respond'));
-      }, 125000);
-      uiRequests.set(id, {
-        resolve: (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        reject: (error) => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      });
-      send({ kind: 'ui-request', id, method, args });
-    }),
-);
-
 interface SessionDocument extends Session {
   version: 1;
   agentMessages: AgentMessage[];
@@ -120,7 +94,6 @@ function emit(
     runId,
   };
   send({ kind: 'event', event });
-  workbench.broadcast('domain', event);
 }
 
 function loadSession(id: string): SessionDocument {
@@ -432,17 +405,17 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       },
     });
   const provider = (input.provider ?? {}) as Record<string, any>;
-  const api = provider.api === 'openai-responses' ? 'openai-responses' : 'openai-completions';
+  const api = provider.api === 'anthropic-messages' ? 'anthropic-messages' : provider.api === 'openai-responses' ? 'openai-responses' : 'openai-completions';
   const maxTokens = Math.min(65536, Math.max(256, Number(provider.maxTokens) || 8192));
   const thinking = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(provider.reasoning)
     ? provider.reasoning
     : undefined;
-  const model: Model<'openai-completions' | 'openai-responses'> = {
+  const model: Model<'openai-completions' | 'openai-responses' | 'anthropic-messages'> = {
     id: String(input.model),
     name: String(input.model),
     api,
     provider: 'dlow-compatible',
-    baseUrl: String(input.baseUrl),
+    baseUrl: api === 'anthropic-messages' ? String(input.baseUrl).replace(/\/v1\/?$/, '') : String(input.baseUrl),
     reasoning: !!thinking,
     input: provider.vision ? ['text', 'image'] : ['text'],
     contextWindow: Math.min(2000000, Math.max(maxTokens, Number(provider.contextWindow) || 131072)),
@@ -464,7 +437,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     context,
     options,
   ) =>
-    (api === 'openai-responses' ? streamResponses : streamSimple)(selected as never, context, {
+    (api === 'anthropic-messages' ? streamAnthropic : api === 'openai-responses' ? streamResponses : streamSimple)(selected as never, context, {
       ...options,
       apiKey,
       maxTokens: options?.maxTokens ?? maxTokens,
@@ -472,6 +445,13 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       temperature: thinking ? undefined : provider.temperature,
       maxRetryDelayMs: 3000,
     });
+  if ((input.capabilities as CapabilitySettings)?.subagents !== false) {
+    tools.push(createSubagentTool({ model, thinkingLevel:thinking as never, streamFn:providerStream!,
+      tools:workspace ? tools.filter(tool=>['read','ls','grep','find'].includes(tool.name)) : [],
+      instructions:workspace ? 'Selected project: '+workspace.root+'\n'+instructions : 'No project is selected; reason only from the supplied task.',
+      redact:text=>apiKey.length>=8?text.replaceAll(apiKey,'[redacted]'):text,
+    }));
+  }
   const publishUsage = (usage: ContextUsage, durable = true) => {
     document.contextUsage = usage;
     if (durable) persist(document, apiKey);
@@ -791,17 +771,6 @@ input.on('line', async (line) => {
   } catch {
     return;
   }
-  if (request.kind === 'host-changed') {
-    workbench.broadcast('host-changed', {});
-    return;
-  }
-  if (request.kind === 'ui-result') {
-    const pending = uiRequests.get(String(request.id));
-    uiRequests.delete(String(request.id));
-    if (request.ok) pending?.resolve(request.result);
-    else pending?.reject(new Error(String(request.error)));
-    return;
-  }
   if (request.kind === 'tool-result') {
     const pending = toolRequests.get(String(request.id));
     if (pending) {
@@ -814,9 +783,6 @@ input.on('line', async (line) => {
     const params = (request.params ?? {}) as Record<string, unknown>;
     let result: unknown = null;
     switch (request.method) {
-      case 'workbench_open':
-        result = { url: await workbench.open() };
-        break;
       case 'inspect_file': {
         if (typeof params.dataBase64 !== 'string' || params.dataBase64.length > 12 * 1024 * 1024)
           throw new Error('File is too large');
@@ -836,6 +802,9 @@ input.on('line', async (line) => {
         }
         break;
       }
+      case 'browser_preview':
+        result = await managedBrowser.preview();
+        break;
       case 'ping':
         result = { protocolVersion: 1, instanceId };
         break;
@@ -929,7 +898,6 @@ input.on('line', async (line) => {
         if (active) throw new Error('A task is still running');
         cleanupCodingProcesses();
         await managedBrowser.dispose();
-        await workbench.close();
         send({ kind: 'response', id: request.id, ok: true, result: null });
         input.close();
         process.exit(0);
@@ -954,7 +922,6 @@ async function disconnected(): Promise<void> {
   active?.contextAbort?.abort();
   cleanupCodingProcesses();
   await managedBrowser.dispose();
-  await workbench.close();
   process.exit(0);
 }
 input.on('close', () => {

@@ -209,6 +209,7 @@ impl Store {
             )
             .map_err(|e| e.to_string())?;
         store.migrate_workspaces()?;
+        store.migrate_drafts()?;
         Ok(store)
     }
 
@@ -266,15 +267,7 @@ impl Store {
                 let replacement = match replacement {
                     Some(id) => id,
                     None => {
-                        let replacement = Uuid::new_v4().to_string();
-                        transaction
-                            .execute(
-                                "INSERT INTO sessions(id,title,created_at) VALUES(?1,'',?2)",
-                                params![replacement, crate::now_ms()],
-                            )
-                            .map_err(|e| e.to_string())?;
-                        transaction.execute("INSERT INTO session_workspaces(session_id,workspace_id) SELECT ?1,workspace_id FROM session_workspaces WHERE session_id=?2",params![replacement,id]).map_err(|e| e.to_string())?;
-                        replacement
+                        self.begin_draft(self.session_workspace(id)?.as_ref().map(|w| w.id.as_str()))?
                     }
                 };
                 self.set("activeSessionId", &replacement)?;
@@ -461,6 +454,7 @@ mod tests {
                 .unwrap();
             assert!(store.archived_conversations().unwrap().is_empty());
             assert_eq!(store.get("activeSessionId").unwrap().unwrap(), session);
+            store.materialize_draft(&replacement).unwrap();
             // Archiving a background conversation must not switch the active one.
             store
                 .set_conversation_archived(&replacement, true, "Background")

@@ -518,14 +518,7 @@ pub async fn provider_usage(state: State<'_, Arc<AppState>>) -> Result<Value, St
         .trim_end_matches('/')
         .trim_end_matches("/v1")
         .to_owned();
-    let key = state.credentials.load(
-        settings["provider"]["baseUrl"]
-            .as_str()
-            .ok_or("Missing model URL")?,
-        settings["provider"]["keyStorage"]
-            .as_str()
-            .unwrap_or(crate::credentials::SYSTEM),
-    )?;
+    let key = state.credentials.load_provider(&settings["provider"])?;
     let client = client(Arc::new(Jar::default()))?;
     let result = client
         .get(format!("{base}/api/usage/token/"))

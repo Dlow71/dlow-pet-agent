@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 1;
 
 export type PetState = 'idle' | 'thinking' | 'working' | 'attention' | 'happy' | 'error';
 export type CapabilityId = 'office' | 'browser' | 'computer';
-export type CapabilitySettings = Record<'office' | 'browser', boolean> & { computer?: boolean; local?: boolean };
+export type CapabilitySettings = Record<'office' | 'browser', boolean> & { computer?: boolean; local?: boolean; subagents?: boolean };
 
 export interface ComputerUseStatus {
   supported: boolean;
@@ -25,15 +25,46 @@ export interface Reminder {
   createdAt: number;
 }
 
+export type ModelApi = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
+export type ReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface ModelConfiguration {
+  id: string;
+  name?: string;
+  maxTokens?: number;
+  contextWindow?: number;
+  reasoning?: ReasoningLevel;
+  reasoningLevels?: ReasoningLevel[];
+  temperature?: number | null;
+  vision?: boolean;
+  autoCompact?: boolean;
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens';
+}
+
+export interface ModelProvider {
+  id: string;
+  name: string;
+  enabled: boolean;
+  baseUrl: string;
+  api: ModelApi;
+  keyStorage: 'system' | 'local';
+  hasApiKey: boolean;
+  models: ModelConfiguration[];
+}
+
 export interface ProviderSettings {
+  providerId?: string;
+  providerName?: string;
+  enabled?: boolean;
   baseUrl: string;
   model: string;
   hasApiKey: boolean;
   keyStorage?: 'system' | 'local';
-  api?: 'openai-completions' | 'openai-responses';
+  api?: ModelApi;
   maxTokens?: number;
   contextWindow?: number;
-  reasoning?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  reasoning?: ReasoningLevel;
+  reasoningLevels?: ReasoningLevel[];
   temperature?: number | null;
   vision?: boolean;
   autoCompact?: boolean;
@@ -42,6 +73,7 @@ export interface ProviderSettings {
 
 export interface Settings {
   provider: ProviderSettings;
+  modelProviders?: ModelProvider[];
   petSize: number;
   reducedMotion: boolean;
   language: 'zh' | 'en';
@@ -79,6 +111,7 @@ export interface Approval {
 
 export interface Session {
   id: string;
+  isDraft?: boolean;
   title: string;
   createdAt: number;
   updatedAt: number;
@@ -112,7 +145,7 @@ export interface SkillBinding extends SkillEntry {
 export interface ContextUsage {
   modelId: string;
   baseUrl?: string;
-  api: 'openai-completions' | 'openai-responses';
+  api: ModelApi;
   contextWindow: number;
   maxOutputTokens: number;
   usedTokens: number;

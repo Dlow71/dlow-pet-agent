@@ -21,7 +21,7 @@ function initialPreview(): HostSnapshot {
     },
     workspaces: [],
     reminders: [],
-    sessions: [{ id, title: '', createdAt: now, updatedAt: now, messages: [] }],
+    sessions: [{ id, isDraft: true, title: '', createdAt: now, updatedAt: now, messages: [] }],
     activeSessionId: id,
     runtime: { state: 'stopped' },
     run: null,
@@ -108,7 +108,7 @@ export async function command<T = void>(
       break;
     }
     case 'save_settings': {
-      if (args.apiKey) throw new Error('Use the desktop app to save credentials securely');
+      if (args.apiKey || (args.apiKeys && Object.values(args.apiKeys).some(Boolean))) throw new Error('Use the desktop app to save credentials securely');
       state.settings = {
         ...(args.settings as Settings),
         provider: { ...(args.settings as Settings).provider, hasApiKey: false },
@@ -116,9 +116,11 @@ export async function command<T = void>(
       break;
     }
     case 'create_session': {
+      const existing = state.sessions.find(s => s.isDraft && (s.workspace?.id ?? null) === (args.workspaceId ?? null));
+      if (existing) { state.activeSessionId = existing.id; result = existing.id; break; }
       const id = crypto.randomUUID();
       state.sessions.unshift({
-        id,
+        id, isDraft: true,
         title: '',
         messages: [],
         createdAt: Date.now(),
@@ -127,6 +129,20 @@ export async function command<T = void>(
       });
       state.activeSessionId = id;
       result = id;
+      break;
+    }
+    case 'delete_session': {
+      state.sessions = state.sessions.filter(s => s.id !== args.id);
+      state.archivedSessions = state.archivedSessions?.filter(s => s.id !== args.id);
+      if (state.activeSessionId === args.id) {
+        if (!state.sessions.length) state.sessions.push({id:crypto.randomUUID(),isDraft:true,title:'',messages:[],createdAt:Date.now(),updatedAt:Date.now()});
+        state.activeSessionId = state.sessions[0].id;
+      }
+      break;
+    }
+    case 'remove_workspace': {
+      state.workspaces = state.workspaces.filter(w => w.id !== args.id);
+      state.sessions.forEach(s => { if (s.workspace?.id === args.id) s.workspace = null; });
       break;
     }
     case 'select_workspace': {

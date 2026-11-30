@@ -17,6 +17,9 @@ const METHODS = new Set([
   'configure_workspace',
   'workspace_action',
   'create_session',
+  'delete_session',
+  'remove_workspace',
+  'browser_preview',
   'select_session',
   'set_session_archived',
   'send_message',
@@ -51,7 +54,7 @@ const MIME: Record<string, string> = {
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'";
 
-/** A loopback-only UI transport. HttpOnly sessions have instance-specific cookie paths and never contain model credentials. */
+/** Test-only desktop transport. Never imported by or bundled with the product runtime. */
 export class WorkbenchServer {
   private server?: Server;
   private origin = '';
@@ -67,7 +70,7 @@ export class WorkbenchServer {
 
   async open(): Promise<string> {
     if (!this.server) {
-      await stat(resolve(this.root, 'pi-web.html')).catch(() => {
+      await stat(resolve(this.root, 'index.html')).catch(() => {
         throw new Error('The web workbench is missing from this application package');
       });
       const server = createServer((request, response) => {
@@ -85,7 +88,7 @@ export class WorkbenchServer {
     for (const [key, expires] of this.sessions) if (expires < now) this.sessions.delete(key);
     const token = randomBytes(32).toString('base64url');
     this.bootstraps.set(token, now + 60_000);
-    return `${this.origin}${this.prefix}pi-web.html#${token}`;
+    return `${this.origin}${this.prefix}index.html#${token}`;
   }
 
   broadcast(type: string, payload: unknown): void {
@@ -183,7 +186,8 @@ export class WorkbenchServer {
           this.bootstraps.delete(key);
           if (!expires || expires < Date.now()) {
             json(401, {
-              error: 'This opening link has expired. Open the workbench from the desktop app again.',
+              error:
+                'This opening link has expired. Open the workbench from the desktop app again.',
             });
             return;
           }

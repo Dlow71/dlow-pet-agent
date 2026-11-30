@@ -11,6 +11,7 @@ This is a private development preview. No public distribution license has been s
 - **Playwright Core 1.65.1** — Apache-2.0. The complete driver package, notices and its pinned Chrome for Testing runtime are included. Browser runtime upstream licenses remain in the copied application directory. Browser redistribution terms and formal signing must be reviewed before a public release. https://github.com/microsoft/playwright
 - **docx, ExcelJS, PptxGenJS, yauzl, fflate and xmldom** — upstream licenses apply. Used locally for real Office file processing, without requiring installed Office or Python.
 - **Tauri and official plugins** — MIT / Apache-2.0. https://github.com/tauri-apps/tauri
+- **portable-pty 0.9.0 / xterm.js** — MIT. Cross-platform PTY / ConPTY and terminal rendering; xterm.js was already a project dependency. https://github.com/wezterm/wezterm/tree/main/pty and https://github.com/xtermjs/xterm.js
 - **React, Vite, Tailwind, Lucide, i18next, React Markdown, KaTeX, Mermaid and related packages** — upstream licenses apply; resolved versions are recorded in `bun.lock`. The runtime build generates a dependency license inventory under `resources/licenses/npm` (including build dependencies).
 - **Node.js 22.22.0** — the official distribution's LICENSE and bundled third-party notices are copied into the application package.
 - **Rust dependencies** — exact resolutions are in `apps/desktop/src-tauri/Cargo.lock`; upstream licenses apply. A complete publication-ready Rust attribution inventory remains a formal release requirement.

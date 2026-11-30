@@ -2,13 +2,13 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorkbenchServer } from '../packages/agent-adapter/src/workbench-server';
+import { WorkbenchServer } from './helpers/ui-server';
 
 test('web workbench uses a one-time bootstrap, HttpOnly instance-scoped sessions, and a fixed command boundary', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dlow-web-'));
   const root = join(directory, 'web');
   mkdirSync(root);
-  writeFileSync(join(root, 'pi-web.html'), '<h1>Pi client fixture</h1>');
+  writeFileSync(join(root, 'index.html'), '<h1>Pi client fixture</h1>');
   writeFileSync(join(directory, 'private.txt'), 'must-not-be-served');
   let calls = 0;
   const server = new WorkbenchServer(root, async (method) => {
@@ -35,7 +35,7 @@ test('web workbench uses a one-time bootstrap, HttpOnly instance-scoped sessions
     const cookie = bootstrap.headers.get('set-cookie')!;
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Strict');
-    expect(cookie).toContain(`Path=${url.pathname.replace('pi-web.html', '')}`);
+    expect(cookie).toContain(`Path=${url.pathname.replace('index.html', '')}`);
     expect((await bootstrap.json()).token).toBeUndefined();
     expect(
       (
