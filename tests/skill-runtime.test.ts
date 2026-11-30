@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createServer, type ServerResponse } from 'node:http';
 import { RuntimeClient } from './helpers/runtime-client';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -221,11 +221,20 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
   const shell = process.platform === 'win32' ? 'powershell' : 'bash';
   let runtime: RuntimeClient;
   let reloads = 0;
+  let discoveredSkillRoot: string | undefined;
   const start = () => {
     const instance = new RuntimeClient(join(root, 'sessions'), undefined, async (request) => {
       expect(request.name).toBe('reload_skills');
       reloads++;
       const scan = await instance.request('skill_discover', { directories: [installDir] });
+      // Node resolves Windows short paths differently from Bun. Use the discovered
+      // canonical directory and verify that it still identifies the installed file.
+      discoveredSkillRoot = scan.skills.find((skill: any) => skill.name === 'downloaded-workflow')?.root;
+      if (discoveredSkillRoot) {
+        expect(readFileSync(join(discoveredSkillRoot, 'SKILL.md'), 'utf8')).toBe(
+          readFileSync(join(skillRoot, 'SKILL.md'), 'utf8'),
+        );
+      }
       return {
         ...scan,
         skills: scan.skills.map((skill: any) => ({
@@ -280,7 +289,8 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
           return call('read_skill', { name: 'downloaded-workflow' });
         case 2:
           expect(system).toContain('DOWNLOADED_SKILL_RULE');
-          expect(system).toContain(JSON.stringify(realpathSync(skillRoot)).slice(1, -1));
+          expect(discoveredSkillRoot).toBeDefined();
+          expect(system).toContain(JSON.stringify(discoveredSkillRoot).slice(1, -1));
           return call('read_skill_resource', {
             name: 'downloaded-workflow',
             path: 'scripts/run.cjs',
