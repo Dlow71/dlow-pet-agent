@@ -25,6 +25,17 @@ pub struct Asset {
     pub extracted_text: Option<String>,
 }
 
+impl Asset {
+    pub fn image_mime_type(&self) -> Option<&'static str> {
+        match self.extension.as_str() {
+            "png" => Some("image/png"),
+            "jpg" | "jpeg" => Some("image/jpeg"),
+            "webp" => Some("image/webp"),
+            _ => None,
+        }
+    }
+}
+
 /// Immutable imported snapshots and output copies. Original user files are never overwritten.
 pub struct FileVault {
     pub root: PathBuf,
@@ -116,10 +127,20 @@ impl FileVault {
             .to_lowercase();
         if !matches!(
             extension.as_str(),
-            "txt" | "md" | "csv" | "json" | "docx" | "xlsx" | "pptx" | "png" | "jpg" | "jpeg"
+            "txt"
+                | "md"
+                | "csv"
+                | "json"
+                | "docx"
+                | "xlsx"
+                | "pptx"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "webp"
         ) {
             return Err(
-                "Supported files: TXT, MD, CSV, JSON, DOCX, XLSX, PPTX, PNG and JPEG".into(),
+                "Supported files: TXT, MD, CSV, JSON, DOCX, XLSX, PPTX, PNG, JPEG and WebP".into(),
             );
         }
         if matches!(extension.as_str(), "docx" | "xlsx" | "pptx")
@@ -132,6 +153,10 @@ impl FileVault {
         }
         if matches!(extension.as_str(), "jpg" | "jpeg") && !bytes.starts_with(&[255, 216, 255]) {
             return Err("Invalid JPEG image".into());
+        }
+        if extension == "webp" && !(bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
+        {
+            return Err("Invalid WebP image".into());
         }
         let id = Uuid::new_v4().to_string();
         let directory = self.root.join(&id);
@@ -235,6 +260,44 @@ impl FileVault {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn image_snapshots_validate_formats_and_stay_conversation_scoped() {
+        let root = std::env::temp_dir().join(format!("dlow-image-vault-{}", Uuid::new_v4()));
+        let vault = FileVault { root: root.clone() };
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        for (name, bytes, mime) in [
+            (
+                "clipboard.png",
+                b"\x89PNG\r\n\x1a\nimage".as_slice(),
+                "image/png",
+            ),
+            ("photo.jpg", b"\xff\xd8\xffimage".as_slice(), "image/jpeg"),
+            (
+                "image.webp",
+                b"RIFF\x00\x00\x00\x00WEBPimage".as_slice(),
+                "image/webp",
+            ),
+        ] {
+            let asset = vault
+                .create(&store, "session-a", name, "attachment", bytes, None, None)
+                .unwrap();
+            assert_eq!(asset.image_mime_type(), Some(mime));
+            assert_eq!(vault.read(&store, &asset.id, "session-a").unwrap().1, bytes);
+            assert!(vault.read(&store, &asset.id, "session-b").is_err());
+            assert!(vault
+                .create(
+                    &store,
+                    "session-a",
+                    name,
+                    "attachment",
+                    b"not an image",
+                    None,
+                    None
+                )
+                .is_err());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn imported_files_are_immutable_scoped_snapshots_and_output_retries_are_idempotent() {
         let root = std::env::temp_dir().join(format!("dlow-vault-{}", Uuid::new_v4()));

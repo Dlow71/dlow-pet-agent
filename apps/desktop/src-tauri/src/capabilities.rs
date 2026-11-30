@@ -30,11 +30,14 @@ pub struct PendingApproval {
 
 impl AppState {
     fn require_capability(&self, name: &str) -> Result<(), String> {
-        if !matches!(name, "office" | "browser") {
+        if !matches!(name, "office" | "browser" | "computer") {
             return Err("Unknown capability".into());
         }
         if self.settings()?["capabilities"][name] != true {
             return Err(format!("Enable the {name} capability in Settings first"));
+        }
+        if name == "computer" && !cfg!(target_os = "macos") {
+            return Err("Codex Computer Use is currently supported on macOS only.".into());
         }
         Ok(())
     }
@@ -127,6 +130,38 @@ impl AppState {
         let (run_id, session_id) = self.task_identity(request)?;
         let args = &request["args"];
         match request["name"].as_str() {
+            Some("reload_skills") => {
+                let workspace = self.workspace(&session_id)?;
+                let result = crate::skills::refresh(app, self, &workspace).await?;
+                self.task_identity(request)?;
+                Ok(result)
+            }
+            Some("computer_describe") | Some("computer_execute") => {
+                self.require_capability("computer")?;
+                if self.settings()?["provider"]["vision"] != true {
+                    return Err(
+                        "Enable image input for a vision-capable model before using Computer Use"
+                            .into(),
+                    );
+                }
+                let execute = request["name"] == "computer_execute";
+                if execute {
+                    validate_computer_request(args)?;
+                    self.approval(app, &run_id, "computer", "control",
+                        "允许本任务读取屏幕并控制电脑？这包含应用、浏览器，以及当前用户可访问的文件和网络；不是按应用隔离的沙箱。截图会发送给当前模型服务并随对话保存。可随时停止任务。\nAllow this task to read the screen and control the computer? This includes apps, browsers, and files/network accessible to your OS user. This is not an app sandbox. Screenshots go to your model service and are saved with the conversation. Stop the task at any time.".into()).await?;
+                    self.task_identity(request)?;
+                    self.require_capability("computer")?;
+                }
+                let paths = crate::computer::service_paths(app, &self.data_dir)?;
+                self.computer
+                    .request(
+                        &paths,
+                        if execute { "execute" } else { "describe" },
+                        args.clone(),
+                        Some(&run_id),
+                    )
+                    .await
+            }
             Some("check_capability") => {
                 self.require_capability(args["capability"].as_str().unwrap_or(""))?;
                 Ok(json!({"allowed":true}))
@@ -167,6 +202,18 @@ impl AppState {
                 self.require_capability(capability)?;
                 Ok(json!({"allowed":true}))
             }
+            Some("read_image_attachment") => {
+                let store = self.store.lock().unwrap();
+                let (asset, bytes) = self.vault.read(
+                    &store,
+                    args["assetId"].as_str().ok_or("Missing file ID")?,
+                    &session_id,
+                )?;
+                let mime = asset
+                    .image_mime_type()
+                    .ok_or("Select a PNG, JPEG or WebP image")?;
+                Ok(json!({"mimeType":mime,"dataBase64":STANDARD.encode(bytes)}))
+            }
             Some("read_asset") => {
                 self.require_capability("office")?;
                 self.vault.read_json(
@@ -206,6 +253,80 @@ impl AppState {
                 Ok(json!({"registered":true}))
             }
             _ => self.store.lock().unwrap().execute_tool(request, now_ms()),
+        }
+    }
+}
+
+fn validate_computer_request(args: &Value) -> Result<(), String> {
+    if !matches!(args["tool"].as_str(), Some("js" | "js_reset"))
+        || !args["arguments"].is_object()
+        || args.as_object().is_none_or(|args| {
+            args.keys()
+                .any(|key| !matches!(key.as_str(), "tool" | "arguments"))
+        })
+    {
+        return Err("Invalid Computer Use request".into());
+    }
+    let input = &args["arguments"];
+    if input.as_object().unwrap().keys().any(|key| {
+        args["tool"] == "js_reset" || !matches!(key.as_str(), "code" | "title" | "timeout_ms")
+    }) {
+        return Err("Unsupported Computer Use argument".into());
+    }
+    if serde_json::to_vec(input).map_err(|e| e.to_string())?.len() > 90000 {
+        return Err("Computer Use request is too large".into());
+    }
+    if let Some(code) = input.get("code") {
+        if code
+            .as_str()
+            .is_none_or(|code| code.chars().count() > 64000)
+        {
+            return Err("Invalid Computer Use code".into());
+        }
+    }
+    if let Some(timeout) = input.get("timeout_ms") {
+        if timeout.as_u64().is_none_or(|ms| !(1..=60000).contains(&ms)) {
+            return Err("Invalid Computer Use timeout".into());
+        }
+    }
+    if let Some(title) = input.get("title") {
+        if title
+            .as_str()
+            .is_none_or(|title| title.is_empty() || title.chars().count() > 80)
+        {
+            return Err("Invalid Computer Use title".into());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod computer_tests {
+    use super::*;
+
+    #[test]
+    fn computer_validation_preserves_supported_calls_and_rejects_unbounded_or_unknown_arguments() {
+        for valid in [
+            json!({"tool":"js","arguments":{"code":"await cua.getApp('Calculator')","title":"Checking Calculator","timeout_ms":60000}}),
+            json!({"tool":"js_reset","arguments":{}}),
+            json!({"tool":"js","arguments":{}}),
+        ] {
+            assert!(validate_computer_request(&valid).is_ok());
+        }
+        for invalid in [
+            json!({"tool":"shell","arguments":{}}),
+            json!({"tool":"js","arguments":[]}),
+            json!({"tool":"js_reset","arguments":{"code":"1"}}),
+            json!({"tool":"js","arguments":{"code":false}}),
+            json!({"tool":"js","arguments":{"code":"x".repeat(64001)}}),
+            json!({"tool":"js","arguments":{"timeout_ms":60001}}),
+            json!({"tool":"js","arguments":{"timeout_ms":0}}),
+            json!({"tool":"js","arguments":{"timeout_ms":1.5}}),
+            json!({"tool":"js","arguments":{"title":"x".repeat(81)}}),
+            json!({"tool":"js","arguments":{"env":{"API_KEY":"fixture"}}}),
+            json!({"tool":"js","arguments":{},"executable":"/bin/sh"}),
+        ] {
+            assert!(validate_computer_request(&invalid).is_err(), "{invalid}");
         }
     }
 }
@@ -260,7 +381,9 @@ pub async fn choose_files(
         .file()
         .add_filter(
             "Documents and images",
-            &["txt", "md", "csv", "json", "docx", "xlsx", "pptx"],
+            &[
+                "txt", "md", "csv", "json", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "webp",
+            ],
         )
         .blocking_pick_files()
         .unwrap_or_default();
@@ -332,6 +455,11 @@ pub async fn preview_asset(
         let meta = state.vault.get(&store, &id)?;
         state.vault.read(&store, &id, &meta.session_id)?
     };
+    if let Some(mime) = asset.image_mime_type() {
+        return Ok(
+            json!({"type":"image","src":format!("data:{mime};base64,{}",STANDARD.encode(bytes)),"blocks":[],"nextCursor":null}),
+        );
+    }
     if !matches!(
         asset.extension.as_str(),
         "txt" | "md" | "csv" | "json" | "docx" | "xlsx" | "pptx"

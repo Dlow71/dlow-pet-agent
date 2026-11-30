@@ -49,6 +49,11 @@ test('web workbench uses a one-time bootstrap, HttpOnly instance-scoped sessions
     const session = cookie.split(';', 1)[0];
     expect((await invoke('get_snapshot', session, 'https://untrusted.example')).status).toBe(403);
     expect((await invoke('exec_shell', session)).status).toBe(403);
+    expect((await invoke('computer_execute', session)).status).toBe(403);
+    expect((await invoke('computer_describe', session)).status).toBe(403);
+    for (const method of ['get_update_status', 'check_update', 'download_update', 'install_update']) {
+      expect((await invoke(method, session)).status).toBe(403);
+    }
     expect(calls).toBe(0);
     const result = await invoke('get_snapshot', session);
     expect(result.status).toBe(200);

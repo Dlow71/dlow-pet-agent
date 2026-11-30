@@ -69,7 +69,7 @@ export class ManagedBrowser {
     } catch (error) {
       await this.dispose();
       throw new Error(
-        `Cannot start the built-in browser. Reinstall the complete Dlow Pet application. ${
+        `Cannot start the built-in browser. Reinstall the complete DLOWAPI application. ${
           error instanceof Error
             ? error.message
                 .split('\n', 1)[0]

@@ -1,12 +1,17 @@
 {
   "name": "@dlow-pet/agent-adapter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "dependencies": {
     "@dlow-pet/capabilities": "workspace:*",
     "@dlow-pet/contracts": "workspace:*",
     "@earendil-works/pi-agent-core": "1.6.1",
-    "@earendil-works/pi-ai": "1.6.1"
+    "@earendil-works/pi-ai": "1.6.1",
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/yauzl": "^3.4.0"
   }
 }

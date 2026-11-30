@@ -40,7 +40,7 @@ impl Default for AccountView {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct AccountCredential {
     base_url: String,
     user_id: i64,
@@ -55,25 +55,18 @@ struct PendingLogin {
 }
 pub struct AccountState {
     service: String,
+    credential: Mutex<Option<AccountCredential>>,
     pub view: Mutex<AccountView>,
     pending: tokio::sync::Mutex<Option<PendingLogin>>,
     pub admission: tokio::sync::Mutex<()>,
 }
 impl AccountState {
     pub fn new(service: String) -> Self {
-        let mut view = AccountView::default();
-        if let Some(credentials) = entry(&service)
-            .ok()
-            .and_then(|entry| entry.get_password().ok())
-            .and_then(|data| serde_json::from_str::<AccountCredential>(&data).ok())
-        {
-            view.status = "saved".into();
-            view.base_url = credentials.base_url;
-            view.user = Some(json!({"id":credentials.user_id}));
-        }
+        // Account restoration is explicit; opening the app must never read Keychain.
         Self {
             service,
-            view: Mutex::new(view),
+            view: Mutex::new(AccountView::default()),
+            credential: Mutex::new(None),
             pending: tokio::sync::Mutex::new(None),
             admission: tokio::sync::Mutex::new(()),
         }
@@ -106,7 +99,7 @@ fn client(jar: Arc<Jar>) -> Result<Client, String> {
         .cookie_provider(jar)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(18))
-        .user_agent("DlowPet/0.2")
+        .user_agent("DlowPet/0.3")
         .default_headers({
             let mut headers = reqwest::header::HeaderMap::new();
             headers.insert(
@@ -334,6 +327,7 @@ impl AppState {
                     .map_err(|_| "Cannot encode account session")?,
             )
             .map_err(|_| "Cannot store the account session securely")?;
+        *self.account.credential.lock().unwrap() = Some(credentials);
         *self.account.view.lock().unwrap() = view.clone();
         drop(client);
         Ok(view)
@@ -451,6 +445,7 @@ pub async fn account_connect(
             &serde_json::to_string(&credentials).map_err(|_| "Cannot encode account session")?,
         )
         .map_err(|_| "Cannot store account credentials securely")?;
+    *state.account.credential.lock().unwrap() = Some(credentials);
     *state.account.view.lock().unwrap() = view.clone();
     let _ = app.emit("host-changed", ());
     Ok(view)
@@ -462,11 +457,18 @@ pub async fn account_refresh(
     state: State<'_, Arc<AppState>>,
 ) -> Result<AccountView, String> {
     let _admission = state.account.admission.lock().await;
-    let data = entry(&state.account.service)?
-        .get_password()
-        .map_err(|_| "No saved account session; sign in first")?;
-    let credentials: AccountCredential = serde_json::from_str(&data)
-        .map_err(|_| "Stored account session is invalid; sign in again")?;
+    let cached = state.account.credential.lock().unwrap().clone();
+    let credentials = if let Some(credentials) = cached {
+        credentials
+    } else {
+        let data = entry(&state.account.service)?
+            .get_password()
+            .map_err(|_| "No saved account session; sign in first")?;
+        let credentials: AccountCredential = serde_json::from_str(&data)
+            .map_err(|_| "Stored account session is invalid; sign in again")?;
+        *state.account.credential.lock().unwrap() = Some(credentials.clone());
+        credentials
+    };
     match fetch_view(&credentials).await {
         Ok(view) => {
             *state.account.view.lock().unwrap() = view.clone();
@@ -501,6 +503,7 @@ pub async fn account_logout(app: AppHandle, state: State<'_, Arc<AppState>>) -> 
         Err(_) => return Err("Cannot remove the account session from secure storage".into()),
     }
     state.account.pending.lock().await.take();
+    state.account.credential.lock().unwrap().take();
     *state.account.view.lock().unwrap() = AccountView::default();
     let _ = app.emit("host-changed", ());
     Ok(())
@@ -515,15 +518,14 @@ pub async fn provider_usage(state: State<'_, Arc<AppState>>) -> Result<Value, St
         .trim_end_matches('/')
         .trim_end_matches("/v1")
         .to_owned();
-    let key = state
-        .credentials
-        .entry(
-            settings["provider"]["baseUrl"]
-                .as_str()
-                .ok_or("Missing model URL")?,
-        )?
-        .get_password()
-        .map_err(|_| "Configure a model API key first")?;
+    let key = state.credentials.load(
+        settings["provider"]["baseUrl"]
+            .as_str()
+            .ok_or("Missing model URL")?,
+        settings["provider"]["keyStorage"]
+            .as_str()
+            .unwrap_or(crate::credentials::SYSTEM),
+    )?;
     let client = client(Arc::new(Jar::default()))?;
     let result = client
         .get(format!("{base}/api/usage/token/"))

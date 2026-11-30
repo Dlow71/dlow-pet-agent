@@ -12,7 +12,44 @@ html[data-view='pi-web'] {
   --code-bg: #f1f7fb;
   --user-bubble-bg: #e8f7ff;
   --chat-font-size-offset: 0px;
+  --text-dim: #91aabd;
+  --font-mono: 'SFMono-Regular', Consolas, monospace;
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+}
+.pi-main > [hidden] {
+  display: none;
+}
+.pi-workspace-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 8px 26px;
+  background: #f0f8fe;
+  border-bottom: 1px solid #e0edf6;
+  color: #7199b2;
+  font-size: 10px;
+  text-align: left;
+  flex-shrink: 0;
+}
+.pi-workspace-link > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.pi-workspace-link > span:nth-of-type(2) {
+  color: #348db9;
+  white-space: nowrap;
+}
+.pi-composer-box .chat-input-shell {
+  padding: 12px 12px 8px !important;
+}
+.pi-composer-box .chat-input-controls {
+  margin-top: 4px;
+}
+.pi-shell .page:has(.workspace-panel) {
+  max-width: none;
 }
 .pi-shell {
   display: flex;
@@ -357,5 +394,73 @@ html[data-view='pi-web'] {
   }
   .pi-main .approval-card {
     width: calc(100% - 24px);
+  }
+}
+
+.pi-sidebar {
+  width: 270px;
+  padding: 22px 14px 16px;
+  background: #f5f9fd;
+}
+.pi-sidebar .brand {
+  margin-bottom: 20px;
+}
+.pi-sidebar nav {
+  gap: 1px;
+}
+.pi-sidebar .nav-item {
+  padding: 9px 12px;
+  font-size: 12px;
+}
+.pi-sidebar > footer {
+  margin-top: 4px;
+  padding-top: 12px;
+}
+.pi-sidebar .workspace-navigation .new-chat {
+  display: flex;
+}
+.pi-sidebar .project-conversation {
+  font-size: 12px;
+}
+.pi-sidebar .project-group-heading {
+  font-size: 12px;
+}
+@media (max-width: 800px) {
+  .pi-sidebar {
+    width: 230px;
+  }
+}
+@media (max-width: 760px) {
+  .pi-shell > .pi-sidebar {
+    display: none;
+  }
+  .pi-shell.session-sidebar-open > .pi-sidebar {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(300px, 88vw);
+    z-index: 110;
+    padding: 22px 16px;
+    box-shadow: 12px 0 40px #173f5520;
+  }
+  .session-sidebar-open .pi-sidebar .brand > span:last-child,
+  .session-sidebar-open .pi-sidebar > footer {
+    display: block;
+  }
+  .session-sidebar-open .pi-sidebar .nav-item {
+    justify-content: flex-start;
+  }
+  .session-sidebar-open .pi-sidebar .nav-item > span {
+    display: inline;
+  }
+  .pi-shell .sidebar-mobile-toggle {
+    display: flex;
+  }
+  .pi-shell.session-sidebar-open > .session-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #183a5655;
+    z-index: 100;
   }
 }

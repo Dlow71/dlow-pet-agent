@@ -151,10 +151,52 @@ impl Runtime {
                 .env_clear()
                 .env("NODE_NO_WARNINGS", "1")
                 .env("DLOW_PET_RESOURCE_DIR", &resources)
+                .env("PATH", {
+                    let home = std::env::var("HOME").unwrap_or_default();
+                    let original = std::env::var_os("PATH").unwrap_or_default();
+                    let mut paths = vec![resources.clone()];
+                    if !home.is_empty() {
+                        for path in [".bun/bin", ".cargo/bin", ".local/bin"] {
+                            paths.push(PathBuf::from(&home).join(path));
+                        }
+                    }
+                    paths.extend(std::env::split_paths(&original));
+                    #[cfg(unix)]
+                    for path in [
+                        "/opt/homebrew/bin",
+                        "/usr/local/bin",
+                        "/usr/bin",
+                        "/bin",
+                        "/usr/sbin",
+                        "/sbin",
+                    ] {
+                        paths.push(PathBuf::from(path));
+                    }
+                    std::env::join_paths(paths).unwrap_or_default()
+                })
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .kill_on_drop(true);
+            for name in [
+                "HOME",
+                "USERPROFILE",
+                "USER",
+                "LOGNAME",
+                "SHELL",
+                "TMPDIR",
+                "TEMP",
+                "TMP",
+                "LANG",
+                "LC_ALL",
+                "COMSPEC",
+                "SystemRoot",
+                "PATHEXT",
+            ] {
+                if let Some(value) = std::env::var_os(name) {
+                    command.env(name, value);
+                }
+            }
             #[cfg(windows)]
             {
                 command.creation_flags(0x08000000);
@@ -260,9 +302,17 @@ impl Runtime {
                                 "run.completed" | "run.failed" | "run.cancelled"
                             ) {
                                 let status = event_type.trim_start_matches("run.");
-                                let mut current = state.run.lock().unwrap();
-                                if let Some(run) = current.as_mut() {
-                                    if Some(run.id.as_str()) == event["runId"].as_str() {
+                                let owns_run =
+                                    state.run.lock().unwrap().as_ref().is_some_and(|run| {
+                                        Some(run.id.as_str()) == event["runId"].as_str()
+                                    });
+                                if owns_run {
+                                    if let Some(id) = event["runId"].as_str() {
+                                        state.end_task_permissions(id);
+                                        state.computer.revoke(id);
+                                    }
+                                    state.computer.stop().await;
+                                    if let Some(run) = state.run.lock().unwrap().as_mut() {
                                         run.status = status.into();
                                         run.error =
                                             event["payload"]["error"].as_str().map(str::to_string);
@@ -271,15 +321,15 @@ impl Runtime {
                                             rusqlite::params![run.id, run.status, run.error],
                                         );
                                     }
-                                }
-                                state.runtime.status.lock().unwrap().state = "ready".into();
-                                *state.runtime.last_activity.lock().unwrap() = now_ms();
-                                if let Some(id) = event["runId"].as_str() {
-                                    state.end_task_permissions(id);
+                                    state.runtime.status.lock().unwrap().state = "ready".into();
+                                    *state.runtime.last_activity.lock().unwrap() = now_ms();
                                 }
                             }
                             let _ = app.emit("domain-event", event);
-                            if event_type != "message.delta" {
+                            if !matches!(
+                                event_type,
+                                "message.delta" | "tool.progress" | "context.updated"
+                            ) {
                                 let _ = app.emit("host-changed", ());
                             }
                         }
@@ -297,6 +347,11 @@ impl Runtime {
                     }
                 };
                 if unexpected {
+                    if let Some(run) = state.run.lock().unwrap().as_ref() {
+                        state.computer.revoke(&run.id);
+                        state.end_task_permissions(&run.id);
+                    }
+                    state.computer.stop().await;
                     state.runtime.cleanup_browsers();
                     if let Some(run) = state.run.lock().unwrap().as_mut() {
                         if matches!(run.status.as_str(), "running" | "starting") {
@@ -336,6 +391,7 @@ impl Runtime {
         }
         *state.runtime.stdin.lock().await = None;
         state.runtime.cleanup_browsers();
+        state.computer.stop().await;
         *state.runtime.status.lock().unwrap() = RuntimeStatus {
             state: "stopped".into(),
             ..Default::default()
@@ -346,7 +402,7 @@ impl Runtime {
 }
 
 #[cfg(target_os = "macos")]
-fn process_start(pid: u32) -> Option<u64> {
+pub(crate) fn process_start(pid: u32) -> Option<u64> {
     unsafe extern "C" {
         fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut libc::c_void) -> i32;
     }
@@ -358,7 +414,7 @@ fn process_start(pid: u32) -> Option<u64> {
     }
 }
 #[cfg(target_os = "linux")]
-fn process_start(pid: u32) -> Option<u64> {
+pub(crate) fn process_start(pid: u32) -> Option<u64> {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()?
         .rsplit_once(") ")?

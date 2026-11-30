@@ -1,0 +1,74 @@
+name: Release macOS
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify release inputs
+        shell: bash
+        env:
+          UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          test "$(uname -m)" = arm64
+          test -n "$UPDATE_KEY" || { echo 'Configure the updater signing secret first.'; exit 1; }
+          bun -e 'const c = await Bun.file("apps/desktop/src-tauri/tauri.conf.json").json(); if (process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME !== `v${c.version}`) throw new Error("Tag and application version differ");'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Prepare the self-contained runtime and run behavioral tests
+        run: |
+          bun run build
+          bun run test
+          cargo test --release --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+      - name: Build signed updater artifacts
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if test -z "${!name}"; then unset "$name"; fi
+          done
+          bun run desktop:build --bundles app,dmg
+      - name: Assemble a complete draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          VERSION=$(bun -p 'JSON.parse(await Bun.file("apps/desktop/src-tauri/tauri.conf.json").text()).version')
+          TAG="v$VERSION"
+          ASSET="apps/desktop/src-tauri/target/release/bundle/macos/DLOWAPI.app.tar.gz"
+          bun scripts/release-manifest.ts --asset "$ASSET" --version "$VERSION" --tag "$TAG"
+          if gh release view "$TAG" --json isDraft --jq '.isDraft' > .local/release/is-draft; then
+            test "$(cat .local/release/is-draft)" = true || { echo 'Refusing to modify a published release.'; exit 1; }
+          else
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "DLOWAPI $VERSION" --generate-notes
+          fi
+          gh release upload "$TAG" "$ASSET" "$ASSET.sig" .local/release/latest.json apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+      # Publishing is a deliberate final action after native installation / upgrade
+      # verification. Drafts never change the stable client's releases/latest feed.

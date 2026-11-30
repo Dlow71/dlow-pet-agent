@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  ArrowLeft,
+  Command,
+  BookOpen,
+  Home,
+  Palette,
+  PanelLeft,
+  Search,
+  Settings2,
+  ShieldCheck,
+  UserRound,
+  X,
+} from 'lucide-react';
+import type { Host } from '../use-host';
+import { AppearancePanel } from './appearance-panel';
+import { AccountPanel } from './product-panels';
+import { SettingsPage, type SettingsCategory } from './settings-page';
+import './settings-workspace.css';
+import { SkillsPanel } from './skills-panel';
+
+const categories = [
+  {
+    id: 'skills',
+    label: 'Skills',
+    group: 'Services',
+    icon: BookOpen,
+    keywords: ['Import folder', 'Import ZIP', 'Auto match', 'Manual only'],
+  },
+  {
+    id: 'general',
+    label: 'General',
+    group: 'App',
+    icon: Settings2,
+    keywords: [
+      'Language',
+      'Desktop controls',
+      'AI runtime',
+      'Application updates',
+      'Check for updates',
+    ],
+  },
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    group: 'App',
+    icon: Palette,
+    keywords: [
+      'Color theme',
+      'Color palette',
+      'Interface font',
+      'Interface font size',
+      'Conversation font size',
+      'Reduce motion',
+    ],
+  },
+  {
+    id: 'model',
+    label: 'Model service',
+    group: 'Services',
+    icon: Command,
+    keywords: [
+      'Base URL',
+      'Model ID',
+      'API key',
+      'API protocol',
+      'Reasoning effort',
+      'Context window (tokens)',
+      'Maximum output tokens',
+      'Temperature (optional)',
+      'Model accepts images',
+      'Automatically compact long context',
+    ],
+  },
+  {
+    id: 'tools',
+    label: 'Built-in tools',
+    group: 'Services',
+    icon: ShieldCheck,
+    keywords: [
+      'Office files',
+      'Dedicated browser',
+      'Codex Computer Use',
+      'Computer Use installation',
+    ],
+  },
+  {
+    id: 'account',
+    label: 'Account',
+    group: 'Account',
+    icon: UserRound,
+    keywords: ['Password login', 'Account access token', 'Wallet', 'Subscriptions'],
+  },
+] as const;
+
+export function SettingsWorkspace({
+  host,
+  category,
+  onCategoryChange,
+  onClose,
+  onSaved,
+  onUseSkill,
+}: {
+  host: Host;
+  category: SettingsCategory;
+  onCategoryChange: (category: SettingsCategory) => void;
+  onClose: () => void;
+  onSaved: () => void;
+  onUseSkill: (name: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const scroll = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [category]);
+  const normalized = query.trim().toLocaleLowerCase();
+  const matches = categories.filter((item) =>
+    [item.label, ...item.keywords].some((label) =>
+      `${label} ${t(label)}`.toLocaleLowerCase().includes(normalized),
+    ),
+  );
+  const select = (next: SettingsCategory) => {
+    onCategoryChange(next);
+    setMenuOpen(false);
+    setQuery('');
+  };
+  return (
+    <div className={`settings-workspace ${menuOpen ? 'settings-menu-open' : ''}`}>
+      <aside className="settings-rail" aria-label={t('Workbench')}>
+        <button
+          className="settings-return"
+          aria-label={t('Back to workbench')}
+          title={t('Back to workbench')}
+          onClick={onClose}
+        >
+          <Home size={21} />
+        </button>
+        <img src="/brand.png" alt="DLOWAPI" />
+      </aside>
+      {menuOpen && (
+        <button
+          className="settings-menu-backdrop"
+          aria-label={t('Close settings categories')}
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
+      <aside id="settings-navigation" className="settings-navigation">
+        <div className="settings-navigation-heading">
+          <h1>{t('Settings')}</h1>
+          <button
+            className="icon-button settings-menu-close"
+            aria-label={t('Close settings categories')}
+            onClick={() => setMenuOpen(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <label className="settings-search">
+          <Search size={17} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label={t('Search settings')}
+            placeholder={t('Search settings')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        <nav aria-label={t('Settings categories')}>
+          {(['App', 'Services', 'Account'] as const).map((group) => {
+            const items = matches.filter((item) => item.group === group);
+            if (!items.length) return null;
+            return (
+              <div className="settings-category-group" key={group}>
+                <div className="settings-group-label">{t(group)}</div>
+                {items.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`settings-category ${item.id === category ? 'selected' : ''}`}
+                    aria-current={item.id === category ? 'page' : undefined}
+                    onClick={() => select(item.id)}
+                  >
+                    <item.icon size={19} />
+                    <span>{t(item.label)}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+          {!matches.length && <p className="settings-search-empty">{t('No matching settings')}</p>}
+        </nav>
+        <div className="settings-navigation-footer">
+          <span>DLOWAPI</span>
+          <small>v{host.state?.appVersion ?? '0.3.0'}</small>
+        </div>
+      </aside>
+      <div className="settings-main">
+        <header className="settings-mobile-header">
+          <button className="icon-button" aria-label={t('Back to workbench')} onClick={onClose}>
+            <ArrowLeft size={19} />
+          </button>
+          <span>{t('Settings')}</span>
+          <button
+            className="icon-button"
+            aria-label={t('Open settings categories')}
+            aria-expanded={menuOpen}
+            aria-controls="settings-navigation"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <PanelLeft size={19} />
+          </button>
+        </header>
+        <main
+          ref={scroll}
+          className={`settings-scroll page page-${category === 'appearance' ? 'appearance' : 'settings'}`}
+          aria-label={t(categories.find((item) => item.id === category)!.label)}
+        >
+          <SettingsPage host={host} category={category} onSaved={onSaved} />
+          {category === 'appearance' && <AppearancePanel host={host} />}
+          {category === 'skills' && <SkillsPanel host={host} onUse={onUseSkill} />}
+          {category === 'account' && (
+            <div className="preferences-content settings-account">
+              <AccountPanel host={host} />
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

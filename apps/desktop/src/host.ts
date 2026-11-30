@@ -17,8 +17,9 @@ function initialPreview(): HostSnapshot {
       reducedMotion: false,
       language: 'zh',
       activeSkin: 'dlow.white-bear',
-      capabilities: { office: true, browser: true },
+      capabilities: { office: true, browser: true, computer: false, local: true },
     },
+    workspaces: [],
     reminders: [],
     sessions: [{ id, title: '', createdAt: now, updatedAt: now, messages: [] }],
     activeSessionId: id,
@@ -41,8 +42,10 @@ function preview(): HostSnapshot {
     if (stored) {
       const value = JSON.parse(stored) as HostSnapshot;
       value.assets ??= [];
+      value.workspaces ??= [];
       value.approvals ??= [];
       value.settings.capabilities ??= { office: true, browser: true };
+      value.settings.capabilities.computer ??= false;
       value.account ??= initialPreview().account;
       return value;
     }
@@ -120,9 +123,16 @@ export async function command<T = void>(
         messages: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
+        workspace: state.workspaces.find((item) => item.id === args.workspaceId) ?? null,
       });
       state.activeSessionId = id;
       result = id;
+      break;
+    }
+    case 'select_workspace': {
+      const session = state.sessions.find((item) => item.id === args.sessionId);
+      if (!session) throw new Error('Conversation does not exist');
+      session.workspace = state.workspaces.find((item) => item.id === args.workspaceId) ?? null;
       break;
     }
     case 'select_session':

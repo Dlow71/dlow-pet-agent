@@ -475,7 +475,7 @@ export async function createOffice(input: {
       throw new Error('Unsupported cell value');
     const { default: ExcelJS } = await import('exceljs');
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Dlow Pet';
+    workbook.creator = 'DLOWAPI';
     const sheet = workbook.addWorksheet(input.sheetName || 'Sheet1');
     sheet.addRows(rows);
     sheet.views = [{ state: 'frozen', ySplit: 1 }];
@@ -502,7 +502,7 @@ export async function createOffice(input: {
     const { default: PptxGenJS } = await import('pptxgenjs');
     const presentation = new PptxGenJS();
     presentation.layout = 'LAYOUT_WIDE';
-    presentation.author = 'Dlow Pet';
+    presentation.author = 'DLOWAPI';
     presentation.title = input.title;
     for (const item of slides) {
       const slide = presentation.addSlide();

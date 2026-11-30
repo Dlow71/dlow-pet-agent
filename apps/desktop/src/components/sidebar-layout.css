@@ -1,0 +1,326 @@
+/* A fixed activity rail leaves the full height of the adjacent pane for conversations. */
+.app-shell > .sidebar {
+  --rail-width: 60px;
+  width: 324px;
+  padding: 0;
+  flex-direction: row;
+  min-height: 0;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+}
+.activity-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 0 var(--rail-width);
+  width: var(--rail-width);
+  padding: 18px 8px 14px;
+  border-right: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+.rail-brand {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 36px;
+  margin-bottom: 22px;
+}
+.rail-brand img {
+  display: block;
+  width: 29px;
+  height: 29px;
+  object-fit: contain;
+}
+.activity-rail > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+.activity-rail > .rail-utilities {
+  margin-top: auto;
+  padding-top: 24px;
+}
+.rail-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-muted);
+}
+.rail-button:hover,
+.rail-button:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.rail-button.active {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+.rail-tooltip {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 130;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 4px 16px var(--shadow-color);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+}
+.rail-button:hover .rail-tooltip,
+.rail-button:focus-visible .rail-tooltip {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.12s 0.18s;
+}
+.rail-notification {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-panel);
+}
+.rail-local {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-top: 14px;
+  padding-top: 10px;
+  box-sizing: content-box;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.session-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 12px 12px;
+}
+.session-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 76px;
+  padding: 0 12px;
+  flex-shrink: 0;
+}
+.session-pane-header strong {
+  font-size: 1.066667rem;
+  font-weight: 650;
+  letter-spacing: -0.3px;
+}
+.session-pane-header .sidebar-dismiss {
+  display: none;
+}
+.sidebar .session-pane .workspace-navigation {
+  margin: 0;
+  min-height: 0;
+}
+.sidebar .session-pane .new-chat {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 10px 12px;
+  margin: 0 0 22px;
+  gap: 10px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 0.933333rem;
+  border-radius: 9px;
+  white-space: nowrap;
+  text-align: left;
+}
+.sidebar .session-pane .new-chat:hover {
+  background: var(--bg-hover);
+}
+.sidebar .session-pane .new-chat > span {
+  display: block;
+  font-size: 0.733333rem;
+  font-weight: 400;
+  opacity: 1;
+  color: var(--text-dim);
+}
+.sidebar .session-pane .project-list-heading {
+  min-height: 34px;
+  padding: 0 7px 7px 12px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-dim);
+}
+.session-pane .project-groups {
+  margin: 0 -2px;
+  padding: 0 2px 16px;
+  scrollbar-gutter: stable;
+}
+.sidebar .session-pane .project-group {
+  margin: 0 0 16px;
+}
+.session-pane .project-group-heading {
+  gap: 0;
+  border-radius: 8px;
+}
+.sidebar .session-pane .project-disclosure {
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 4px 8px 12px;
+  font-size: 0.933333rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.session-pane .project-disclosure > svg:first-child {
+  color: var(--text-dim);
+}
+.sidebar .session-pane .project-disclosure > small {
+  opacity: 0;
+  font-size: 0.733333rem;
+  font-variant-numeric: tabular-nums;
+}
+.session-pane .project-disclosure > svg:last-child {
+  opacity: 0;
+}
+.session-pane .project-new {
+  opacity: 0;
+  width: 24px;
+  height: 26px;
+  margin-right: 4px;
+}
+.session-pane .project-group-heading:hover .project-new,
+.session-pane .project-group-heading:focus-within .project-new,
+.sidebar .session-pane .project-group-heading:hover .project-disclosure > small,
+.sidebar .session-pane .project-group-heading:focus-within .project-disclosure > small,
+.session-pane .project-group-heading:hover .project-disclosure > svg:last-child,
+.session-pane .project-group-heading:focus-within .project-disclosure > svg:last-child {
+  opacity: 1;
+}
+.sidebar .session-pane .project-conversations {
+  border-left: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  gap: 2px;
+}
+.session-pane .conversation-row {
+  border-radius: 9px;
+}
+.session-pane .conversation-row .project-conversation {
+  min-height: 37px;
+  padding: 9px 32px 9px 35px;
+  font-size: 0.933333rem;
+  line-height: 1.4;
+}
+.session-pane .project-conversation.selected {
+  font-weight: 500;
+}
+.session-pane .conversation-row .conversation-archive {
+  width: 26px;
+  height: 26px;
+  right: 3px;
+  top: 5px;
+}
+.sidebar .session-pane .project-empty {
+  padding: 8px 12px 8px 35px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+.session-pane .archived-link {
+  gap: 8px;
+  min-height: 38px;
+  padding: 10px 12px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+@media (min-width: 761px) and (max-width: 1050px) {
+  .app-shell > .sidebar {
+    width: 292px;
+    --rail-width: 56px;
+  }
+  .session-pane {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+  .sidebar .session-pane .new-chat > span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .app-shell.session-sidebar-open > .sidebar {
+    width: min(352px, calc(100vw - 32px));
+    padding: 0;
+    flex-direction: row;
+  }
+  .session-pane-header .sidebar-dismiss {
+    display: inline-flex;
+  }
+  .session-sidebar-open .session-pane .new-chat {
+    display: flex;
+  }
+  .rail-tooltip {
+    display: none;
+  }
+}
+@media (max-height: 650px) {
+  .activity-rail {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+  .rail-brand {
+    margin-bottom: 10px;
+  }
+  .activity-rail > nav {
+    gap: 3px;
+  }
+  .rail-button {
+    width: 38px;
+    height: 38px;
+  }
+  .activity-rail > .rail-utilities {
+    padding-top: 12px;
+  }
+  .rail-local {
+    margin-top: 8px;
+  }
+}
+@media (hover: none) {
+  .session-pane .project-new,
+  .session-pane .project-disclosure > svg:last-child {
+    opacity: 1;
+  }
+}
+@media (max-height: 480px) {
+  .rail-brand,
+  .rail-local {
+    display: none;
+  }
+}

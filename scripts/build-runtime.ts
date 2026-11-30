@@ -8,6 +8,21 @@ const root = resolve(import.meta.dir, '..');
 const output = resolve(root, 'apps/desktop/src-tauri/resources');
 await mkdir(output, { recursive: true });
 await import('./prepare-browser');
+await import('./prepare-code-tools');
+if (process.platform === 'darwin') {
+  await build({
+    entryPoints: [resolve(root, 'packages/capabilities/src/codex-service.ts')],
+    outfile: resolve(output, 'codex-computer-service.mjs'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node22',
+    banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+  });
+  const adapterRoot = resolve(root, 'packages/capabilities/node_modules/codex-computer-use-mcp');
+  await mkdir(resolve(output, 'licenses'), { recursive: true });
+  await copyFile(resolve(adapterRoot, 'LICENSE'), resolve(output, 'licenses/Codex-Computer-Use-MCP-LICENSE.txt'));
+}
 await build({
   entryPoints: [resolve(root, 'packages/agent-adapter/src/server.ts')],
   outfile: resolve(output, 'runtime.mjs'),
@@ -18,6 +33,16 @@ await build({
   sourcemap: false,
   minify: true,
   external: ['playwright-core'],
+  plugins: [
+    {
+      name: 'pi-bundled-search-tools',
+      setup(builder) {
+        builder.onResolve({ filter: /utils\/tools-manager\.js$/ }, () => ({
+          path: resolve(root, 'packages/agent-adapter/src/bundled-code-tools.ts'),
+        }));
+      },
+    },
+  ],
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
   },
@@ -55,6 +80,8 @@ await writeFile(
     {
       node: nodeVersion,
       pi: '1.6.1',
+      piCodingTools: '1.6.1',
+      computerUse: { adapter: 'codex-computer-use-mcp', version: '0.7.1', bundled: process.platform === 'darwin', requires: 'User-installed official Codex/ChatGPT unified Computer Use runtime' },
       platform: process.platform,
       arch: process.arch,
       browser: JSON.parse(await readFile(resolve(output, 'browser-runtime.json'), 'utf8')),

@@ -3,9 +3,26 @@
   "commit": "7b77aa1a01a74597280dd5bbc9221195411bddf4",
   "version": "0.19.0",
   "license": "MIT",
-  "reuse": ["ChatInput", "MessageView", "I18nProvider"],
-  "backend": "Dlow host adapter; upstream management endpoints are not exposed",
+  "reuse": [
+    "ChatInput (full composer in the native desktop client; frozen web entry retained)",
+    "MessageView",
+    "MarkdownBody (also used by native desktop replies)",
+    "I18nProvider",
+    "ModelSelector (through ChatInput)",
+    "file autocomplete and input history",
+    "Catppuccin file icon subset"
+  ],
+  "backend": "Dlow host adapter: authenticated workspace, model settings and shared Agent runtime; upstream Next.js server, plugin management and PTY endpoints are not distributed",
   "patches": [
-    "ChatInput hostManaged mode disables upstream session lookup and shell indicators; embedding host supplies accessible label and placeholder"
+    "ChatInput hostStatus slot renders the desktop context indicator beside the model picker without calling upstream session APIs",
+    "ChatInput hostManaged keeps sessions and shell execution under the Dlow host; the full composer exposes model selection, reasoning, input history and compaction callbacks",
+    "File index callback replaces upstream file-index requests; upstream skill/session management fetches are disabled in hostManaged mode",
+    "Image picks/pastes route to the host attachment handler and cannot silently send unsupported inline images",
+    "Entry exports MarkdownBody for the desktop client; workspace groups and conversation assignment use shared host-owned components and storage",
+    "Desktop uses ChatInput and its restoreSubmission handle for models, reasoning, workspace autocomplete, attachments, history, commands and per-conversation drafts; desktop CSS provides shared light/dark tokens",
+    "Entry exports useTheme; desktop appearance reuses the upstream auto/light/dark preference and synchronizes syntax highlighting",
+    "Entry exports syncChatFontSize to synchronize desktop-owned display preferences with composer resizing without duplicate persistence; useTheme respects the desktop reduce-motion preference",
+    "ChatInput hostAttachmentCount enables image-only host submissions; clipboard image events reuse host uploads and keep upstream inline-image state separate",
+    "Standalone pi-web-main entry is frozen as of 2026-11-29; retained for compatibility without new feature work"
   ]
 }

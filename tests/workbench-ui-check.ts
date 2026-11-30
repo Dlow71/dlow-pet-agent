@@ -65,6 +65,7 @@ const state = {
     },
   ],
   activeSessionId: id,
+  workspaces: [],
   runtime: { state: 'ready' },
   run: null,
   assets: [],

@@ -10,4 +10,8 @@ await copyFile(
   resolve(root, 'vendor/pi-web/LICENSE'),
   resolve(root, 'apps/desktop/src-tauri/resources/licenses/Pi-Web-LICENSE.txt'),
 );
+await copyFile(
+  resolve(root, 'apps/desktop/public/icons/catppuccin/LICENSE'),
+  resolve(root, 'apps/desktop/src-tauri/resources/licenses/Catppuccin-Icons-LICENSE.txt'),
+);
 console.log('Prepared the Pi Web client and attribution inside the application package.');

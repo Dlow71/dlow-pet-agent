@@ -1,29 +1,53 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChatMessage, DomainEvent, HostSnapshot, PetState } from '@dlow-pet/contracts';
+import type {
+  ChatMessage,
+  ContextUsage,
+  DomainEvent,
+  HostSnapshot,
+  PetState,
+} from '@dlow-pet/contracts';
 import { command, snapshot, subscribe } from './host';
 import i18n from './i18n';
+
+function newerUsage(current?: ContextUsage | null, incoming?: ContextUsage | null) {
+  if (!current) return incoming;
+  if (!incoming) return current;
+  return current.updatedAt > incoming.updatedAt ||
+    (current.updatedAt === incoming.updatedAt && current.revision > incoming.revision)
+    ? current
+    : incoming;
+}
 
 export function useHost() {
   const [state, setState] = useState<HostSnapshot>();
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<PetState>('idle');
+  const [contextNotice, setContextNotice] = useState<{ sessionId?: string }>();
+  const [tool, setTool] = useState<{
+    sessionId?: string;
+    name: string;
+    input: Record<string, unknown>;
+    output: string;
+  }>();
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const refresh = useCallback(async () => {
     try {
       const next = await snapshot();
       setState((previous) => ({
         ...next,
-        sessions: next.sessions.map((session) => ({
-          ...session,
-          messages: session.messages.map((message) => {
-            const old = previous?.sessions
-              .find((item) => item.id === session.id)
-              ?.messages.find((item) => item.id === message.id);
-            return message.status === 'streaming' && old && old.text.length > message.text.length
-              ? old
-              : message;
-          }),
-        })),
+        sessions: next.sessions.map((session) => {
+          const oldSession = previous?.sessions.find((item) => item.id === session.id);
+          return {
+            ...session,
+            contextUsage: newerUsage(oldSession?.contextUsage, session.contextUsage),
+            messages: session.messages.map((message) => {
+              const old = oldSession?.messages.find((item) => item.id === message.id);
+              return message.status === 'streaming' && old && old.text.length > message.text.length
+                ? old
+                : message;
+            }),
+          };
+        }),
       }));
       if (i18n.language !== next.settings.language)
         void i18n.changeLanguage(next.settings.language);
@@ -36,12 +60,71 @@ export function useHost() {
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
     const domain = (event: DomainEvent) => {
-      if (event.type === 'run.started') setActivity('thinking');
-      if (event.type === 'tool.started') setActivity('working');
+      if (event.type === 'run.started') {
+        setActivity('thinking');
+        setTool(undefined);
+        setContextNotice(undefined);
+      }
+      if (event.type === 'tool.started') {
+        setActivity('working');
+        setTool({
+          sessionId: event.sessionId,
+          name: String(event.payload.toolName),
+          input: (event.payload.input ?? {}) as Record<string, unknown>,
+          output: '',
+        });
+      }
+      if (event.type === 'tool.progress')
+        setTool((previous) =>
+          previous &&
+          previous.name === event.payload.toolName &&
+          previous.sessionId === event.sessionId
+            ? { ...previous, output: String(event.payload.output ?? '') }
+            : previous,
+        );
       if (event.type === 'tool.completed') setActivity('thinking');
       if (event.type === 'run.completed') setActivity('happy');
       if (event.type === 'run.failed') setActivity('error');
       if (event.type === 'run.cancelled') setActivity('idle');
+      if (event.type === 'context.failed')
+        setError(`Context compaction failed: ${String(event.payload.error)}`);
+      if (event.type === 'context.compacted') setContextNotice({ sessionId: event.sessionId });
+      if (event.type === 'skill.activated' && event.sessionId && event.payload.skill) {
+        const skill = event.payload.skill as { id: string; name: string; hash: string };
+        setState((previous) =>
+          previous
+            ? {
+                ...previous,
+                sessions: previous.sessions.map((session) =>
+                  session.id === event.sessionId
+                    ? {
+                        ...session,
+                        usedSkills: [
+                          ...(session.usedSkills ?? []).filter((item) => item.id !== skill.id),
+                          skill,
+                        ],
+                      }
+                    : session,
+                ),
+              }
+            : previous,
+        );
+      }
+      if (event.type === 'context.updated' && event.sessionId && event.payload.usage) {
+        const usage = event.payload.usage as unknown as ContextUsage;
+        setState((previous) =>
+          previous
+            ? {
+                ...previous,
+                sessions: previous.sessions.map((session) =>
+                  session.id === event.sessionId
+                    ? { ...session, contextUsage: newerUsage(session.contextUsage, usage) }
+                    : session,
+                ),
+              }
+            : previous,
+        );
+      }
       if (event.type.startsWith('message.'))
         setState((previous) => {
           if (!previous) return previous;
@@ -111,7 +194,7 @@ export function useHost() {
     [refresh],
   );
 
-  return { state, error, setError, activity, act, refresh };
+  return { state, error, setError, activity, tool, contextNotice, act, refresh };
 }
 
 export type Host = ReturnType<typeof useHost>;

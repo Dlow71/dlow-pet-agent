@@ -19,6 +19,104 @@ pub struct Store {
     pub conn: Connection,
 }
 
+#[cfg(test)]
+mod update_preservation_tests {
+    use super::*;
+
+    #[test]
+    fn future_schema_is_rejected_without_rewriting_the_version_or_data() {
+        let root = std::env::temp_dir().join(format!("dlow-schema-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("database.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE saved(value TEXT); INSERT INTO saved VALUES('retained'); PRAGMA user_version=99;").unwrap();
+        }
+        assert!(Store::open(&path).is_err());
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(
+            conn.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            99
+        );
+        assert_eq!(
+            conn.query_row::<String, _, _>("SELECT value FROM saved", [], |r| r.get(0))
+                .unwrap(),
+            "retained"
+        );
+        drop(conn);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_schema_is_backed_up_and_opening_again_preserves_settings() {
+        let root = std::env::temp_dir().join(format!("dlow-migration-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("database.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO settings VALUES('fixture','保留对话设置'); PRAGMA user_version=1;").unwrap();
+        }
+        assert_eq!(
+            Store::open(&path)
+                .unwrap()
+                .get("fixture")
+                .unwrap()
+                .as_deref(),
+            Some("保留对话设置")
+        );
+        assert_eq!(
+            Store::open(&path)
+                .unwrap()
+                .get("fixture")
+                .unwrap()
+                .as_deref(),
+            Some("保留对话设置")
+        );
+        let backups: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .filter(|p| {
+                p.file_name()
+                    .to_string_lossy()
+                    .starts_with("before-schema-")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        let backup = Connection::open(backups[0].path()).unwrap();
+        assert_eq!(
+            backup
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            1
+        );
+        drop(backup);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn update_backup_includes_committed_wal_records_while_host_connection_is_open() {
+        let root = std::env::temp_dir().join(format!("dlow-wal-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = Store::open(&root.join("database.sqlite")).unwrap();
+        store.set("fixture", "committed in WAL").unwrap();
+        store
+            .create_reminder("保留提醒", 2000, "fixture-reminder", 1000)
+            .unwrap();
+        let snapshot = root.join("backup.sqlite");
+        store.conn.backup("main", &snapshot, None).unwrap();
+        let backup = Store::open(&snapshot).unwrap();
+        assert_eq!(
+            backup.get("fixture").unwrap().as_deref(),
+            Some("committed in WAL")
+        );
+        assert_eq!(backup.reminders().unwrap()[0].title, "保留提醒");
+        drop(backup);
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 impl Store {
     /// The same validated tool gateway is exercised by the native host and the live integration driver.
     pub fn execute_tool(&self, request: &Value, now: i64) -> Result<Value, String> {
@@ -59,11 +157,28 @@ impl Store {
 
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn = Connection::open(path).map_err(|e| e.to_string())?;
+        // Read the version before making ANY schema/journal changes. Older apps must
+        // not erase a newer app's version marker or silently write incompatible data.
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if version > 2 {
+            return Err("This database was created by a newer application. Install that version or restore a backup.".into());
+        }
+        if version < 2 && path.is_file() && path.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+            let backup = path.with_file_name(format!(
+                "before-schema-{}-{}.sqlite",
+                version,
+                Uuid::new_v4()
+            ));
+            conn.backup("main", backup, None)
+                .map_err(|e| e.to_string())?;
+        }
         let store = Self { conn };
         store
             .conn
             .execute_batch(
-                "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+                "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE;
              CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS reminders (
                 id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE,
@@ -79,6 +194,10 @@ impl Store {
              CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS archived_sessions (
+                session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                title TEXT NOT NULL, archived_at INTEGER NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS assets (
                 id TEXT PRIMARY KEY, session_id TEXT NOT NULL, name TEXT NOT NULL,
                 kind TEXT NOT NULL, extension TEXT NOT NULL, path TEXT NOT NULL,
@@ -86,9 +205,10 @@ impl Store {
                 operation_id TEXT UNIQUE, extracted_text TEXT
              );
              CREATE INDEX IF NOT EXISTS assets_session ON assets(session_id,created_at);
-             PRAGMA user_version=2;",
+             PRAGMA user_version=2; COMMIT;",
             )
             .map_err(|e| e.to_string())?;
+        store.migrate_workspaces()?;
         Ok(store)
     }
 
@@ -105,6 +225,71 @@ impl Store {
         self.conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key,value])
             .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    /// Archive only changes the catalog; transcripts, attachments and project bindings stay intact.
+    pub fn set_conversation_archived(
+        &self,
+        id: &str,
+        archived: bool,
+        title: &str,
+    ) -> Result<(), String> {
+        let transaction = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| e.to_string())?;
+        let exists: bool = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
+                [id],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !exists {
+            return Err("Conversation does not exist".into());
+        }
+        if !archived {
+            transaction
+                .execute("DELETE FROM archived_sessions WHERE session_id=?1", [id])
+                .map_err(|e| e.to_string())?;
+            self.set("activeSessionId", id)?;
+        } else {
+            transaction.execute(
+                "INSERT INTO archived_sessions(session_id,title,archived_at) VALUES(?1,?2,?3) ON CONFLICT(session_id) DO NOTHING",
+                params![id,title,crate::now_ms()],
+            ).map_err(|e| e.to_string())?;
+            if self.get("activeSessionId")?.as_deref() == Some(id) {
+                let replacement: Option<String> = transaction.query_row(
+                    "SELECT id FROM sessions WHERE id NOT IN (SELECT session_id FROM archived_sessions) ORDER BY created_at DESC,id LIMIT 1",
+                    [], |row| row.get(0),
+                ).optional().map_err(|e| e.to_string())?;
+                let replacement = match replacement {
+                    Some(id) => id,
+                    None => {
+                        let replacement = Uuid::new_v4().to_string();
+                        transaction
+                            .execute(
+                                "INSERT INTO sessions(id,title,created_at) VALUES(?1,'',?2)",
+                                params![replacement, crate::now_ms()],
+                            )
+                            .map_err(|e| e.to_string())?;
+                        transaction.execute("INSERT INTO session_workspaces(session_id,workspace_id) SELECT ?1,workspace_id FROM session_workspaces WHERE session_id=?2",params![replacement,id]).map_err(|e| e.to_string())?;
+                        replacement
+                    }
+                };
+                self.set("activeSessionId", &replacement)?;
+            }
+        }
+        transaction.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn archived_conversations(&self) -> Result<Vec<Value>, String> {
+        let mut query = self.conn.prepare("SELECT a.session_id,a.title,a.archived_at,w.name FROM archived_sessions a LEFT JOIN session_workspaces s ON s.session_id=a.session_id LEFT JOIN workspaces w ON w.id=s.workspace_id ORDER BY a.archived_at DESC,a.session_id")
+            .map_err(|e| e.to_string())?;
+        let rows = query.query_map([], |row| Ok(json!({"id":row.get::<_,String>(0)?,"title":row.get::<_,String>(1)?,"archivedAt":row.get::<_,i64>(2)?,"workspaceName":row.get::<_,Option<String>>(3)?})))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn reminders(&self) -> Result<Vec<Reminder>, String> {
@@ -230,6 +415,61 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn archived_conversation_survives_restart_and_restores_project_binding() {
+        let path = std::env::temp_dir().join(format!("dlow-archive-{}.sqlite", Uuid::new_v4()));
+        let (session, workspace, replacement);
+        {
+            let store = Store::open(&path).unwrap();
+            workspace = store
+                .register_workspace("/test/project", "project")
+                .unwrap()
+                .id;
+            session = store.create_conversation(Some(&workspace)).unwrap();
+            store
+                .set_conversation_archived(&session, true, "Original conversation")
+                .unwrap();
+            replacement = store.get("activeSessionId").unwrap().unwrap();
+            assert_ne!(replacement, session);
+            assert_eq!(
+                store.session_workspace(&replacement).unwrap().unwrap().id,
+                workspace
+            );
+            // Retried archives neither create more conversations nor change the retained title.
+            store
+                .set_conversation_archived(&session, true, "Changed retry")
+                .unwrap();
+            assert_eq!(store.get("activeSessionId").unwrap().unwrap(), replacement);
+            assert_eq!(
+                store.archived_conversations().unwrap()[0]["title"],
+                "Original conversation"
+            );
+            assert!(store
+                .set_conversation_archived("unknown", true, "")
+                .is_err());
+            assert_eq!(store.archived_conversations().unwrap().len(), 1);
+        }
+        {
+            let store = Store::open(&path).unwrap();
+            assert_eq!(store.archived_conversations().unwrap()[0]["id"], session);
+            assert_eq!(
+                store.session_workspace(&session).unwrap().unwrap().id,
+                workspace
+            );
+            store
+                .set_conversation_archived(&session, false, "")
+                .unwrap();
+            assert!(store.archived_conversations().unwrap().is_empty());
+            assert_eq!(store.get("activeSessionId").unwrap().unwrap(), session);
+            // Archiving a background conversation must not switch the active one.
+            store
+                .set_conversation_archived(&replacement, true, "Background")
+                .unwrap();
+            assert_eq!(store.get("activeSessionId").unwrap().unwrap(), session);
+        }
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn tool_gateway_bounds_durations_and_requires_one_unambiguous_time() {
         let store = Store::open(Path::new(":memory:")).unwrap();

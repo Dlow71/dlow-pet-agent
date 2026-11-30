@@ -18,6 +18,7 @@ import {
 import type { AccountView, Asset } from '@dlow-pet/contracts';
 import { native, webWorkbench } from '../host';
 import type { Host } from '../use-host';
+import { ImagePreview, isImageAsset } from './image-preview';
 
 export function quotaText(
   quota: number,
@@ -95,18 +96,25 @@ export function FileCards({
   );
 }
 
-export function FilePreview({
-  host,
-  asset,
-  onClose,
-}: {
+type FilePreviewProps = {
   host: Host;
   asset: Asset;
   onClose: () => void;
-}) {
+};
+
+export function FilePreview(props: FilePreviewProps) {
+  return isImageAsset(props.asset) ? (
+    <ImagePreview key={props.asset.id} {...props} />
+  ) : (
+    <DocumentPreview {...props} />
+  );
+}
+
+function DocumentPreview({ host, asset, onClose }: FilePreviewProps) {
   const { t } = useTranslation();
   const [data, setData] = useState<{
     type: string;
+    src?: string;
     blocks: Record<string, unknown>[];
     nextCursor: number | null;
   }>();
@@ -148,19 +156,29 @@ export function FilePreview({
       >
         <div className="section-heading">
           <div>
-            <span className="eyebrow">{t('Local text preview')}</span>
+            <span className="eyebrow">
+              {t(
+                ['png', 'jpg', 'jpeg', 'webp'].includes(asset.extension)
+                  ? 'Image preview'
+                  : 'Local text preview',
+              )}
+            </span>
             <h2 id="file-preview-title">{asset.name}</h2>
           </div>
           <button className="icon-button" aria-label={t('Close')} onClick={onClose}>
             <X size={18} />
           </button>
         </div>
-        <p className="fine-print">
-          {t('Preview and file processing work without installing Office.')}
-        </p>
+        {!['png', 'jpg', 'jpeg', 'webp'].includes(asset.extension) && (
+          <p className="fine-print">
+            {t('Preview and file processing work without installing Office.')}
+          </p>
+        )}
         <div className="file-preview-content">
           {error ? (
             <p role="alert">{error}</p>
+          ) : data?.type === 'image' ? (
+            <img className="image-file-preview" src={data.src} alt={asset.name} />
           ) : data?.type === 'xlsx' ? (
             <table>
               <thead>
@@ -276,9 +294,6 @@ export function AccountPanel({ host }: { host: Host }) {
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const available = native || webWorkbench;
-  useEffect(() => {
-    if (view.status === 'saved' && available) void host.act('account_refresh').catch(() => {});
-  }, [view.status]);
   const refresh = async () => {
     setBusy(true);
     try {
@@ -475,7 +490,7 @@ export function AccountPanel({ host }: { host: Host }) {
             <h2>{t('Connect when you want to.')}</h2>
             <p>
               {t(
-                'Your model API key and account login are kept separate. Account login is not required to use your pet.',
+                'Your model API key and account login are kept separate. Account login is not required to use the app.',
               )}
             </p>
             <div>

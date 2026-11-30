@@ -1,6 +1,7 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { CapabilityId, CapabilitySettings } from '@dlow-pet/contracts';
 import { ManagedBrowser } from './browser';
+import { loadComputerTools } from './computer';
 export { ManagedBrowser } from './browser';
 
 export interface CapabilityPlugin {
@@ -8,6 +9,7 @@ export interface CapabilityPlugin {
   version: string;
   capability: CapabilityId;
   tools: AgentTool[];
+  load?: (signal?: AbortSignal) => Promise<AgentTool[]>;
 }
 export interface CapabilityContext {
   enabled: CapabilitySettings;
@@ -31,20 +33,22 @@ export function createCapabilities(context: CapabilityContext): {
 } {
   const browser = context.browser ?? new ManagedBrowser(context.callHost);
   const plugins: CapabilityPlugin[] = [];
-  const register = (capability: CapabilityId, tools: AgentTool[]) => {
+  const register = (capability: CapabilityId, tools: AgentTool[], load?: CapabilityPlugin['load']) => {
     if (!context.enabled[capability]) return;
+    const guard = (tool: AgentTool): AgentTool => ({
+      ...tool,
+      execute: async (callId, args, signal, onUpdate) => {
+        await context.callHost('check_capability', { capability }, signal);
+        signal?.throwIfAborted();
+        return tool.execute(callId, args, signal, onUpdate);
+      },
+    });
     plugins.push({
       id: `dlow.${capability}`,
       version: '1.0.0',
       capability,
-      tools: tools.map((tool) => ({
-        ...tool,
-        execute: async (callId, args, signal, onUpdate) => {
-          await context.callHost('check_capability', { capability }, signal);
-          signal?.throwIfAborted();
-          return tool.execute(callId, args, signal, onUpdate);
-        },
-      })),
+      tools: tools.map(guard),
+      ...(load ? { load: async (signal?: AbortSignal) => (await load(signal)).map(guard) } : {}),
     });
   };
   const receipt = (value: unknown) => ({
@@ -287,6 +291,7 @@ export function createCapabilities(context: CapabilityContext): {
       },
     },
   ]);
+  register('computer', [], (signal) => loadComputerTools(context.callHost, signal));
   const tools = plugins.flatMap((plugin) => plugin.tools);
   const names = new Set<string>();
   for (const tool of tools) {

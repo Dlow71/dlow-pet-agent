@@ -16,7 +16,7 @@ async function initialize(): Promise<void> {
       })
     : await fetch(`${base}api/session`, { credentials: 'same-origin' });
   const value = await response.json();
-  if (!response.ok) throw new Error(value.error ?? 'Open this workbench from the desktop pet');
+  if (!response.ok) throw new Error(value.error ?? 'Open this workbench from the desktop app.');
 }
 
 export async function webInvoke<T>(method: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -51,7 +51,7 @@ export async function webSubscribe(
       source.close();
       window.dispatchEvent(
         new CustomEvent('app-error', {
-          detail: 'Workbench disconnected. Open it from the pet again.',
+          detail: 'Workbench disconnected. Open it from the desktop app again.',
         }),
       );
     }

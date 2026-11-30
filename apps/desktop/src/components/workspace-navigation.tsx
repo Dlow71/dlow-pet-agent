@@ -1,0 +1,533 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Archive,
+  ArchiveRestore,
+  Check,
+  ChevronDown,
+  Folder,
+  FolderPlus,
+  MessageCircle,
+  Plus,
+  SquarePen,
+  X,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { Workspace } from '@dlow-pet/contracts';
+import type { Host } from '../use-host';
+import './workspace-navigation.css';
+
+export function WorkspaceNavigation({
+  host,
+  onConversation,
+}: {
+  host: Host;
+  onConversation: () => void;
+}) {
+  const { t } = useTranslation();
+  const state = host.state!;
+  const active = state.sessions.find((session) => session.id === state.activeSessionId);
+  const workspaces = state.workspaces ?? [];
+  const [collapsed, setCollapsed] = useState<Set<string>>(
+    () =>
+      new Set(
+        workspaces
+          .filter(
+            (workspace) =>
+              !state.sessions.some((session) => session.workspace?.id === workspace.id),
+          )
+          .map((workspace) => workspace.id),
+      ),
+  );
+  const [creating, setCreating] = useState(false);
+  const [dialog, setDialog] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiving, setArchiving] = useState('');
+  const [selected, setSelected] = useState('');
+  const dialogElement = useRef<HTMLElement>(null);
+  const archiveButton = useRef<HTMLButtonElement>(null);
+  const archived = state.archivedSessions ?? [];
+  const busy = state.run?.status === 'running' || state.run?.status === 'starting';
+  useEffect(() => {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      next.delete(active?.workspace?.id ?? 'general');
+      return next;
+    });
+  }, [state.activeSessionId, active?.workspace?.id]);
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        setSelected(active?.workspace?.id ?? '');
+        setDialog(true);
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [active?.workspace?.id]);
+  useEffect(() => {
+    if (!dialog && !archiveOpen) return;
+    const previous = document.activeElement;
+    dialogElement.current?.querySelector<HTMLElement>('select, button')?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDialog(false);
+        setArchiveOpen(false);
+      }
+      if (event.key !== 'Tab') return;
+      const controls = dialogElement.current?.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), select:not(:disabled)',
+      );
+      if (!controls?.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('keydown', close);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, [dialog, archiveOpen]);
+  const changeArchive = async (id: string, archived: boolean) => {
+    if (archiving) return;
+    setArchiving(id);
+    try {
+      await host.act('set_session_archived', { id, archived });
+      if (archived) archiveButton.current?.focus();
+      else {
+        setArchiveOpen(false);
+        onConversation();
+      }
+    } catch {
+      /* Host displays the error; leave the conversation and dialog intact. */
+    } finally {
+      setArchiving('');
+    }
+  };
+  const create = async (workspaceId: string) => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      await host.act('create_session', { workspaceId: workspaceId || null });
+      setDialog(false);
+      onConversation();
+    } catch {
+      /* Host displays the error. */
+    } finally {
+      setCreating(false);
+    }
+  };
+  const add = async () => {
+    if (creating || busy) return;
+    setCreating(true);
+    try {
+      const workspace = await host.act<Workspace>('choose_workspace', { sessionId: null });
+      if (workspace) {
+        await host.act('create_session', { workspaceId: workspace.id });
+        setDialog(false);
+        onConversation();
+      }
+    } catch {
+      /* Host displays the error. */
+    } finally {
+      setCreating(false);
+    }
+  };
+  return (
+    <div className="workspace-navigation">
+      <button
+        className="new-chat"
+        aria-label={t('New conversation')}
+        onClick={() => {
+          setSelected(active?.workspace?.id ?? '');
+          setDialog(true);
+        }}
+      >
+        <SquarePen size={18} strokeWidth={1.7} />
+        {t('New conversation')}
+        <span aria-hidden="true">⌘ N</span>
+      </button>
+      <div className="project-list-heading">
+        <span>{t('Workspaces')}</span>
+        <button
+          className="icon-button"
+          aria-label={t('Add workspace')}
+          title={t('Add workspace')}
+          disabled={busy || creating}
+          onClick={() => void add()}
+        >
+          <FolderPlus size={16} />
+        </button>
+      </div>
+      <div className="project-groups">
+        {[...workspaces, null].map((workspace) => {
+          const id = workspace?.id ?? 'general';
+          const sessions = state.sessions.filter((session) =>
+            workspace ? session.workspace?.id === workspace.id : !session.workspace,
+          );
+          const expanded = !collapsed.has(id);
+          const name = workspace?.name ?? t('Conversations without a project');
+          return (
+            <section
+              className={`project-group ${active?.workspace?.id === workspace?.id ? 'current' : ''}`}
+              key={id}
+              data-workspace-id={id}
+            >
+              <div className="project-group-heading">
+                <button
+                  className="project-disclosure"
+                  aria-expanded={expanded}
+                  title={workspace?.root ?? name}
+                  onClick={() =>
+                    setCollapsed((previous) => {
+                      const next = new Set(previous);
+                      if (next.has(id)) next.delete(id);
+                      else next.add(id);
+                      return next;
+                    })
+                  }
+                >
+                  {workspace ? <Folder size={15} /> : <MessageCircle size={15} />}
+                  <span>{name}</span>
+                  <small>{sessions.length}</small>
+                  <ChevronDown size={13} className={expanded ? '' : 'collapsed'} />
+                </button>
+                <button
+                  className="project-new icon-button"
+                  aria-label={t('New conversation in {{name}}', { name })}
+                  title={t('New conversation in {{name}}', { name })}
+                  disabled={creating}
+                  onClick={() => void create(workspace?.id ?? '')}
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+              {expanded && (
+                <div className="project-conversations">
+                  {sessions.map((session) => (
+                    <div
+                      className={`conversation-row ${session.id === state.activeSessionId ? 'selected' : ''}`}
+                      key={session.id}
+                    >
+                      <button
+                        className={`project-conversation ${session.id === state.activeSessionId ? 'selected' : ''}`}
+                        aria-current={session.id === state.activeSessionId ? 'page' : undefined}
+                        title={session.title || t('New conversation')}
+                        onClick={() => {
+                          void host
+                            .act('select_session', { id: session.id })
+                            .then(onConversation)
+                            .catch(() => {});
+                        }}
+                      >
+                        <span>{session.title || t('New conversation')}</span>
+                        {state.run?.sessionId === session.id && busy && (
+                          <span className="status-dot" />
+                        )}
+                      </button>
+                      <button
+                        className="conversation-archive icon-button"
+                        aria-label={t('Archive {{name}}', {
+                          name: session.title || t('New conversation'),
+                        })}
+                        title={t('Archive conversation')}
+                        disabled={!!archiving || (busy && state.run?.sessionId === session.id)}
+                        onClick={() => void changeArchive(session.id, true)}
+                      >
+                        <Archive size={14} />
+                      </button>
+                    </div>
+                  ))}
+                  {!sessions.length && (
+                    <button
+                      className="project-empty"
+                      disabled={creating}
+                      onClick={() => void create(workspace?.id ?? '')}
+                    >
+                      {t('Start a conversation')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
+      <button ref={archiveButton} className="archived-link" onClick={() => setArchiveOpen(true)}>
+        <Archive size={15} />
+        <span>{t('Archived conversations')}</span>
+        {archived.length > 0 && <small>{archived.length}</small>}
+      </button>
+      {archiveOpen &&
+        createPortal(
+          <div className="new-session-backdrop" onClick={() => setArchiveOpen(false)}>
+            <section
+              ref={dialogElement}
+              className="new-session-dialog archive-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="archive-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <header>
+                <h2 id="archive-title">{t('Archived conversations')}</h2>
+                <button
+                  className="icon-button"
+                  aria-label={t('Close')}
+                  onClick={() => setArchiveOpen(false)}
+                >
+                  <X size={18} />
+                </button>
+              </header>
+              <p>{t('Out of the sidebar, kept on your computer. Restore anytime.')}</p>
+              <div className="archive-list">
+                {!archived.length && (
+                  <div className="archive-empty">
+                    <Archive size={28} />
+                    <strong>{t('No archived conversations')}</strong>
+                    <span>
+                      {t('Use the archive icon beside a conversation to tidy your sidebar.')}
+                    </span>
+                  </div>
+                )}
+                {archived.map((session) => (
+                  <div className="archive-row" key={session.id} data-session-id={session.id}>
+                    <span className="archive-row-icon">
+                      <MessageCircle size={17} />
+                    </span>
+                    <div>
+                      <strong>{session.title || t('New conversation')}</strong>
+                      <small>
+                        {session.workspaceName || t('Conversations without a project')} ·{' '}
+                        {new Intl.DateTimeFormat(
+                          state.settings.language === 'zh' ? 'zh-CN' : 'en-US',
+                          { month: 'short', day: 'numeric' },
+                        ).format(session.archivedAt)}
+                      </small>
+                    </div>
+                    <button
+                      className="button small"
+                      disabled={!!archiving}
+                      aria-label={t('Restore {{name}}', {
+                        name: session.title || t('New conversation'),
+                      })}
+                      onClick={() => void changeArchive(session.id, false)}
+                    >
+                      <ArchiveRestore size={15} />
+                      {t('Restore')}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>,
+          document.body,
+        )}
+      {dialog &&
+        createPortal(
+          <div className="new-session-backdrop" onClick={() => setDialog(false)}>
+            <section
+              ref={dialogElement}
+              className="new-session-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="new-session-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <header>
+                <h2 id="new-session-title">{t('New conversation')}</h2>
+                <button
+                  className="icon-button"
+                  aria-label={t('Close')}
+                  onClick={() => setDialog(false)}
+                >
+                  <X size={18} />
+                </button>
+              </header>
+              <p>{t('Choose where this conversation belongs.')}</p>
+              <label className="field">
+                {t('Workspace for this conversation')}
+                <select value={selected} onChange={(event) => setSelected(event.target.value)}>
+                  <option value="">{t('Conversations without a project')}</option>
+                  {workspaces.map((workspace) => (
+                    <option key={workspace.id} value={workspace.id}>
+                      {workspace.name} · {workspace.root}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {selected && (
+                <code className="new-session-path">
+                  {workspaces.find((workspace) => workspace.id === selected)?.root}
+                </code>
+              )}
+              <footer>
+                <button className="button" disabled={busy || creating} onClick={() => void add()}>
+                  <FolderPlus size={15} />
+                  {t('Add workspace')}
+                </button>
+                <button
+                  className="button primary"
+                  disabled={creating}
+                  onClick={() => void create(selected)}
+                >
+                  <Plus size={15} />
+                  {t('Create conversation')}
+                </button>
+              </footer>
+            </section>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+export function ConversationWorkspace({ host, onInspect }: { host: Host; onInspect: () => void }) {
+  const { t } = useTranslation();
+  const state = host.state!;
+  const session = state.sessions.find((session) => session.id === state.activeSessionId);
+  const workspace = session?.workspace;
+  const busy = state.run?.status === 'running' || state.run?.status === 'starting';
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const [pending, setPending] = useState(false);
+  const picker = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const options = [
+    { id: '', name: t('Conversations without a project'), root: '' },
+    ...state.workspaces,
+  ];
+  const selected = Math.max(
+    0,
+    options.findIndex((item) => item.id === (workspace?.id ?? '')),
+  );
+  useEffect(() => {
+    setOpen(false);
+  }, [state.activeSessionId, busy]);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (!picker.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+  const choose = async (id: string) => {
+    setOpen(false);
+    button.current?.focus();
+    if (busy || pending || id === (workspace?.id ?? '')) return;
+    setPending(true);
+    try {
+      await host.act('select_workspace', {
+        sessionId: state.activeSessionId,
+        workspaceId: id || null,
+      });
+    } catch {
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <div className="conversation-workspace">
+      <Folder size={15} />
+      <div className="workspace-picker" ref={picker}>
+        <button
+          ref={button}
+          type="button"
+          className="workspace-picker-trigger"
+          role="combobox"
+          aria-label={t('Conversation workspace')}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? 'conversation-workspace-options' : undefined}
+          aria-activedescendant={open ? `workspace-choice-${highlight}` : undefined}
+          data-value={workspace?.id ?? ''}
+          disabled={busy || pending}
+          title={workspace?.root ?? t('Conversations without a project')}
+          onClick={() => {
+            setHighlight(selected);
+            setOpen((value) => !value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' || event.key === 'Tab') {
+              setOpen(false);
+              return;
+            }
+            if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+              event.preventDefault();
+              if (!open) {
+                setHighlight(selected);
+                setOpen(true);
+                return;
+              }
+              setHighlight((current) =>
+                event.key === 'Home'
+                  ? 0
+                  : event.key === 'End'
+                    ? options.length - 1
+                    : (current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) %
+                      options.length,
+              );
+            }
+            if (open && ['Enter', ' '].includes(event.key)) {
+              event.preventDefault();
+              void choose(options[highlight].id);
+            }
+          }}
+        >
+          <span>{options[selected].name}</span>
+          <ChevronDown size={13} />
+        </button>
+        {open && (
+          <div
+            id="conversation-workspace-options"
+            className="workspace-picker-menu"
+            role="listbox"
+            aria-label={t('Conversation workspace')}
+          >
+            {options.map((item, index) => (
+              <button
+                type="button"
+                role="option"
+                id={`workspace-choice-${index}`}
+                key={item.id}
+                className={highlight === index ? 'highlighted' : ''}
+                aria-selected={item.id === (workspace?.id ?? '')}
+                data-value={item.id}
+                title={item.root || undefined}
+                onPointerMove={() => setHighlight(index)}
+                onClick={() => void choose(item.id)}
+              >
+                {item.id ? <Folder size={15} /> : <MessageCircle size={15} />}
+                <span>{item.name}</span>
+                {item.id === (workspace?.id ?? '') && <Check size={14} />}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {workspace && (
+        <>
+          <button className="text-button" onClick={onInspect}>
+            {t('Project files')}
+          </button>
+          <small>{t(workspace.commands ? 'Commands enabled' : 'File editing enabled')}</small>
+        </>
+      )}
+      {!workspace && (
+        <button className="text-button" onClick={onInspect}>
+          {t('Add workspace')}
+        </button>
+      )}
+    </div>
+  );
+}

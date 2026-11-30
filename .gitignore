@@ -12,3 +12,11 @@ apps/desktop/src-tauri/resources/
 apps/desktop/src-tauri/gen/
 test-results/
 playwright-report/
+
+# Never track local model credentials, including custom development data roots.
+**/credentials/model-keys.json
+
+# Release signing material stays outside the repository.
+*.key
+*.p12
+*.p8

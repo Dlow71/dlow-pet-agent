@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
@@ -16,14 +16,12 @@ import {
   Ellipsis,
   Expand,
   Home,
-  Leaf,
   LoaderCircle,
   MessageCircle,
   Minus,
   Palette,
   Plus,
   Power,
-  Send,
   Settings2,
   ShieldCheck,
   Sparkles,
@@ -34,17 +32,39 @@ import {
   UserRound,
   Paperclip,
   Globe,
+  FolderCode,
+  PanelLeft,
+  RefreshCw,
 } from 'lucide-react';
-import type { Reminder, Settings, Asset } from '@dlow-pet/contracts';
-import { FileCards, FilePreview, ApprovalCards, AccountPanel } from './components/product-panels';
+import type { Reminder, Asset, ProviderSettings } from '@dlow-pet/contracts';
+import { FileCards, FilePreview, ApprovalCards } from './components/product-panels';
 import { PetCanvas } from './components/pet-canvas';
-import { native } from './host';
+import { native, webWorkbench } from './host';
+import { WorkspacePanel } from './components/workspace-panel';
+import { SettingsWorkspace } from './components/settings-workspace';
+import type { SettingsCategory } from './components/settings-page';
+import { ContextIndicator } from './components/context-indicator';
+import { skillUnavailable } from './components/skills-panel';
+import { ToolProgress } from './components/tool-progress';
+import { ComposerAttachments } from './components/composer-attachments';
+import { WorkspaceNavigation, ConversationWorkspace } from './components/workspace-navigation';
+import {
+  ChatInput,
+  MarkdownBody,
+  useI18n,
+  useTheme,
+  type ChatInputHandle,
+} from 'pi-web/components';
 import { useHost, type Host } from './use-host';
+import './components/preferences.css';
+import './components/sidebar-layout.css';
 
-type Tab = 'overview' | 'chat' | 'files' | 'account' | 'reminders' | 'appearance' | 'settings';
+type Tab =
+  'overview' | 'chat' | 'workspace' | 'files' | 'account' | 'reminders' | 'appearance' | 'settings';
 const navigation = [
   { id: 'overview', label: 'Overview', icon: Home },
   { id: 'chat', label: 'Conversations', icon: MessageCircle },
+  { id: 'workspace', label: 'Workspace', icon: FolderCode },
   { id: 'files', label: 'Files', icon: Files },
   { id: 'account', label: 'Account', icon: UserRound },
   { id: 'reminders', label: 'Reminders', icon: Bell },
@@ -104,7 +124,7 @@ export function App() {
     return (
       <div className="loading">
         <LoaderCircle className="spin" />
-        {host.error || 'Dlow Pet'}
+        {host.error || 'DLOWAPI'}
       </div>
     );
   return (
@@ -128,22 +148,101 @@ export function App() {
 
 function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const { t } = useTranslation();
+  const { setLocale } = useI18n();
+  useTheme();
   const state = host.state!;
-  const [tab, setTab] = useState<Tab>(panel ? 'chat' : 'overview');
+  useEffect(() => {
+    setLocale(state.settings.language === 'zh' ? 'zh-CN' : 'en');
+  }, [state.settings.language, setLocale]);
+  useEffect(() => {
+    document.documentElement.dataset.reducedMotion = String(state.settings.reducedMotion);
+  }, [state.settings.reducedMotion]);
+  const [tab, setTab] = useState<Tab>('chat');
+  const [settingsCategory, setSettingsCategory] = useState<SettingsCategory | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarElement = useRef<HTMLElement>(null);
+  const sidebarToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const desktop = window.matchMedia('(min-width: 761px)');
+    const closeOnDesktop = () => {
+      if (desktop.matches) setSidebarOpen(false);
+    };
+    desktop.addEventListener('change', closeOnDesktop);
+    sidebarElement.current?.querySelector<HTMLElement>('.new-chat')?.focus();
+    const keyboard = (event: KeyboardEvent) => {
+      // Portalled dialogs own their own focus and Escape handling.
+      if (document.querySelector('[role="dialog"]')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSidebarOpen(false);
+      }
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(
+        sidebarElement.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]') ??
+          [],
+      ).filter((element) => element.getClientRects().length);
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    window.addEventListener('keydown', keyboard);
+    return () => {
+      window.removeEventListener('keydown', keyboard);
+      desktop.removeEventListener('change', closeOnDesktop);
+      if (sidebarElement.current?.contains(document.activeElement)) sidebarToggle.current?.focus();
+    };
+  }, [sidebarOpen]);
   const [reminderOpen, setReminderOpen] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [prompt, setPrompt] = useState<{ id: string; text: string; sessionId: string }>();
   const [toast, setToast] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
   const [previewFile, setPreviewFile] = useState<Asset>();
   const [importing, setImporting] = useState(false);
+  const navigate = (next: Tab) => {
+    const category =
+      next === 'settings'
+        ? 'general'
+        : next === 'appearance'
+          ? 'appearance'
+          : next === 'account'
+            ? 'account'
+            : null;
+    setSidebarOpen(false);
+    if (category) setSettingsCategory(category);
+    else {
+      setTab(next);
+      setSettingsCategory(null);
+    }
+  };
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+        event.preventDefault();
+        setSettingsCategory((current) => (current ? null : 'general'));
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+  const activeSession = useRef(state.activeSessionId);
+  activeSession.current = state.activeSessionId;
   useEffect(() => setSelectedFiles([]), [state.activeSessionId]);
   const chooseFiles = async () => {
+    const sessionId = state.activeSessionId;
     setImporting(true);
     try {
-      const files = await host.act<Asset[]>('choose_files', { sessionId: state.activeSessionId });
-      if (files?.length) {
+      const files = await host.act<Asset[]>('choose_files', { sessionId });
+      if (files?.length && activeSession.current === sessionId) {
         setSelectedFiles(files.map((file) => file.id));
-        setTab('chat');
+        navigate('chat');
       }
     } catch {
     } finally {
@@ -154,512 +253,495 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     (reminder) => reminder.status === 'pending' || reminder.status === 'due',
   );
   const busy = state.run?.status === 'running' || state.run?.status === 'starting';
+  const currentSession = state.sessions.find((session) => session.id === state.activeSessionId);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
   const startPrompt = (text: string) => {
-    setDraft(t(text));
-    setTab('chat');
-  };
-  const newConversation = async () => {
-    try {
-      await host.act('create_session');
-      setDraft('');
-      setTab('chat');
-    } catch {
-      /* Host displays the error. */
-    }
+    setPrompt({ id: crypto.randomUUID(), text: t(text), sessionId: state.activeSessionId });
+    navigate('chat');
   };
   return (
-    <div className={`app-shell ${panel ? 'compact-shell' : ''}`}>
-      {!panel && (
-        <aside className="sidebar">
-          <a
-            href="#"
-            className="brand"
-            onClick={(event) => {
-              event.preventDefault();
-              setTab('overview');
-            }}
-          >
-            <span className="brand-mark">
-              <img src="/brand.svg" alt="" />
-            </span>
-            <span>
-              Dlow Pet<small>{t('Your desktop companion')}</small>
-            </span>
-          </a>
-          <button className="new-chat" onClick={() => void newConversation()}>
-            <Plus size={17} />
-            {t('New conversation')}
-            <span>↗</span>
-          </button>
-          <nav aria-label={t('Main navigation')}>
-            {navigation.map((item) => (
-              <button
-                key={item.id}
-                className={`nav-item ${tab === item.id ? 'active' : ''}`}
-                aria-label={t(item.label)}
-                onClick={() => setTab(item.id)}
-              >
-                <item.icon size={18} />
-                <span>{t(item.label)}</span>
-                {item.id === 'reminders' && pending.length > 0 && (
-                  <span className="count">{pending.length}</span>
-                )}
-              </button>
-            ))}
-          </nav>
-          <div className="sidebar-history">
-            <div className="eyebrow">{t('Saved conversations')}</div>
-            {state.sessions
-              .filter((session) => session.messages.length)
-              .slice(0, 5)
-              .map((session) => (
+    <>
+      <div
+        hidden={settingsCategory !== null}
+        className={`app-shell ${panel ? 'compact-shell' : ''} ${sidebarOpen ? 'session-sidebar-open' : ''}`}
+      >
+        {sidebarOpen && (
+          <button
+            className="session-sidebar-backdrop"
+            aria-label={t('Close sidebar')}
+            tabIndex={-1}
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+        {!panel && (
+          <aside className="sidebar" id="workbench-sidebar" ref={sidebarElement}>
+            <div className="activity-rail">
+              <div className="rail-brand">
+                <img src="/brand.png" alt="DLOWAPI" />
+              </div>
+              <nav className="rail-primary" aria-label={t('Main navigation')}>
+                {navigation.slice(0, 4).map((item) => (
+                  <button
+                    key={item.id}
+                    className={`rail-button ${tab === item.id ? 'active' : ''}`}
+                    aria-label={t(item.label)}
+                    aria-current={tab === item.id ? 'page' : undefined}
+                    onClick={() => navigate(item.id)}
+                  >
+                    <item.icon size={20} strokeWidth={1.7} />
+                    <span className="rail-tooltip" aria-hidden="true">
+                      {t(item.label)}
+                    </span>
+                  </button>
+                ))}
+              </nav>
+              <nav className="rail-utilities" aria-label={t('Tools and settings')}>
+                {navigation.slice(4).map((item) => (
+                  <button
+                    key={item.id}
+                    className={`rail-button ${tab === item.id ? 'active' : ''}`}
+                    aria-label={t(item.label)}
+                    aria-describedby={
+                      item.id === 'reminders' && pending.length > 0
+                        ? 'pending-reminder-count'
+                        : undefined
+                    }
+                    aria-current={tab === item.id ? 'page' : undefined}
+                    onClick={() => navigate(item.id)}
+                  >
+                    <item.icon size={20} strokeWidth={1.7} />
+                    <span className="rail-tooltip" aria-hidden="true">
+                      {t(item.label)}
+                    </span>
+                    {item.id === 'reminders' && pending.length > 0 && (
+                      <span className="rail-notification" id="pending-reminder-count">
+                        <span className="sr-only">{pending.length}</span>
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </nav>
+              <span className="rail-local" title={`${t('Saved locally')} · v${state.appVersion ?? '0.3.0'}`}>
+                <ShieldCheck size={16} strokeWidth={1.6} />
+                <span className="sr-only">{t('Saved locally')} · v{state.appVersion ?? '0.3.0'}</span>
+              </span>
+            </div>
+            <div className="session-pane">
+              <header className="session-pane-header">
+                <strong>DLOWAPI</strong>
+                <IconButton
+                  className="sidebar-dismiss"
+                  label={t('Hide navigation')}
+                  onClick={() => setSidebarOpen(false)}
+                >
+                  <X size={17} />
+                </IconButton>
+              </header>
+              <WorkspaceNavigation
+                host={host}
+                onConversation={() => {
+                  setPrompt(undefined);
+                  navigate('chat');
+                }}
+              />
+            </div>
+          </aside>
+        )}
+        <div className="workspace">
+          {!native && !webWorkbench && (
+            <div className="preview-banner">
+              <CircleHelp size={14} />
+              {t('Browser preview · AI and native desktop controls require the desktop app.')}
+            </div>
+          )}
+          <header className="topbar">
+            <div>
+              {!panel && (
                 <button
-                  key={session.id}
-                  className={`history-item ${state.activeSessionId === session.id && tab === 'chat' ? 'selected' : ''}`}
+                  ref={sidebarToggle}
+                  className="icon-button sidebar-mobile-toggle"
+                  aria-label={t('Open sidebar')}
+                  aria-expanded={sidebarOpen}
+                  aria-controls="workbench-sidebar"
+                  onClick={() => setSidebarOpen(true)}
+                >
+                  <PanelLeft size={18} />
+                </button>
+              )}
+              {panel ? (
+                <>
+                  <img className="tiny-brand" src="/brand.png" alt="DLOWAPI" />
+                  <strong>DLOWAPI</strong>
+                </>
+              ) : (
+                <>
+                  <span className="breadcrumb-section">
+                    {t(navigation.find((item) => item.id === tab)!.label)}
+                  </span>
+                  {tab === 'chat' && (
+                    <>
+                      <ChevronRight size={13} />
+                      <strong title={currentSession?.title}>
+                        {currentSession?.title || t('New conversation')}
+                      </strong>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="topbar-right">
+              <span className={`runtime-pill ${state.runtime.state}`}>
+                <span className="status-dot" />
+                {t(runtimeLabels[state.runtime.state])}
+              </span>
+              {panel ? (
+                <IconButton
+                  label={t('Open workbench')}
                   onClick={() => {
-                    void host
-                      .act('select_session', { id: session.id })
-                      .then(() => setTab('chat'))
-                      .catch(() => {});
+                    void host.act('open_window', { kind: 'workbench' }).catch(() => {});
                   }}
                 >
-                  <MessageCircle size={13} />
-                  <span>{session.title || t('New conversation')}</span>
-                </button>
-              ))}
-          </div>
-          <div className="sidebar-footer">
-            <div className="local-badge">
-              <ShieldCheck size={16} />
-              <span>{t('Saved locally')}</span>
-              <span className="status-dot" />
+                  <Expand size={16} />
+                </IconButton>
+              ) : (
+                <IconButton label={t('Open settings')} onClick={() => navigate('settings')}>
+                  <Settings2 size={17} />
+                </IconButton>
+              )}
+              {!panel && (
+                <details className="workbench-more">
+                  <summary aria-label={t('More options')} title={t('More options')}>
+                    <Ellipsis size={19} />
+                  </summary>
+                  <div>
+                    <button
+                      disabled={!native}
+                      onClick={(event) => {
+                        event.currentTarget.closest('details')?.removeAttribute('open');
+                        void host.act('open_web_workbench').catch(() => {});
+                      }}
+                    >
+                      <Globe size={15} />
+                      {t('Open Pi Web')}
+                      <small>{t('Legacy')}</small>
+                    </button>
+                  </div>
+                </details>
+              )}
             </div>
-            <small>v0.2.0 · Alpha</small>
-          </div>
-        </aside>
-      )}
-      <div className="workspace">
-        {!native && (
-          <div className="preview-banner">
-            <CircleHelp size={14} />
-            {t('Browser preview · AI and native desktop controls require the desktop app.')}
-          </div>
-        )}
-        <header className="topbar">
-          <div>
-            {panel ? (
+          </header>
+          <main className={`page page-${tab}`}>
+            {tab !== 'chat' && <ApprovalCards host={host} />}
+            {tab === 'overview' && (
               <>
-                <img className="tiny-brand" src="/brand.svg" alt="" />
-                <strong>Dlow Pet</strong>
-              </>
-            ) : (
-              <>
-                <span>Dlow Pet</span>
-                <ChevronRight size={14} />
-                <strong>{t(navigation.find((item) => item.id === tab)!.label)}</strong>
-              </>
-            )}
-          </div>
-          <div className="topbar-right">
-            <span className={`runtime-pill ${state.runtime.state}`}>
-              <span className="status-dot" />
-              {t(runtimeLabels[state.runtime.state])}
-            </span>
-            {panel ? (
-              <IconButton
-                label={t('Open workbench')}
-                onClick={() => {
-                  void host.act('open_web_workbench').catch(() => {});
-                }}
-              >
-                <Expand size={16} />
-              </IconButton>
-            ) : (
-              <button
-                className="button small"
-                disabled={!native}
-                onClick={() => {
-                  void host.act('open_web_workbench').catch(() => {});
-                }}
-              >
-                <Globe size={14} />
-                {t('Open Pi Web')}
-              </button>
-            )}
-            {!panel && (
-              <span className="local-label">
-                <Leaf size={14} />
-                {t('Saved locally')}
-              </span>
-            )}
-          </div>
-        </header>
-        <main className={`page page-${tab}`}>
-          {tab !== 'chat' && <ApprovalCards host={host} />}
-          {tab === 'overview' && (
-            <>
-              <div className="page-intro">
-                <div className="eyebrow">
-                  <span className="small-line" />
-                  {t('Local first. A little more at ease.')}
+                <div className="page-intro">
+                  <div className="eyebrow">
+                    <span className="small-line" />
+                    {t('LOCAL FIRST · DLOWAPI')}
+                  </div>
+                  <h1>
+                    {t('From an idea.')}
+                    <br />
+                    <span>{t('To getting it done.')}</span>
+                  </h1>
+                  <p>
+                    {t(
+                      'Ask a question, work on a project, or turn your files into something useful.',
+                    )}
+                  </p>
+                  <div className="intro-actions">
+                    <button className="button primary" onClick={() => navigate('chat')}>
+                      <MessageCircle size={16} />
+                      {t('Start a conversation')}
+                      <ArrowRight size={16} />
+                    </button>
+                    <button className="button" onClick={() => setReminderOpen(true)}>
+                      <Plus size={16} />
+                      {t('Add reminder')}
+                    </button>
+                  </div>
                 </div>
-                <h1>
-                  {t('A little companion.')}
-                  <br />
-                  <span>{t('A little less on your mind.')}</span>
-                </h1>
-                <p>{t('Talk it through, set a reminder, or simply keep each other company.')}</p>
-                <div className="intro-actions">
-                  <button className="button primary" onClick={() => setTab('chat')}>
-                    <MessageCircle size={16} />
-                    {t('Talk to Bear')}
-                    <ArrowRight size={16} />
+                <div className="overview-grid">
+                  <section className="workspace-intro-card">
+                    <div className="card-topline">
+                      <span className="eyebrow">DLOWAPI</span>
+                      <span className="soft-label">{t('Local workspace')}</span>
+                    </div>
+                    <img className="overview-brand" src="/brand.png" alt="DLOWAPI" />
+                    <h2>{t('One workspace for your next step.')}</h2>
+                    <p>{t('Conversations, project files and tools, connected in one place.')}</p>
+                    <button className="button" onClick={() => navigate('workspace')}>
+                      <FolderCode size={16} />
+                      {t('Project files')}
+                      <ArrowRight size={15} />
+                    </button>
+                  </section>
+                  <div className="overview-side">
+                    <section className="card upcoming-card">
+                      <div className="section-heading">
+                        <h2>
+                          <Clock3 size={17} />
+                          {t('Up next')}
+                        </h2>
+                        <button className="text-button" onClick={() => navigate('reminders')}>
+                          {t('View all')}
+                          <ArrowRight size={13} />
+                        </button>
+                      </div>
+                      {pending.length ? (
+                        <ReminderRows reminders={pending.slice(0, 2)} host={host} compact />
+                      ) : (
+                        <div className="empty-upcoming">
+                          <span className="empty-icon">
+                            <Sun size={24} strokeWidth={1.4} />
+                          </span>
+                          <h3>{t('Nothing to rush for.')}</h3>
+                          <p>{t('Add a reminder. Get notified when it is time.')}</p>
+                          <button className="text-button" onClick={() => setReminderOpen(true)}>
+                            <Plus size={14} />
+                            {t('Add reminder')}
+                          </button>
+                        </div>
+                      )}
+                    </section>
+                    <section className="runtime-card">
+                      <span className="runtime-icon">
+                        <Command size={19} />
+                      </span>
+                      <div>
+                        <h3>
+                          {t('AI runtime')}
+                          <span className={`runtime-text ${state.runtime.state}`}>
+                            {t(runtimeLabels[state.runtime.state])}
+                          </span>
+                        </h3>
+                        <p>
+                          {t('Starts when needed')} · {t('No background model calls')}
+                        </p>
+                      </div>
+                      <span className="quiet-indicator" />
+                    </section>
+                  </div>
+                </div>
+                <section className="quick-section">
+                  <div className="section-heading">
+                    <h2>{t('Start with something small')}</h2>
+                    <span className="eyebrow">A LITTLE HELP</span>
+                  </div>
+                  <div className="quick-grid">
+                    {[
+                      {
+                        icon: Coffee,
+                        label: 'A reminder to take a break',
+                        prompt: 'Remind me to take a break in one minute.',
+                      },
+                      {
+                        icon: Sparkles,
+                        label: 'Polish a piece of writing',
+                        prompt:
+                          'I have a piece of writing I would like you to polish. Ask me to paste it.',
+                      },
+                      {
+                        icon: MessageCircle,
+                        label: 'Talk through an idea',
+                        prompt:
+                          'Help me think through an idea. Start by asking what I am working on.',
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.label}
+                        className="quick-card"
+                        onClick={() => startPrompt(item.prompt)}
+                      >
+                        <item.icon size={19} />
+                        <span>{t(item.label)}</span>
+                        <ArrowUp size={14} className="diagonal-arrow" />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                <footer className="page-footer">
+                  <span>
+                    <ShieldCheck size={13} />
+                    {t('Runs without AI')}
+                  </span>
+                  <span>{t('Prototype · macOS verification in progress')}</span>
+                </footer>
+              </>
+            )}
+            {tab === 'chat' && (
+              <Chat
+                host={host}
+                prompt={prompt}
+                consumePrompt={() => setPrompt(undefined)}
+                openSettings={(category = 'general') => setSettingsCategory(category)}
+                openWorkspace={() => navigate('workspace')}
+                active={settingsCategory === null}
+                busy={busy}
+                selectedFiles={selectedFiles}
+                clearFiles={() => setSelectedFiles([])}
+                selectFiles={(sessionId, ids) => {
+                  if (activeSession.current === sessionId) setSelectedFiles(ids);
+                }}
+                importing={importing}
+                onPreview={setPreviewFile}
+              />
+            )}
+            {tab === 'files' && (
+              <>
+                <div className="page-heading">
+                  <div>
+                    <div className="eyebrow">{t('Files and outputs')}</div>
+                    <h1>{t('Real files. Ready to use.')}</h1>
+                    <p>
+                      {t(
+                        'Read and edit Word, Excel and PowerPoint files without installing Office. Originals stay untouched.',
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    className="button primary"
+                    disabled={!native || importing}
+                    onClick={() => void chooseFiles()}
+                  >
+                    {importing ? (
+                      <LoaderCircle size={15} className="spin" />
+                    ) : (
+                      <Paperclip size={15} />
+                    )}{' '}
+                    {t('Add files')}
                   </button>
-                  <button className="button" onClick={() => setReminderOpen(true)}>
+                </div>
+                <FileCards
+                  host={host}
+                  assets={state.assets.filter((file) => file.sessionId === state.activeSessionId)}
+                  onPreview={setPreviewFile}
+                />
+                {!state.assets.some((file) => file.sessionId === state.activeSessionId) && (
+                  <div className="empty-large">
+                    <Files size={32} />
+                    <h3>{t('Bring a document. Leave with a result.')}</h3>
+                    <p>{t('Select up to four files, 8 MiB each, then describe what to change.')}</p>
+                  </div>
+                )}
+                <p className="fine-print">DOCX · XLSX · PPTX · TXT · MD · CSV · JSON</p>
+              </>
+            )}
+            {tab === 'reminders' && (
+              <>
+                <div className="page-heading">
+                  <div>
+                    <div className="eyebrow">LITTLE THINGS, REMEMBERED</div>
+                    <h1>{t('A little help remembering.')}</h1>
+                    <p>
+                      {t(
+                        'Reminders stay on this device and work while the app is running, even with AI off.',
+                      )}
+                    </p>
+                  </div>
+                  <button className="button primary" onClick={() => setReminderOpen(true)}>
                     <Plus size={16} />
                     {t('Add reminder')}
                   </button>
                 </div>
-              </div>
-              <div className="overview-grid">
-                <section className="companion-card">
-                  <div className="card-topline">
-                    <span className="eyebrow">{t('Your companion')}</span>
-                    <span className="soft-label">
-                      <span className="status-dot" />
-                      {t('Here with you')}
-                    </span>
+                <div className="reminder-summary">
+                  <span className="stat-number">{pending.length}</span>
+                  <div>
+                    {t('Pending reminders')}
+                    <small>{t('Saved locally')}</small>
                   </div>
-                  <div className="companion-stage">
-                    <span className="stage-orbit orbit-one" />
-                    <span className="stage-orbit orbit-two" />
-                    <span className="stage-spark spark-one">✦</span>
-                    <span className="stage-spark spark-two">✧</span>
-                    <PetCanvas size={132} still={state.settings.reducedMotion} />
-                    <span className="stage-ground" />
+                  <div className="summary-divider" />
+                  <CheckCheck size={22} />
+                  <div>
+                    {state.reminders.filter((item) => item.status === 'completed').length}
+                    <small>{t('Completed')}</small>
                   </div>
-                  <div className="companion-caption">
-                    <div>
-                      <h2>
-                        {t('White Bear')}
-                        <span>01</span>
-                      </h2>
-                      <p>{t('A quiet little presence on your desktop.')}</p>
-                    </div>
-                    <IconButton label={t('Appearance')} onClick={() => setTab('appearance')}>
-                      <ArrowRight size={18} />
-                    </IconButton>
-                  </div>
-                </section>
-                <div className="overview-side">
-                  <section className="card upcoming-card">
-                    <div className="section-heading">
-                      <h2>
-                        <Clock3 size={17} />
-                        {t('Up next')}
-                      </h2>
-                      <button className="text-button" onClick={() => setTab('reminders')}>
-                        {t('View all')}
-                        <ArrowRight size={13} />
-                      </button>
-                    </div>
-                    {pending.length ? (
-                      <ReminderRows reminders={pending.slice(0, 2)} host={host} compact />
-                    ) : (
-                      <div className="empty-upcoming">
-                        <span className="empty-icon">
-                          <Sun size={24} strokeWidth={1.4} />
-                        </span>
-                        <h3>{t('Nothing to rush for.')}</h3>
-                        <p>{t('Set a reminder and let Bear keep an eye on the time.')}</p>
-                        <button className="text-button" onClick={() => setReminderOpen(true)}>
-                          <Plus size={14} />
-                          {t('Add reminder')}
-                        </button>
-                      </div>
-                    )}
-                  </section>
-                  <section className="runtime-card">
-                    <span className="runtime-icon">
-                      <Command size={19} />
-                    </span>
-                    <div>
-                      <h3>
-                        {t('AI runtime')}
-                        <span className={`runtime-text ${state.runtime.state}`}>
-                          {t(runtimeLabels[state.runtime.state])}
-                        </span>
-                      </h3>
-                      <p>
-                        {t('Starts when needed')} · {t('No background model calls')}
-                      </p>
-                    </div>
-                    <span className="quiet-indicator" />
-                  </section>
                 </div>
-              </div>
-              <section className="quick-section">
-                <div className="section-heading">
-                  <h2>{t('Start with something small')}</h2>
-                  <span className="eyebrow">A LITTLE HELP</span>
-                </div>
-                <div className="quick-grid">
-                  {[
-                    {
-                      icon: Coffee,
-                      label: 'A reminder to take a break',
-                      prompt: 'Remind me to take a break in one minute.',
-                    },
-                    {
-                      icon: Sparkles,
-                      label: 'Polish a piece of writing',
-                      prompt:
-                        'I have a piece of writing I would like you to polish. Ask me to paste it.',
-                    },
-                    {
-                      icon: MessageCircle,
-                      label: 'Talk through an idea',
-                      prompt:
-                        'Help me think through an idea. Start by asking what I am working on.',
-                    },
-                  ].map((item) => (
-                    <button
-                      key={item.label}
-                      className="quick-card"
-                      onClick={() => startPrompt(item.prompt)}
-                    >
-                      <item.icon size={19} />
-                      <span>{t(item.label)}</span>
-                      <ArrowUp size={14} className="diagonal-arrow" />
-                    </button>
-                  ))}
-                </div>
-              </section>
-              <footer className="page-footer">
-                <span>
-                  <ShieldCheck size={13} />
-                  {t('Runs without AI')}
-                </span>
-                <span>{t('Prototype · macOS verification in progress')}</span>
-              </footer>
-            </>
-          )}
-          {tab === 'chat' && (
-            <Chat
-              host={host}
-              draft={draft}
-              setDraft={setDraft}
-              openSettings={() => setTab('settings')}
-              busy={busy}
-              selectedFiles={selectedFiles}
-              clearFiles={() => setSelectedFiles([])}
-              chooseFiles={() => void chooseFiles()}
-              importing={importing}
-              onPreview={setPreviewFile}
-            />
-          )}
-          {tab === 'files' && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow">{t('Files and outputs')}</div>
-                  <h1>{t('Real files. Ready to use.')}</h1>
-                  <p>
-                    {t(
-                      'Read and edit Word, Excel and PowerPoint files without installing Office. Originals stay untouched.',
-                    )}
-                  </p>
-                </div>
-                <button
-                  className="button primary"
-                  disabled={!native || importing}
-                  onClick={() => void chooseFiles()}
-                >
-                  {importing ? (
-                    <LoaderCircle size={15} className="spin" />
+                <section className="card reminders-card">
+                  {state.reminders.length ? (
+                    <ReminderRows reminders={state.reminders} host={host} />
                   ) : (
-                    <Paperclip size={15} />
-                  )}{' '}
-                  {t('Add files')}
-                </button>
-              </div>
-              <FileCards
+                    <div className="empty-large">
+                      <Bell size={33} strokeWidth={1.3} />
+                      <h3>{t('Nothing to rush for.')}</h3>
+                      <p>{t('Add a reminder. Get notified when it is time.')}</p>
+                    </div>
+                  )}
+                </section>
+                <p className="fine-print">
+                  <CircleHelp size={14} />
+                  {t('The app must be running. Missed reminders appear when you return.')}
+                </p>
+              </>
+            )}
+            <div hidden={tab !== 'workspace'}>
+              <WorkspacePanel
+                key={state.activeSessionId}
                 host={host}
-                assets={state.assets.filter((file) => file.sessionId === state.activeSessionId)}
-                onPreview={setPreviewFile}
+                onChat={(prompt) => {
+                  if (prompt)
+                    setPrompt({
+                      id: crypto.randomUUID(),
+                      text: prompt,
+                      sessionId: state.activeSessionId,
+                    });
+                  navigate('chat');
+                }}
               />
-              {!state.assets.some((file) => file.sessionId === state.activeSessionId) && (
-                <div className="empty-large">
-                  <Files size={32} />
-                  <h3>{t('Bring a document. Leave with a result.')}</h3>
-                  <p>{t('Select up to four files, 8 MiB each, then tell Bear what to change.')}</p>
-                </div>
-              )}
-              <p className="fine-print">DOCX · XLSX · PPTX · TXT · MD · CSV · JSON</p>
-            </>
+            </div>
+          </main>
+          {panel && (
+            <nav className="panel-navigation">
+              {navigation
+                .filter((item) => item.id !== 'overview')
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    aria-label={t(item.label)}
+                    className={tab === item.id ? 'active' : ''}
+                    onClick={() => navigate(item.id)}
+                  >
+                    <item.icon size={17} />
+                    <span>{t(item.label)}</span>
+                  </button>
+                ))}
+            </nav>
           )}
-          {tab === 'account' && <AccountPanel host={host} />}
-          {tab === 'reminders' && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow">LITTLE THINGS, REMEMBERED</div>
-                  <h1>{t('A little help remembering.')}</h1>
-                  <p>
-                    {t(
-                      'Reminders stay on this device and work while the app is running, even with AI off.',
-                    )}
-                  </p>
-                </div>
-                <button className="button primary" onClick={() => setReminderOpen(true)}>
-                  <Plus size={16} />
-                  {t('Add reminder')}
-                </button>
-              </div>
-              <div className="reminder-summary">
-                <span className="stat-number">{pending.length}</span>
-                <div>
-                  {t('Pending reminders')}
-                  <small>{t('Saved locally')}</small>
-                </div>
-                <div className="summary-divider" />
-                <CheckCheck size={22} />
-                <div>
-                  {state.reminders.filter((item) => item.status === 'completed').length}
-                  <small>{t('Completed')}</small>
-                </div>
-              </div>
-              <section className="card reminders-card">
-                {state.reminders.length ? (
-                  <ReminderRows reminders={state.reminders} host={host} />
-                ) : (
-                  <div className="empty-large">
-                    <Bell size={33} strokeWidth={1.3} />
-                    <h3>{t('Nothing to rush for.')}</h3>
-                    <p>{t('Set a reminder and let Bear keep an eye on the time.')}</p>
-                  </div>
-                )}
-              </section>
-              <p className="fine-print">
-                <CircleHelp size={14} />
-                {t('The app must be running. Missed reminders appear when you return.')}
-              </p>
-            </>
-          )}
-          {tab === 'appearance' && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow">A FAMILIAR FACE</div>
-                  <h1>{t('Same companion, a different look.')}</h1>
-                  <p>{t('Appearance never changes your conversations or reminders.')}</p>
-                </div>
-              </div>
-              <div className="appearance-grid">
-                <section className="skin-card selected">
-                  <div className="skin-preview">
-                    <PetCanvas size={120} still={state.settings.reducedMotion} />
-                    <span className="skin-current">
-                      <Check size={12} />
-                      {t('Current')}
-                    </span>
-                  </div>
-                  <h2>
-                    {t('White Bear')}
-                    <span className="soft-label">{t('Built in')}</span>
-                  </h2>
-                  <p>{t('Smooth illustration · 4-frame idle')}</p>
-                </section>
-                <section className="skin-card future-skin">
-                  <span className="future-plus">
-                    <Plus size={26} />
-                  </span>
-                  <h3>{t('More looks, later')}</h3>
-                  <p>{t('Skin import is planned for the next milestone.')}</p>
-                </section>
-              </div>
-              <section className="card appearance-settings">
-                <label className="range-setting">
-                  <span>
-                    {t('Size')}
-                    <small>{state.settings.petSize}px</small>
-                  </span>
-                  <input
-                    type="range"
-                    min="100"
-                    max="200"
-                    step="10"
-                    value={state.settings.petSize}
-                    onChange={(event) => {
-                      void host
-                        .act('save_settings', {
-                          settings: { ...state.settings, petSize: Number(event.target.value) },
-                          apiKey: null,
-                        })
-                        .catch(() => {});
-                    }}
-                  />
-                </label>
-                <label className="toggle-setting">
-                  <span>
-                    {t('Reduce motion')}
-                    <small>{t('Use a still frame and keep reminders active.')}</small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={state.settings.reducedMotion}
-                    onChange={(event) => {
-                      void host
-                        .act('save_settings', {
-                          settings: { ...state.settings, reducedMotion: event.target.checked },
-                          apiKey: null,
-                        })
-                        .catch(() => {});
-                    }}
-                  />
-                </label>
-              </section>
-            </>
-          )}
-          {tab === 'settings' && (
-            <SettingsPage host={host} onSaved={() => setToast(t('Settings saved'))} />
-          )}
-        </main>
-        {panel && (
-          <nav className="panel-navigation">
-            {navigation
-              .filter((item) => item.id !== 'overview')
-              .map((item) => (
-                <button
-                  key={item.id}
-                  aria-label={t(item.label)}
-                  className={tab === item.id ? 'active' : ''}
-                  onClick={() => setTab(item.id)}
-                >
-                  <item.icon size={17} />
-                  <span>{t(item.label)}</span>
-                </button>
-              ))}
-          </nav>
+        </div>
+        {reminderOpen && (
+          <ReminderDialog
+            host={host}
+            onClose={() => setReminderOpen(false)}
+            onSaved={() => {
+              setReminderOpen(false);
+              setToast(t('Reminder saved'));
+            }}
+          />
+        )}
+        {previewFile && (
+          <FilePreview host={host} asset={previewFile} onClose={() => setPreviewFile(undefined)} />
         )}
       </div>
-      {reminderOpen && (
-        <ReminderDialog
+      {settingsCategory && (
+        <SettingsWorkspace
           host={host}
-          onClose={() => setReminderOpen(false)}
-          onSaved={() => {
-            setReminderOpen(false);
-            setToast(t('Reminder saved'));
+          category={settingsCategory}
+          onCategoryChange={setSettingsCategory}
+          onClose={() => setSettingsCategory(null)}
+          onSaved={() => setToast(t('Settings saved'))}
+          onUseSkill={(name) => {
+            setPrompt({
+              id: crypto.randomUUID(),
+              text: `/skill:${name} `,
+              sessionId: state.activeSessionId,
+            });
+            navigate('chat');
           }}
         />
-      )}
-      {previewFile && (
-        <FilePreview host={host} asset={previewFile} onClose={() => setPreviewFile(undefined)} />
       )}
       {toast && (
         <div className="success-toast" role="status">
@@ -667,98 +749,263 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           {toast}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
 function Chat({
   host,
-  draft,
-  setDraft,
+  prompt,
+  consumePrompt,
   openSettings,
+  openWorkspace,
+  active,
   busy,
   selectedFiles,
   clearFiles,
-  chooseFiles,
+  selectFiles,
   importing,
   onPreview,
 }: {
   host: Host;
-  draft: string;
-  setDraft: (value: string) => void;
-  openSettings: () => void;
+  prompt?: { id: string; text: string; sessionId: string };
+  consumePrompt: () => void;
+  openSettings: (category?: 'general' | 'model' | 'skills') => void;
+  openWorkspace: () => void;
+  active: boolean;
   busy: boolean;
   selectedFiles: string[];
   clearFiles: () => void;
-  chooseFiles: () => void;
+  selectFiles: (sessionId: string, ids: string[]) => void;
   importing: boolean;
   onPreview: (asset: Asset) => void;
 }) {
   const { t } = useTranslation();
   const state = host.state!;
   const session = state.sessions.find((item) => item.id === state.activeSessionId);
+  const workspace = session?.workspace;
+  const input = useRef<ChatInputHandle>(null);
   const end = useRef<HTMLDivElement>(null);
   const [sending, setSending] = useState(false);
-  const request = useRef<{ text: string; session: string; id: string } | undefined>(undefined);
+  const [uploading, setUploading] = useState(false);
+  const [models, setModels] = useState<string[]>([]);
+  const [modelLoading, setModelLoading] = useState(false);
+  const [modelSwitching, setModelSwitching] = useState(false);
+  const actionPending = useRef(false);
+  const [imagePreviews, setImagePreviews] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setImagePreviews((previous) =>
+      Object.fromEntries(Object.entries(previous).filter(([id]) => selectedFiles.includes(id))),
+    );
+  }, [selectedFiles.join(',')]);
+  const currentSession = useRef(state.activeSessionId);
+  currentSession.current = state.activeSessionId;
+  const draftKey = `dlow-${state.activeSessionId}`;
+  const request = useRef<
+    { text: string; session: string; attachments: string; id: string } | undefined
+  >(undefined);
   const configured = state.settings.provider.hasApiKey;
+  useEffect(() => {
+    if (prompt?.sessionId !== state.activeSessionId) return;
+    input.current?.setText(prompt.text);
+    consumePrompt();
+  }, [prompt?.id, state.activeSessionId]);
+  useEffect(() => {
+    setModels([]);
+  }, [state.settings.provider.baseUrl]);
+  const loadFiles = useCallback(
+    async (query?: string) => {
+      return (
+        (await host.act<{ files: string[]; truncated?: boolean }>('workspace_action', {
+          sessionId: state.activeSessionId,
+          action: 'workspace_index',
+          args: { query },
+        })) ?? { files: [] }
+      );
+    },
+    [host.act, state.activeSessionId, workspace?.root],
+  );
+  const updateProvider = async (patch: Partial<ProviderSettings>) => {
+    if (busy || actionPending.current) return;
+    actionPending.current = true;
+    setModelSwitching(true);
+    try {
+      await host.act('save_settings', {
+        settings: { ...state.settings, provider: { ...state.settings.provider, ...patch } },
+        apiKey: null,
+      });
+    } catch {
+      /* Host displays the error. */
+    } finally {
+      actionPending.current = false;
+      setModelSwitching(false);
+    }
+  };
+  const loadModels = async () => {
+    if (modelLoading) return;
+    setModelLoading(true);
+    try {
+      const result = await host.act<{ models: string[] }>('test_connection');
+      setModels(result?.models ?? []);
+    } catch {
+      /* Host displays the error. */
+    } finally {
+      setModelLoading(false);
+    }
+  };
+  const upload = async (files: File[]) => {
+    if (actionPending.current || !files.length) return;
+    if (
+      files.length + selectedFiles.length > 4 ||
+      files.some((file) => file.size > 8 * 1024 * 1024)
+    ) {
+      host.setError(t('Select up to four files, 8 MiB each, then describe what to change.'));
+      return;
+    }
+    const sessionId = state.activeSessionId;
+    const ids = [...selectedFiles];
+    actionPending.current = true;
+    setUploading(true);
+    try {
+      for (const file of files) {
+        const dataBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error(t('Cannot read the selected file')));
+          reader.onload = () => resolve(String(reader.result).split(',', 2)[1]);
+          reader.readAsDataURL(file);
+        });
+        const asset = await host.act<Asset>('upload_asset', {
+          sessionId,
+          name:
+            file.type.startsWith('image/') && !/\.(png|jpe?g|webp)$/i.test(file.name)
+              ? `pasted-image-${crypto.randomUUID().slice(0, 8)}.${file.type === 'image/jpeg' ? 'jpg' : file.type === 'image/webp' ? 'webp' : 'png'}`
+              : file.name,
+          dataBase64,
+        });
+        if (asset) {
+          if (file.type.startsWith('image/'))
+            setImagePreviews((previous) => ({
+              ...previous,
+              [asset.id]: `data:${file.type};base64,${dataBase64}`,
+            }));
+          ids.push(asset.id);
+          selectFiles(sessionId, [...ids]);
+        }
+      }
+    } catch (error) {
+      host.setError(String(error));
+    } finally {
+      actionPending.current = false;
+      setUploading(false);
+    }
+  };
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end', behavior: 'instant' });
   }, [session?.messages.at(-1)?.text, session?.messages.length]);
-  const send = async () => {
-    if (!draft.trim() || busy || sending) return;
-    if (!configured) {
-      openSettings();
-      return;
+  const send = async (text: string, submission = true): Promise<boolean> => {
+    const editor = input.current;
+    const sessionId = state.activeSessionId;
+    const restore = () => {
+      if (submission) editor?.restoreSubmission(text, undefined, draftKey);
+    };
+    if ((!text.trim() && !selectedFiles.length) || busy || sending || actionPending.current) {
+      restore();
+      return false;
     }
-    const text = draft;
+    if (!configured) {
+      restore();
+      openSettings('model');
+      return false;
+    }
+    if (
+      selectedFiles.some((id) =>
+        ['png', 'jpg', 'jpeg', 'webp'].includes(
+          state.assets.find((asset) => asset.id === id)?.extension ?? '',
+        ),
+      ) &&
+      !state.settings.provider.vision
+    ) {
+      restore();
+      host.setError(
+        t('Enable image input for a vision-capable model in Settings before sending images'),
+      );
+      return false;
+    }
     if (
       !request.current ||
       request.current.text !== text ||
-      request.current.session !== state.activeSessionId
+      request.current.session !== state.activeSessionId ||
+      request.current.attachments !== selectedFiles.join(',')
     )
-      request.current = { text, session: state.activeSessionId, id: crypto.randomUUID() };
+      request.current = {
+        text,
+        session: state.activeSessionId,
+        attachments: selectedFiles.join(','),
+        id: crypto.randomUUID(),
+      };
     setSending(true);
+    actionPending.current = true;
     try {
       await host.act('send_message', {
-        sessionId: state.activeSessionId,
-        message: text,
+        sessionId,
+        message: text.trim() || t('Please review these attachments.'),
         requestId: request.current.id,
         attachmentIds: selectedFiles,
       });
-      setDraft('');
-      clearFiles();
+      if (currentSession.current === sessionId) clearFiles();
       request.current = undefined;
+      return true;
     } catch {
-      /* Keep the user's unsent draft. */
+      restore();
+      return false;
     } finally {
+      actionPending.current = false;
       setSending(false);
     }
   };
   return (
     <div className="chat-layout">
+      <ConversationWorkspace host={host} onInspect={openWorkspace} />
       <ApprovalCards host={host} />
-      <div className="chat-heading">
-        <div>
-          <h2>{session?.title || t('Conversations')}</h2>
-          <span>
-            {state.settings.provider.model} <span className="separator">·</span>{' '}
-            {t('Only one task runs at a time.')}
-          </span>
-        </div>
-        <span className="chat-lock">
-          <ShieldCheck size={15} />
-        </span>
-      </div>
+      <ToolProgress host={host} />
       <div className="message-list" aria-live="polite">
         {!session?.messages.length && (
           <div className="chat-welcome">
-            <div className="welcome-bear">
-              <PetCanvas size={88} still={state.settings.reducedMotion} />
+            <div className="welcome-brand">
+              <img src="/brand.png" alt="DLOWAPI" />
             </div>
-            <h1>{t('A place to think together.')}</h1>
-            <p>{t('Send a thought, a question, or something you want to remember.')}</p>
+            <h1>{t('What would you like to work on?')}</h1>
+            <p>{t('Explore a project, work with documents, or ask a question.')}</p>
+            <div className="welcome-suggestions">
+              {[
+                {
+                  label: 'Explore a project',
+                  text: 'Help me understand this project and suggest a useful next step.',
+                  icon: FolderCode,
+                },
+                {
+                  label: 'Draft a document',
+                  text: 'Help me draft a document. Ask me what it is for first.',
+                  icon: Files,
+                },
+                {
+                  label: 'Work through an idea',
+                  text: 'Help me think through an idea, one question at a time.',
+                  icon: Sparkles,
+                },
+              ].map((suggestion) => (
+                <button
+                  key={suggestion.label}
+                  onClick={() => input.current?.setText(t(suggestion.text))}
+                >
+                  <suggestion.icon size={16} />
+                  <span>{t(suggestion.label)}</span>
+                  <ArrowRight size={14} />
+                </button>
+              ))}
+            </div>
             {!configured && (
-              <button className="button" onClick={openSettings}>
+              <button className="button" onClick={() => openSettings('model')}>
                 <Settings2 size={15} />
                 {t('Configure model')}
               </button>
@@ -772,31 +1019,31 @@ function Chat({
               key={message.id}
               className={`message message-${message.role} ${message.status === 'failed' ? 'message-error' : ''}`}
             >
-              <span className="message-avatar">
-                {message.role === 'assistant' ? (
-                  <img src="/brand.svg" alt="" />
-                ) : message.role === 'tool' ? (
-                  <Command size={15} />
-                ) : (
-                  <span>{t('You')}</span>
-                )}
-              </span>
+              {message.role !== 'assistant' && (
+                <span className="message-avatar">
+                  {message.role === 'tool' ? <Command size={15} /> : <span>{t('You')}</span>}
+                </span>
+              )}
               <div className="message-content">
-                <div className="message-author">
-                  {t(
-                    message.role === 'assistant'
-                      ? 'White Bear'
-                      : message.role === 'tool'
-                        ? 'Local tool'
-                        : 'You',
-                  )}
-                </div>
+                {message.role !== 'assistant' && (
+                  <div className="message-author">
+                    {t(message.role === 'tool' ? 'Local tool' : 'You')}
+                  </div>
+                )}
                 <div className="message-text">
                   {message.role === 'tool' ? (
                     <details className="tool-details">
                       <summary>{t('Local tool')}</summary>
                       <pre>{message.text}</pre>
                     </details>
+                  ) : message.role === 'assistant' && message.text ? (
+                    <MarkdownBody
+                      className="desktop-chat-markdown"
+                      isStreaming={message.status === 'streaming'}
+                      cwd={session?.workspace?.root}
+                    >
+                      {message.text}
+                    </MarkdownBody>
                   ) : (
                     message.text || <span className="thinking-dots">•••</span>
                   )}
@@ -812,22 +1059,6 @@ function Chat({
         </div>
       )}
       <div className="composer-area">
-        {!!selectedFiles.length && (
-          <div className="selected-files">
-            {selectedFiles.map((id) => {
-              const file = state.assets.find((file) => file.id === id);
-              return file ? (
-                <button type="button" key={id} onClick={() => onPreview(file)}>
-                  <Files size={13} />
-                  {file.name}
-                </button>
-              ) : null;
-            })}
-            <button type="button" onClick={clearFiles} aria-label={t('Remove selected files')}>
-              <X size={13} />
-            </button>
-          </div>
-        )}
         <FileCards
           host={host}
           assets={state.assets
@@ -856,53 +1087,151 @@ function Chat({
             </button>
           </div>
         )}
-        <form
-          className="composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
+        <fieldset
+          className="desktop-composer-controls"
+          disabled={modelSwitching || uploading || importing}
         >
-          <textarea
-            aria-label={t('Message Bear…')}
-            placeholder={t('Message Bear…')}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            rows={2}
-            maxLength={16000}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                void send();
+          {!!session?.usedSkills?.length && (
+            <div className="skills-used">
+              <span>{t('Skills used')}</span>
+              {session.usedSkills.map((skill) => (
+                <button
+                  key={skill.id}
+                  type="button"
+                  title={skill.hash}
+                  onClick={() => openSettings('skills')}
+                >
+                  {t(skill.name)}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="pi-composer-box desktop-composer">
+            <ComposerAttachments
+              host={host}
+              assets={selectedFiles.flatMap((id) => {
+                const asset = state.assets.find((item) => item.id === id);
+                return asset ? [asset] : [];
+              })}
+              previews={imagePreviews}
+              disabled={uploading || sending}
+              onPreview={onPreview}
+              onRemove={(id) =>
+                selectFiles(
+                  state.activeSessionId,
+                  selectedFiles.filter((item) => item !== id),
+                )
               }
-            }}
-          />
-          <div className="composer-bottom">
-            <span>
-              <button
-                type="button"
-                className="icon-button"
-                disabled={!native || importing}
-                aria-label={t('Add files')}
-                title={t('Add files')}
-                onClick={chooseFiles}
-              >
-                {importing ? <LoaderCircle size={15} className="spin" /> : <Paperclip size={16} />}
-              </button>
-              <ShieldCheck size={13} />
-              {t(configured ? 'Saved locally' : 'Model not configured')}
-            </span>
-            <button
-              className="send-button"
-              aria-label={t('Send')}
-              type="submit"
-              disabled={!draft.trim() || busy || sending}
-            >
-              {sending ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={18} />}
-            </button>
+            />
+            <ChatInput
+              ref={input}
+              hostManaged
+              hostAttachmentCount={selectedFiles.length}
+              hostStatus={
+                <ContextIndicator
+                  usage={session?.contextUsage}
+                  provider={state.settings.provider}
+                  busy={busy || sending || modelSwitching || uploading || importing}
+                  active={active}
+                  sessionId={state.activeSessionId}
+                  onCompact={() => {
+                    void send('/compact', false);
+                  }}
+                />
+              }
+              ariaLabel={t('Message')}
+              placeholder={t('Message DLOWAPI…')}
+              draftKey={draftKey}
+              cwd={workspace?.root ?? null}
+              onLoadFileIndex={loadFiles}
+              isStreaming={busy || sending}
+              onSend={(text) => {
+                void send(text);
+              }}
+              onAbort={() => {
+                void host.act('cancel_run').catch(() => {});
+              }}
+              model={{ provider: 'dlow-compatible', modelId: state.settings.provider.model }}
+              modelList={[...new Set([state.settings.provider.model, ...models])].map((id) => ({
+                id,
+                name: id,
+                provider: 'dlow-compatible',
+                providerName: t('Model service'),
+              }))}
+              onModelChange={(_provider, model) => {
+                void updateProvider({ model });
+              }}
+              modelSwitching={modelSwitching || busy || sending}
+              thinkingLevel={state.settings.provider.reasoning ?? 'off'}
+              availableThinkingLevels={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']}
+              onThinkingLevelChange={(level) => {
+                void updateProvider({
+                  reasoning: (level === 'auto' ? 'off' : level) as ProviderSettings['reasoning'],
+                });
+              }}
+              inputHistory={session?.messages
+                .filter((message) => message.role === 'user')
+                .map((message) => message.text)
+                .reverse()}
+              onCompact={() => {
+                void send('/compact', false);
+              }}
+              onBuiltinCommand={async (message) => {
+                const name = message.trim();
+                if (name === '/settings' || name === '/model') {
+                  openSettings(name === '/model' ? 'model' : 'general');
+                  return { handled: true };
+                }
+                if (name === '/workspace') {
+                  openWorkspace();
+                  return { handled: true };
+                }
+                if (name === '/new') {
+                  await host.act('create_session', { workspaceId: workspace?.id ?? null });
+                  return { handled: true };
+                }
+                if (name === '/compact') {
+                  const accepted = await send('/compact', false);
+                  return {
+                    handled: true,
+                    ...(accepted
+                      ? {}
+                      : { error: t('Could not start the task. Your draft is preserved.') }),
+                  };
+                }
+                return { handled: false };
+              }}
+              onAttachFiles={(files) => {
+                void upload(files);
+              }}
+              slashCommands={(state.skills ?? [])
+                .filter(
+                  (skill) =>
+                    !skill.archived && skill.mode !== 'off' && !skillUnavailable(skill, state),
+                )
+                .map((skill) => ({
+                  name: `skill:${skill.name}`,
+                  description: t(skill.description),
+                  source: 'skill' as const,
+                }))}
+            />
           </div>
-        </form>
-        <p className="composer-hint">{t('Enter to send · Shift+Enter for a new line')}</p>
+        </fieldset>
+        <div className="composer-footer">
+          <button
+            className="text-button"
+            disabled={modelLoading || !configured || busy || sending || modelSwitching}
+            onClick={() => void loadModels()}
+          >
+            <RefreshCw size={13} className={modelLoading ? 'spin' : ''} />
+            {t('Refresh models')}
+          </button>
+          <span>
+            {uploading || importing
+              ? t('Uploading files…')
+              : t('Enter to send · Shift+Enter for a new line')}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -1118,254 +1447,7 @@ function ReminderDialog({
   );
 }
 
-function SettingsPage({ host, onSaved }: { host: Host; onSaved: () => void }) {
-  const { t } = useTranslation();
-  const state = host.state!;
-  const [settings, setSettings] = useState<Settings>(state.settings);
-  const [key, setKey] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [connection, setConnection] = useState('');
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    setSaving(true);
-    setConnection('');
-    try {
-      await host.act('save_settings', { settings, apiKey: key || null });
-      setKey('');
-      onSaved();
-    } catch {
-      /* Keep unsaved configuration visible. */
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">YOUR SPACE, YOUR WAY</div>
-          <h1>{t('Make yourself at home.')}</h1>
-        </div>
-      </div>
-      <form onSubmit={(event) => void save(event)} className="settings-form">
-        <section className="card settings-card">
-          <div className="settings-section-title">
-            <span className="setting-icon">
-              <Command size={19} />
-            </span>
-            <div>
-              <h2>{t('Model service')}</h2>
-              <p>{t('OpenAI-compatible endpoint, including New API.')}</p>
-            </div>
-          </div>
-          <div className="settings-fields">
-            <label className="field">
-              {t('Base URL')}
-              <input
-                type="url"
-                required
-                value={settings.provider.baseUrl}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    provider: { ...settings.provider, baseUrl: event.target.value },
-                  })
-                }
-              />
-            </label>
-            <label className="field">
-              {t('Model ID')}
-              <input
-                required
-                value={settings.provider.model}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    provider: { ...settings.provider, model: event.target.value },
-                  })
-                }
-              />
-            </label>
-            <label className="field">
-              {t('API key')}
-              <input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={!native}
-                value={key}
-                onChange={(event) => setKey(event.target.value)}
-                placeholder={t(
-                  state.settings.provider.hasApiKey
-                    ? 'Key saved · leave blank to keep it'
-                    : 'Enter your API key',
-                )}
-              />
-              <small>
-                <ShieldCheck size={12} />
-                {t('Stored in your operating system credential store.')}
-              </small>
-            </label>
-            <div className="connection-row">
-              <button
-                className="button small"
-                type="button"
-                disabled={!native || testing || !state.settings.provider.hasApiKey}
-                onClick={() => {
-                  setTesting(true);
-                  setConnection('');
-                  void host
-                    .act<{ selectedModelListed: boolean }>('test_connection')
-                    .then((result) =>
-                      setConnection(
-                        t(
-                          result?.selectedModelListed
-                            ? 'Connected. Selected model is listed.'
-                            : 'Connected, but the selected model is not listed.',
-                        ),
-                      ),
-                    )
-                    .catch(() => {})
-                    .finally(() => setTesting(false));
-                }}
-              >
-                {testing ? <LoaderCircle size={14} className="spin" /> : <ShieldCheck size={14} />}
-                {t(testing ? 'Connecting…' : 'Test connection')}
-              </button>
-              <small>
-                {connection || t('Checks the model list without generating a response.')}
-              </small>
-            </div>
-          </div>
-        </section>
-        <section className="card language-card">
-          <label>
-            <span>{t('Language')}</span>
-            <select
-              aria-label={t('Language')}
-              value={settings.language}
-              onChange={(event) =>
-                setSettings({ ...settings, language: event.target.value as 'zh' | 'en' })
-              }
-            >
-              <option value="zh">简体中文</option>
-              <option value="en">English</option>
-            </select>
-          </label>
-        </section>
-        <section className="card settings-card capability-settings">
-          <div className="settings-section-title">
-            <span className="setting-icon">
-              <Files size={18} />
-            </span>
-            <div>
-              <h2>{t('Built-in tools, ready when needed.')}</h2>
-              <p>{t('Capabilities load on demand; access stays under your control.')}</p>
-            </div>
-          </div>
-          {(
-            [
-              {
-                id: 'office',
-                label: 'Office files',
-                detail: 'Read and create editable documents without extra software.',
-              },
-              {
-                id: 'browser',
-                label: 'Dedicated browser',
-                detail: 'The browser engine is included in the app and starts only when used.',
-              },
-            ] as const
-          ).map((item) => (
-            <label className="capability-toggle" key={item.id}>
-              <span>
-                <strong>{t(item.label)}</strong>
-                <small>{t(item.detail)}</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={settings.capabilities[item.id]}
-                onChange={(event) =>
-                  setSettings({
-                    ...settings,
-                    capabilities: { ...settings.capabilities, [item.id]: event.target.checked },
-                  })
-                }
-              />
-            </label>
-          ))}
-        </section>
-        <div className="settings-save">
-          <button className="button primary" disabled={saving} type="submit">
-            {saving ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
-            {t(saving ? 'Saving…' : 'Save settings')}
-          </button>
-        </div>
-      </form>
-      <section className="card settings-card desktop-controls">
-        <div className="settings-section-title">
-          <span className="setting-icon">
-            <Settings2 size={18} />
-          </span>
-          <div>
-            <h2>{t('Desktop controls')}</h2>
-            <p>{t('Local reminders keep running when the AI runtime stops.')}</p>
-          </div>
-        </div>
-        <div className="desktop-buttons">
-          <button
-            className="button small"
-            disabled={!native}
-            onClick={() => {
-              void host.act('set_pet_visible', { visible: true }).catch(() => {});
-            }}
-          >
-            {t('Show on desktop')}
-          </button>
-          <button
-            className="button small"
-            disabled={!native}
-            onClick={() => {
-              void host.act('set_pet_visible', { visible: false }).catch(() => {});
-            }}
-          >
-            {t('Hide pet')}
-          </button>
-          <button
-            className="button small"
-            disabled={!native}
-            title={t('Restore interaction from the tray menu.')}
-            onClick={() => {
-              void host.act('set_pet_passthrough', { enabled: true }).catch(() => {});
-            }}
-          >
-            {t('Enable click-through')}
-          </button>
-          <button
-            className="button small"
-            disabled={state.runtime.state === 'stopped' || state.runtime.state === 'busy'}
-            onClick={() => {
-              void host.act('stop_runtime').catch(() => {});
-            }}
-          >
-            <Power size={13} />
-            {t('Stop AI runtime')}
-          </button>
-        </div>
-        <button
-          className="text-button danger"
-          disabled={!native}
-          onClick={() => {
-            void host.act('quit_app').catch(() => {});
-          }}
-        >
-          {t('Quit application')}
-        </button>
-      </section>
-    </>
-  );
-}
+export { SettingsPage } from './components/settings-page';
 
 function Pet({ host }: { host: Host }) {
   const { t } = useTranslation();
@@ -1464,7 +1546,7 @@ function Pet({ host }: { host: Host }) {
         <IconButton
           label={t('Open workbench')}
           onClick={() => {
-            void host.act('open_web_workbench').catch(() => {});
+            void host.act('open_window', { kind: 'workbench' }).catch(() => {});
           }}
         >
           <Expand size={16} />

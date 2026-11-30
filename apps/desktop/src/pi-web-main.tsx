@@ -1,6 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+// FROZEN: Pi Web 网页入口。ChatInput 等组件已迁移至桌面主界面。不再投入新功能。
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ChatInput, MessageView, I18nProvider, useI18n } from 'pi-web/components';
+import {
+  ChatInput,
+  MessageView,
+  I18nProvider,
+  useI18n,
+  type ChatInputHandle,
+} from 'pi-web/components';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
@@ -14,10 +21,18 @@ import {
   ShieldCheck,
   UserRound,
   X,
+  FolderCode,
+  Settings2,
+  RefreshCw,
+  PanelLeft,
 } from 'lucide-react';
-import type { Asset } from '@dlow-pet/contracts';
+import type { Asset, ProviderSettings } from '@dlow-pet/contracts';
 import { useHost } from './use-host';
 import { AccountPanel, ApprovalCards, FileCards, FilePreview } from './components/product-panels';
+import { WorkspacePanel } from './components/workspace-panel';
+import { SettingsPage } from './app';
+import { ToolProgress } from './components/tool-progress';
+import { WorkspaceNavigation, ConversationWorkspace } from './components/workspace-navigation';
 import './i18n';
 import 'katex/dist/katex.min.css';
 import '../../../vendor/pi-web/upstream.css';
@@ -50,18 +65,35 @@ function PiWorkbench() {
   const { t } = useTranslation();
   const { setLocale } = useI18n();
   const state = host.state;
-  const [tab, setTab] = useState<'chat' | 'files' | 'account'>('chat');
+  const [tab, setTab] = useState<'chat' | 'workspace' | 'files' | 'account' | 'settings'>('chat');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [models, setModels] = useState<string[]>([]);
+  const [modelLoading, setModelLoading] = useState(false);
+  const [modelSwitching, setModelSwitching] = useState(false);
   const [preview, setPreview] = useState<Asset>();
   const [selected, setSelected] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [raw, setRaw] = useState<any[]>([]);
-  const input = useRef<{ setText: (value: string) => void } | null>(null);
+  const input = useRef<ChatInputHandle>(null);
   const end = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const request = useRef<{ text: string; session: string; id: string } | undefined>(undefined);
   const session = state?.sessions.find((item) => item.id === state.activeSessionId);
+  const workspace = session?.workspace;
   const busy = state?.run?.status === 'running' || state?.run?.status === 'starting';
+  const loadFiles = useCallback(
+    async (query?: string) => {
+      return (
+        (await host.act<{ files: string[]; truncated?: boolean }>('workspace_action', {
+          sessionId: state?.activeSessionId,
+          action: 'workspace_index',
+          args: { query },
+        })) ?? { files: [] }
+      );
+    },
+    [state?.activeSessionId, workspace?.root, host.act],
+  );
   useEffect(() => {
     if (state) setLocale(state.settings.language === 'zh' ? 'zh-CN' : 'en');
   }, [state?.settings.language]);
@@ -94,17 +126,45 @@ function PiWorkbench() {
       ),
     [raw],
   );
+  useEffect(() => {
+    setModels([]);
+  }, [state?.settings.provider.baseUrl]);
   if (!state)
     return (
       <div className="loading">
         <LoaderCircle size={20} className="spin" />
-        {host.error || 'Pi Web · Dlow Pet'}
+        {host.error || 'Pi Web · DLOWAPI'}
       </div>
     );
   const assets = state.assets.filter((asset) => asset.sessionId === state.activeSessionId);
+  const updateProvider = async (patch: Partial<ProviderSettings>) => {
+    if (busy || modelSwitching) return;
+    setModelSwitching(true);
+    try {
+      await host.act('save_settings', {
+        settings: { ...state.settings, provider: { ...state.settings.provider, ...patch } },
+        apiKey: null,
+      });
+    } catch {
+      /* Host displays the error. */
+    } finally {
+      setModelSwitching(false);
+    }
+  };
+  const loadModels = async () => {
+    setModelLoading(true);
+    try {
+      const result = await host.act<{ models: string[] }>('test_connection');
+      setModels(result?.models ?? []);
+    } catch {
+      /* Host displays the error. */
+    } finally {
+      setModelLoading(false);
+    }
+  };
   const upload = async (files: File[]) => {
     if (files.length > 4) {
-      host.setError(t('Select up to four files, 8 MiB each, then tell Bear what to change.'));
+      host.setError(t('Select up to four files, 8 MiB each, then describe what to change.'));
       return;
     }
     setUploading(true);
@@ -163,7 +223,14 @@ function PiWorkbench() {
     }
   };
   return (
-    <div className="pi-shell">
+    <div className={`pi-shell ${sidebarOpen ? 'session-sidebar-open' : ''}`}>
+      {sidebarOpen && (
+        <button
+          className="session-sidebar-backdrop"
+          aria-label={t('Close sidebar')}
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
       <aside className="pi-sidebar">
         <a
           className="brand"
@@ -174,79 +241,76 @@ function PiWorkbench() {
           }}
         >
           <span className="brand-mark">
-            <img src="/brand.svg" alt="" />
+            <img src="/brand.png" alt="DLOWAPI" />
           </span>
           <span>
-            Dlow Pet<small>Pi Web · 0.19.0</small>
+            DLOWAPI<small>Pi Web · 0.19.0</small>
           </span>
         </a>
-        <button
-          className="new-chat"
-          onClick={() => {
-            void host
-              .act('create_session')
-              .then(() => {
-                setTab('chat');
-                input.current?.setText('');
-              })
-              .catch(() => {});
+
+        <WorkspaceNavigation
+          host={host}
+          onConversation={() => {
+            setTab('chat');
+            input.current?.setText('');
+            setSidebarOpen(false);
           }}
-        >
-          <Plus size={16} />
-          {t('New conversation')}
-          <ArrowRight size={14} />
-        </button>
+        />
         <nav>
           {[
             { id: 'chat', label: 'Conversations', icon: MessageCircle },
+            { id: 'workspace', label: 'Workspace', icon: FolderCode },
             { id: 'files', label: 'Files', icon: Files },
             { id: 'account', label: 'Account', icon: UserRound },
+            { id: 'settings', label: 'Settings', icon: Settings2 },
           ].map((item) => (
             <button
               key={item.id}
               className={`nav-item ${tab === item.id ? 'active' : ''}`}
-              onClick={() => setTab(item.id as typeof tab)}
+              onClick={() => {
+                setTab(item.id as typeof tab);
+                setSidebarOpen(false);
+              }}
             >
               <item.icon size={17} />
               <span>{t(item.label)}</span>
             </button>
           ))}
         </nav>
-        <div className="pi-session-title">{t('Saved conversations')}</div>
-        <div className="pi-session-list">
-          {state.sessions.map((item) => (
-            <button
-              key={item.id}
-              className={item.id === state.activeSessionId ? 'selected' : ''}
-              onClick={() => {
-                void host
-                  .act('select_session', { id: item.id })
-                  .then(() => setTab('chat'))
-                  .catch(() => {});
-              }}
-            >
-              <MessageCircle size={13} />
-              <span>{item.title || t('New conversation')}</span>
-            </button>
-          ))}
-        </div>
         <footer>
           <span>
             <ShieldCheck size={14} />
             {t('Saved locally')}
           </span>
-          <small>Dlow Pet</small>
+          <small>DLOWAPI</small>
         </footer>
       </aside>
       <div className="pi-main">
         <header className="topbar">
           <div>
+            <button
+              className="icon-button sidebar-mobile-toggle"
+              aria-label={t('Open sidebar')}
+              onClick={() => setSidebarOpen(true)}
+            >
+              <PanelLeft size={18} />
+            </button>
             <Globe size={15} />
             <span>Pi Web</span>
             <ArrowRight size={12} />
             <strong>
-              {session?.title ||
-                t(tab === 'chat' ? 'Conversations' : tab === 'files' ? 'Files' : 'Account')}
+              {(tab === 'chat' ? session?.title : undefined) ||
+                t(
+                  tab === 'chat'
+                    ? 'Conversations'
+                    : tab === 'files'
+                      ? 'Files'
+                      : tab === 'workspace'
+                        ? 'Workspace'
+                        : tab === 'settings'
+                          ? 'Settings'
+                          : 'Account',
+                )}
             </strong>
           </div>
           <span className={`runtime-pill ${state.runtime.state}`}>
@@ -262,15 +326,20 @@ function PiWorkbench() {
         </header>
         {tab === 'chat' ? (
           <div className="pi-chat">
+            <ConversationWorkspace host={host} onInspect={() => setTab('workspace')} />
             <ApprovalCards host={host} />
             <div className="pi-transcript" aria-live="polite">
               {!session?.messages.length && (
                 <div className="pi-welcome">
-                  <img src="/brand.svg" alt="" />
+                  <img src="/brand.png" alt="DLOWAPI" />
                   <span className="eyebrow">DLOW PET × PI WEB</span>
-                  <h1>{t('A place to think together.')}</h1>
-                  <p>{t('Send a thought, a question, or something you want to remember.')}</p>
+                  <h1>{t('What would you like to work on?')}</h1>
+                  <p>{t('Explore a project, work with documents, or ask a question.')}</p>
                   <div>
+                    <button onClick={() => setTab('workspace')}>
+                      <FolderCode size={17} />
+                      {t('Open project folder')}
+                    </button>
                     <button onClick={() => fileInput.current?.click()}>
                       <Files size={17} />
                       {t('Add files')}
@@ -334,6 +403,7 @@ function PiWorkbench() {
               <div ref={end} />
             </div>
             <div className="pi-composer-wrap">
+              <ToolProgress host={host} />
               {state.run?.sessionId === state.activeSessionId && state.run.error && (
                 <div className="run-error">{state.run.error}</div>
               )}
@@ -368,12 +438,67 @@ function PiWorkbench() {
                     void host.act('cancel_run').catch(() => {});
                   }}
                   isStreaming={!!busy || sending}
-                  compact
                   hostManaged
                   ariaLabel={t('Message')}
-                  placeholder={t('Send a thought, a question, or something you want to remember.')}
+                  placeholder={t('Explore a project, work with documents, or ask a question.')}
                   draftKey={`dlow-${state.activeSessionId}`}
-                  cwd={null}
+                  cwd={workspace?.root ?? null}
+                  onLoadFileIndex={loadFiles}
+                  model={{ provider: 'dlow-compatible', modelId: state.settings.provider.model }}
+                  modelList={[...new Set([state.settings.provider.model, ...models])].map((id) => ({
+                    id,
+                    name: id,
+                    provider: 'dlow-compatible',
+                    providerName: 'Model service',
+                  }))}
+                  onModelChange={(_provider, model) => {
+                    void updateProvider({ model });
+                  }}
+                  modelSwitching={modelSwitching || !!busy}
+                  thinkingLevel={state.settings.provider.reasoning ?? 'off'}
+                  availableThinkingLevels={[
+                    'off',
+                    'minimal',
+                    'low',
+                    'medium',
+                    'high',
+                    'xhigh',
+                    'max',
+                  ]}
+                  onThinkingLevelChange={(level) => {
+                    void updateProvider({
+                      reasoning: (level === 'auto'
+                        ? 'off'
+                        : level) as ProviderSettings['reasoning'],
+                    });
+                  }}
+                  inputHistory={session?.messages
+                    .filter((message) => message.role === 'user')
+                    .map((message) => message.text)
+                    .reverse()}
+                  onCompact={() => {
+                    void send('/compact');
+                  }}
+                  onBuiltinCommand={async (message) => {
+                    const name = message.trim();
+                    if (name === '/settings' || name === '/model') {
+                      setTab('settings');
+                      return { handled: true };
+                    }
+                    if (name === '/workspace') {
+                      setTab('workspace');
+                      return { handled: true };
+                    }
+                    if (name === '/new') {
+                      await host.act('create_session', { workspaceId: workspace?.id ?? null });
+                      return { handled: true };
+                    }
+                    if (name === '/compact') {
+                      await send('/compact');
+                      return { handled: true };
+                    }
+                    return { handled: false };
+                  }}
                   onAttachFiles={(files) => {
                     void upload(files);
                   }}
@@ -383,11 +508,11 @@ function PiWorkbench() {
               <div className="pi-composer-note">
                 <button
                   className="pi-attach"
-                  disabled={uploading || !!busy}
-                  onClick={() => fileInput.current?.click()}
+                  disabled={modelLoading || !state.settings.provider.hasApiKey}
+                  onClick={() => void loadModels()}
                 >
-                  <Plus size={13} />
-                  {uploading ? t('Reading file…') : t('Add files')}
+                  <RefreshCw size={13} className={modelLoading ? 'spin' : ''} />
+                  {t('Refresh models')}
                 </button>
                 <span className="pi-keyboard-hint">
                   {t('Enter to send · Shift+Enter for a new line')}
@@ -397,8 +522,10 @@ function PiWorkbench() {
             </div>
           </div>
         ) : (
-          <main className="page">
-            {tab === 'account' ? (
+          <main className="page" hidden={tab === 'workspace'}>
+            {tab === 'settings' ? (
+              <SettingsPage host={host} onSaved={() => setTab('chat')} />
+            ) : tab === 'account' ? (
               <AccountPanel host={host} />
             ) : (
               <>
@@ -432,6 +559,16 @@ function PiWorkbench() {
             )}
           </main>
         )}
+        <main className="page" hidden={tab !== 'workspace'}>
+          <WorkspacePanel
+            key={state.activeSessionId}
+            host={host}
+            onChat={(prompt) => {
+              setTab('chat');
+              if (prompt) setTimeout(() => input.current?.setText(prompt), 0);
+            }}
+          />
+        </main>
       </div>
       <input
         ref={fileInput}

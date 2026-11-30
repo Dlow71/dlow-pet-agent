@@ -6,8 +6,19 @@ import { resolve, extname, sep } from 'node:path';
 export type UiBridge = (method: string, args: Record<string, unknown>) => Promise<unknown>;
 const METHODS = new Set([
   'get_snapshot',
+  'choose_skill',
+  'refresh_skills',
+  'skill_action',
+  'save_settings',
+  'test_connection',
+  'inspect_computer_use',
+  'choose_workspace',
+  'select_workspace',
+  'configure_workspace',
+  'workspace_action',
   'create_session',
   'select_session',
+  'set_session_archived',
   'send_message',
   'cancel_run',
   'create_reminder',
@@ -172,7 +183,7 @@ export class WorkbenchServer {
           this.bootstraps.delete(key);
           if (!expires || expires < Date.now()) {
             json(401, {
-              error: 'This opening link has expired. Open the workbench from your pet again.',
+              error: 'This opening link has expired. Open the workbench from the desktop app again.',
             });
             return;
           }
@@ -186,7 +197,7 @@ export class WorkbenchServer {
           return;
         }
         if (!this.authorized(request)) {
-          json(401, { error: 'Open this workbench from your desktop pet to sign in locally' });
+          json(401, { error: 'Open this workbench from the desktop app to sign in locally' });
           return;
         }
         if (route === '/api/invoke') {

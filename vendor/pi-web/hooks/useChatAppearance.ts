@@ -94,6 +94,14 @@ function setPreference(key: keyof ChatAppearance, value: number): void {
 const setWidth = (value: number) => setPreference("width", value);
 const setFontSize = (value: number) => setPreference("fontSize", value);
 
+/** Desktop owns persistence; synchronize the composer store so font changes also resize drafts. */
+export function syncChatFontSize(value: number): void {
+  const current = getSnapshot();
+  appearance = { ...current, fontSize: clampChatContentFontSize(value) };
+  applyAppearance(appearance);
+  if (current.fontSize !== appearance.fontSize) listeners.forEach((listener) => listener());
+}
+
 export function useChatAppearance() {
   const snapshot = useSyncExternalStore(subscribeChatAppearance, getSnapshot, () => DEFAULT_APPEARANCE);
   return { ...snapshot, setWidth, setFontSize };

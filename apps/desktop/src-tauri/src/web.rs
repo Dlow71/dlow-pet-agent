@@ -16,13 +16,93 @@ pub async fn dispatch(app: &AppHandle, method: &str, args: Value) -> Result<Valu
     let state = app.state::<Arc<AppState>>();
     match method {
         "get_snapshot" => state.snapshot(),
+        "refresh_skills" => crate::skills::refresh_skills(app.clone(), state).await,
+        "choose_skill" => {
+            crate::skills::choose_skill(app.clone(), state, string(&args, "kind")?).await
+        }
+        "skill_action" => {
+            crate::skills::skill_action(
+                app.clone(),
+                state,
+                string(&args, "id")?,
+                string(&args, "action")?,
+                args["mode"].as_str().map(str::to_string),
+            )
+            .await
+        }
+        "save_settings" => {
+            crate::save_settings(
+                app.clone(),
+                state,
+                args["settings"].clone(),
+                args["apiKey"].as_str().map(str::to_string),
+            )?;
+            Ok(Value::Null)
+        }
+        "test_connection" => crate::test_connection(state).await,
+        "inspect_computer_use" => crate::computer::inspect_computer_use(app.clone(), state).await,
+        "choose_workspace" => {
+            crate::workspace::choose_workspace(
+                app.clone(),
+                state,
+                args["sessionId"].as_str().map(str::to_owned),
+            )
+            .await
+        }
+        "configure_workspace" => {
+            crate::workspace::configure_workspace(
+                app.clone(),
+                state,
+                string(&args, "sessionId")?,
+                args["commands"]
+                    .as_bool()
+                    .ok_or("Missing command permission")?,
+                args["close"].as_bool(),
+            )
+            .await?;
+            Ok(Value::Null)
+        }
+        "workspace_action" => {
+            crate::workspace::workspace_action(
+                app.clone(),
+                state,
+                string(&args, "sessionId")?,
+                string(&args, "action")?,
+                args["args"].clone(),
+            )
+            .await
+        }
         "lease" => {
             *state.runtime.last_activity.lock().unwrap() = crate::now_ms();
             Ok(json!({"active":true}))
         }
-        "create_session" => Ok(json!(crate::create_session(app.clone(), state)?)),
+        "create_session" => Ok(json!(crate::create_session(
+            app.clone(),
+            state,
+            args["workspaceId"].as_str().map(str::to_owned)
+        )?)),
+        "select_workspace" => {
+            crate::workspace::select_workspace(
+                app.clone(),
+                state,
+                string(&args, "sessionId")?,
+                args["workspaceId"].as_str().map(str::to_owned),
+            )
+            .await?;
+            Ok(Value::Null)
+        }
         "select_session" => {
             crate::select_session(app.clone(), state, string(&args, "id")?)?;
+            Ok(Value::Null)
+        }
+        "set_session_archived" => {
+            crate::set_session_archived(
+                app.clone(),
+                state,
+                string(&args, "id")?,
+                args["archived"].as_bool().ok_or("Missing archive state")?,
+            )
+            .await?;
             Ok(Value::Null)
         }
         "send_message" => {

@@ -1,8 +1,18 @@
 export const PROTOCOL_VERSION = 1;
 
 export type PetState = 'idle' | 'thinking' | 'working' | 'attention' | 'happy' | 'error';
-export type CapabilityId = 'office' | 'browser';
-export type CapabilitySettings = Record<CapabilityId, boolean>;
+export type CapabilityId = 'office' | 'browser' | 'computer';
+export type CapabilitySettings = Record<'office' | 'browser', boolean> & { computer?: boolean; local?: boolean };
+
+export interface ComputerUseStatus {
+  supported: boolean;
+  available: boolean;
+  route?: string;
+  adapterVersion?: string;
+  brokerVersion?: string | null;
+  clientBuild?: string | null;
+  error?: string | null;
+}
 export type RunStatus =
   'idle' | 'starting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 
@@ -19,6 +29,15 @@ export interface ProviderSettings {
   baseUrl: string;
   model: string;
   hasApiKey: boolean;
+  keyStorage?: 'system' | 'local';
+  api?: 'openai-completions' | 'openai-responses';
+  maxTokens?: number;
+  contextWindow?: number;
+  reasoning?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  temperature?: number | null;
+  vision?: boolean;
+  autoCompact?: boolean;
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens';
 }
 
 export interface Settings {
@@ -64,6 +83,58 @@ export interface Session {
   createdAt: number;
   updatedAt: number;
   messages: ChatMessage[];
+  workspace?: Workspace | null;
+  contextUsage?: ContextUsage | null;
+  usedSkills?: { id: string; name: string; hash: string }[];
+}
+
+export interface SkillEntry {
+  id: string;
+  name: string;
+  description: string;
+  source: 'bundled' | 'local';
+  version: string;
+  hash: string;
+  mode: 'auto' | 'manual' | 'off';
+  requirements: string[];
+  compatibility: string;
+  issue?: string | null;
+  manualOnly: boolean;
+  archived?: boolean;
+  discovered?: boolean;
+}
+
+export interface SkillBinding extends SkillEntry {
+  root: string;
+}
+
+/** Runtime-owned, content-free projection of the most recent model request. */
+export interface ContextUsage {
+  modelId: string;
+  baseUrl?: string;
+  api: 'openai-completions' | 'openai-responses';
+  contextWindow: number;
+  maxOutputTokens: number;
+  usedTokens: number;
+  source: 'provider' | 'estimated';
+  updatedAt: number;
+  revision: number;
+  requestEstimate?: { messages: number; system: number; tools: number };
+  lastResponse?: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number | null;
+    reasoningTokens: number | null;
+  };
+  compactedAt?: number;
+  canCompact: boolean;
+}
+
+export interface Workspace {
+  id: string;
+  root: string;
+  name: string;
+  commands: boolean;
 }
 
 export interface RuntimeStatus {
@@ -80,9 +151,18 @@ export interface RunSnapshot {
 }
 
 export interface HostSnapshot {
+  appVersion?: string;
+  skills?: SkillEntry[];
   settings: Settings;
   reminders: Reminder[];
   sessions: Session[];
+  archivedSessions?: {
+    id: string;
+    title: string;
+    archivedAt: number;
+    workspaceName?: string | null;
+  }[];
+  workspaces: Workspace[];
   activeSessionId: string;
   runtime: RuntimeStatus;
   run: RunSnapshot | null;

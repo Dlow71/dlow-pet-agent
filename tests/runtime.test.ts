@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createServer, type Server, type ServerResponse } from 'node:http';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { RuntimeClient } from './helpers/runtime-client';
 import { mkdtempSync, readFileSync, rmSync, copyFileSync, constants, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -8,92 +8,6 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 
 /** These fixtures emulate the provider protocol; production has no canned responses. */
-class RuntimeClient {
-  readonly process: ChildProcessWithoutNullStreams;
-  readonly events: Record<string, any>[] = [];
-  readonly tools: Record<string, any>[] = [];
-  private pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
-  private observers = new Set<() => void>();
-
-  constructor(
-    readonly directory: string,
-    resources = resolve('apps/desktop/src-tauri/resources'),
-    toolResult?: (message: any) => unknown,
-  ) {
-    this.process = spawn(
-      resolve(resources, process.platform === 'win32' ? 'node.exe' : 'node'),
-      [resolve(resources, 'runtime.mjs'), directory],
-      { stdio: 'pipe', env: { DLOW_PET_RESOURCE_DIR: resources } },
-    );
-    let buffer = '';
-    this.process.stdout.on('data', (chunk) => {
-      buffer += chunk.toString();
-      while (buffer.includes('\n')) {
-        const end = buffer.indexOf('\n');
-        const message = JSON.parse(buffer.slice(0, end));
-        buffer = buffer.slice(end + 1);
-        if (message.kind === 'response') {
-          const pending = this.pending.get(message.id);
-          this.pending.delete(message.id);
-          if (message.ok) pending?.resolve(message.result);
-          else pending?.reject(new Error(message.error));
-        }
-        if (message.kind === 'event') this.events.push(message.event);
-        if (message.kind === 'tool') {
-          this.tools.push(message);
-          this.write({
-            kind: 'tool-result',
-            id: message.id,
-            ok: true,
-            result: toolResult
-              ? toolResult(message)
-              : {
-                  id: 'fixture-reminder',
-                  title: message.args.title,
-                  dueAt: 1900000000000,
-                  status: 'pending',
-                },
-          });
-        }
-        for (const notify of this.observers) notify();
-      }
-    });
-  }
-
-  write(value: unknown): void {
-    this.process.stdin.write(`${JSON.stringify(value)}\n`);
-  }
-
-  request(method: string, params: unknown = {}): Promise<any> {
-    const id = randomUUID();
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.write({ id, method, params });
-    });
-  }
-
-  until(predicate: () => boolean): Promise<void> {
-    if (predicate()) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.observers.delete(check);
-        reject(new Error('Expected runtime event was not received'));
-      }, 10_000);
-      const check = () => {
-        if (predicate()) {
-          clearTimeout(timer);
-          this.observers.delete(check);
-          resolve();
-        }
-      };
-      this.observers.add(check);
-    });
-  }
-
-  close(): void {
-    this.process.kill();
-  }
-}
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -242,6 +156,135 @@ function finish(response: ServerResponse): void {
   response.end('data: [DONE]\n\n');
 }
 
+test('compiled runtime sends selected image bytes to vision models without Office and retains them in later turns', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'dlow-vision-'));
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+  let requests = 0;
+  const runtime = new RuntimeClient(data, undefined, (message) => {
+    expect(message.name).toBe('read_image_attachment');
+    expect(message.args.assetId).toBe('fixture-image');
+    return { dataBase64: png, mimeType: 'image/png' };
+  });
+  cleanups.push(() => {
+    runtime.close();
+    rmSync(data, { recursive: true, force: true });
+  });
+  const baseUrl = await provider((body, response) => {
+    requests++;
+    const images = body.messages.flatMap((message: any) =>
+      Array.isArray(message.content)
+        ? message.content.filter((part: any) => part.type === 'image_url')
+        : [],
+    );
+    expect(images.map((part: any) => part.image_url.url)).toEqual([`data:image/png;base64,${png}`]);
+    expect(body.tools.some((tool: any) => tool.function.name === 'read_file')).toBe(false);
+    chunk(response, { role: 'assistant', content: 'Image received by the protocol fixture.' });
+    chunk(response, {}, 'stop');
+    finish(response);
+  });
+  const sessionId = randomUUID();
+  for (const attachments of [
+    [{ id: 'fixture-image', name: 'clipboard.png', extension: 'png' }],
+    [],
+  ]) {
+    const requestId = randomUUID();
+    await runtime.request('submit', {
+      sessionId,
+      requestId,
+      message: 'Look at this image',
+      apiKey: 'fixture-key',
+      baseUrl,
+      model: 'fixture-vision',
+      provider: { vision: true },
+      capabilities: { office: false, browser: false },
+      attachments,
+    });
+    await runtime.until(() =>
+      runtime.events.some(
+        (event) =>
+          event.runId === requestId && ['run.completed', 'run.failed'].includes(event.type),
+      ),
+    );
+    expect(runtime.events.filter((event) => event.type === 'run.failed')).toEqual([]);
+  }
+  expect(requests).toBe(2);
+  expect(runtime.tools).toHaveLength(1);
+  const saved = JSON.parse(readFileSync(join(data, `${sessionId}.json`), 'utf8'));
+  expect(
+    saved.agentMessages
+      .filter((message: any) => message.role === 'user')
+      .flatMap((message: any) => message.content)
+      .filter((part: any) => part.type === 'image'),
+  ).toEqual([{ type: 'image', data: png, mimeType: 'image/png' }]);
+  const deniedId = randomUUID();
+  await runtime.request('submit', {
+    sessionId: randomUUID(),
+    requestId: deniedId,
+    message: 'Image',
+    apiKey: 'fixture-key',
+    baseUrl,
+    model: 'fixture-text',
+    provider: { vision: false },
+    capabilities: { office: false, browser: false },
+    attachments: [{ id: 'fixture-image', name: 'clipboard.png', extension: 'png' }],
+  });
+  await runtime.until(() =>
+    runtime.events.some((event) => event.runId === deniedId && event.type === 'run.failed'),
+  );
+  expect(requests).toBe(2);
+  expect(runtime.tools).toHaveLength(1);
+  let responsesImage: unknown;
+  const responsesUrl = await provider((body, response) => {
+    responsesImage = body.input
+      .flatMap((message: any) => (Array.isArray(message.content) ? message.content : []))
+      .find((part: any) => part.type === 'input_image');
+    const item = {
+      id: 'fixture-image-reply',
+      type: 'message',
+      role: 'assistant',
+      status: 'completed',
+      content: [
+        { type: 'output_text', text: 'Image received through Responses.', annotations: [] },
+      ],
+    };
+    for (const event of [
+      { type: 'response.output_item.done', output_index: 0, item },
+      {
+        type: 'response.completed',
+        response: { id: 'fixture-response', status: 'completed', output: [item] },
+      },
+    ])
+      response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    response.end();
+  });
+  const responsesId = randomUUID();
+  await runtime.request('submit', {
+    sessionId: randomUUID(),
+    requestId: responsesId,
+    message: 'Look at this image',
+    apiKey: 'fixture-key',
+    baseUrl: responsesUrl,
+    model: 'fixture-vision',
+    provider: { vision: true, api: 'openai-responses' },
+    capabilities: { office: false, browser: false },
+    attachments: [{ id: 'fixture-image', name: 'clipboard.png', extension: 'png' }],
+  });
+  await runtime.until(() =>
+    runtime.events.some(
+      (event) =>
+        event.runId === responsesId && ['run.completed', 'run.failed'].includes(event.type),
+    ),
+  );
+  expect(
+    runtime.events.filter((event) => event.runId === responsesId && event.type === 'run.failed'),
+  ).toEqual([]);
+  expect(responsesImage).toMatchObject({
+    type: 'input_image',
+    image_url: `data:image/png;base64,${png}`,
+  });
+});
+
 test('real Pi loop streams, invokes the host bridge, commits history and deduplicates a retried turn', async () => {
   let calls = 0;
   const baseUrl = await provider((body, response) => {
@@ -377,4 +420,481 @@ test('a crashed turn is preserved as interrupted and never silently executed aga
   expect(calls).toBe(1);
   const document = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
   expect(document.agentMessages.some((message: any) => message.role === 'user')).toBe(true);
+});
+
+test('bundled Pi coding tools search, edit, create and test real project files, then survive a runtime restart', async () => {
+  const project = mkdtempSync(join(tmpdir(), 'dlow-code-project-'));
+  cleanups.push(() => rmSync(project, { recursive: true, force: true }));
+  writeFileSync(join(project, 'sum.mjs'), 'export const sum = (a, b) => a - b;\n');
+  writeFileSync(join(project, 'AGENTS.md'), 'Preserve exported names and verify the sum behavior.');
+  const testCode =
+    "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {sum} from './sum.mjs';\ntest('sum adds numbers',()=>assert.equal(sum(2,3),5));\n";
+  const steps = [
+    { name: 'ls', args: { path: '.' } },
+    { name: 'find', args: { pattern: '*.mjs', path: '.' } },
+    { name: 'grep', args: { pattern: 'a - b', path: '.', literal: true } },
+    { name: 'read', args: { path: 'sum.mjs' } },
+    { name: 'edit', args: { path: 'sum.mjs', oldText: 'a - b', newText: 'a + b' } },
+    { name: 'write', args: { path: 'sum.test.mjs', content: testCode } },
+    { name: 'bash', args: { command: 'node --test sum.test.mjs', timeout: 10 } },
+  ];
+  let index = 0;
+  const baseUrl = await provider((body, response) => {
+    expect(body.messages[0].content).toContain('Preserve exported names');
+    const names = body.tools.map((tool: any) => tool.function.name);
+    expect(names).toContain('edit');
+    expect(names).toContain('bash');
+    if (index) {
+      const last = body.messages.at(-1);
+      expect(last.role).toBe('tool');
+      expect(String(last.content)).not.toMatch(
+        /ENOENT|not available|Error executing tool|undefined/,
+      );
+    }
+    const step = steps[index++];
+    if (step) {
+      chunk(response, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: `coding-${index}`,
+            type: 'function',
+            function: { name: step.name, arguments: JSON.stringify(step.args) },
+          },
+        ],
+      });
+      chunk(response, {}, 'tool_calls');
+    } else {
+      expect(String(body.messages.at(-1).content)).toContain('pass 1');
+      chunk(response, {
+        role: 'assistant',
+        content: 'Changed sum and verified its real Node test.',
+      });
+      chunk(response, {}, 'stop');
+    }
+    finish(response);
+  });
+  const runtime = client();
+  const sessionId = randomUUID();
+  const params = {
+    sessionId,
+    requestId: randomUUID(),
+    message: 'Fix sum and add a test',
+    apiKey: 'fixture-code-secret',
+    baseUrl,
+    model: 'fixture-code-model',
+    workspace: { root: project, commands: true },
+    capabilities: { office: false, browser: false },
+  };
+  await runtime.request('submit', params);
+  await runtime.until(() =>
+    runtime.events.some((event) => ['run.completed', 'run.failed'].includes(event.type)),
+  );
+  expect(runtime.events.filter((event) => event.type === 'run.failed')).toEqual([]);
+  expect(runtime.events.filter((event) => event.type === 'tool.failed')).toEqual([]);
+  expect(readFileSync(join(project, 'sum.mjs'), 'utf8')).toContain('a + b');
+  expect(readFileSync(join(project, 'sum.test.mjs'), 'utf8')).toBe(testCode);
+  const persisted = readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8');
+  expect(persisted).not.toContain('fixture-code-secret');
+  expect(
+    JSON.parse(persisted).agentMessages.filter((message: any) => message.role === 'toolResult'),
+  ).toHaveLength(7);
+  await runtime.request('shutdown');
+  const restarted = new RuntimeClient(runtime.directory);
+  cleanups.push(() => restarted.close());
+  expect((await restarted.request('submit', params)).status).toBe('completed');
+  expect(index).toBe(8);
+});
+
+test('workspace file editing does not grant shell access and source reads cannot escape the chosen project', async () => {
+  const project = mkdtempSync(join(tmpdir(), 'dlow-file-project-'));
+  cleanups.push(() => rmSync(project, { recursive: true, force: true }));
+  let calls = 0;
+  const baseUrl = await provider((body, response) => {
+    const names = body.tools.map((tool: any) => tool.function.name);
+    expect(names).toContain('write');
+    expect(names).not.toContain('bash');
+    expect(names).not.toContain('powershell');
+    if (calls++ === 0) {
+      chunk(response, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'outside-read',
+            type: 'function',
+            function: { name: 'read', arguments: '{"path":"../private.txt"}' },
+          },
+        ],
+      });
+      chunk(response, {}, 'tool_calls');
+    } else {
+      expect(String(body.messages.at(-1).content)).toContain('outside this workspace');
+      chunk(response, {
+        role: 'assistant',
+        content: 'The selected directory boundary was enforced.',
+      });
+      chunk(response, {}, 'stop');
+    }
+    finish(response);
+  });
+  const runtime = client();
+  await runtime.request('submit', {
+    sessionId: randomUUID(),
+    requestId: randomUUID(),
+    message: 'Inspect code',
+    apiKey: 'fixture-key',
+    baseUrl,
+    model: 'fixture-model',
+    workspace: { root: project, commands: false },
+  });
+  await runtime.until(() => runtime.events.some((event) => event.type === 'run.completed'));
+  expect(runtime.events.filter((event) => event.type === 'tool.failed')).toHaveLength(1);
+});
+
+test('Pi context compaction keeps the full transcript and projects a durable summary into later requests', async () => {
+  let summaryCalls = 0;
+  let projected = false;
+  const baseUrl = await provider((body, response) => {
+    if (!body.tools?.length) {
+      summaryCalls++;
+      chunk(response, {
+        role: 'assistant',
+        content: 'The project must preserve public function names and its target number is 123.',
+      });
+    } else {
+      if (JSON.stringify(body.messages).includes('[Earlier conversation summary]')) {
+        projected = true;
+        expect(body.messages[0].role).toBe('system');
+        expect(body.messages[0].content).toContain('You are DLOWAPI');
+        expect(body.messages[0].content).not.toContain('white bear');
+        expect(body.tools.map((tool: any) => tool.function.name)).toContain('create_reminder');
+      }
+      chunk(response, { role: 'assistant', content: 'Remembered the target number 123.' });
+    }
+    chunk(response, {}, 'stop');
+    finish(response);
+  });
+  const runtime = client();
+  const sessionId = randomUUID();
+  const submit = async (message: string) => {
+    const requestId = randomUUID();
+    await runtime.request('submit', {
+      sessionId,
+      requestId,
+      message,
+      apiKey: 'fixture-context-secret',
+      baseUrl,
+      model: 'fixture-model',
+    });
+    await runtime.until(() =>
+      runtime.events.some(
+        (event) =>
+          event.runId === requestId && ['run.completed', 'run.failed'].includes(event.type),
+      ),
+    );
+    expect(
+      runtime.events.filter((event) => event.runId === requestId && event.type === 'run.failed'),
+    ).toEqual([]);
+  };
+  await submit('The target number is 123. Preserve public function names.');
+  await submit('What is the target number?');
+  const before = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
+  expect(before.contextUsage.source).toBe('estimated');
+  expect(before.contextUsage.usedTokens).toBeGreaterThan(0);
+  expect(before.contextUsage.lastResponse).toBeUndefined();
+  await submit('/compact');
+  const after = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
+  expect(after.agentMessages).toEqual(before.agentMessages);
+  expect(after.contextCheckpoint.summary).toContain('123');
+  expect(summaryCalls).toBe(1);
+  await submit('Continue using that target.');
+  expect(projected).toBe(true);
+  expect(
+    JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8')).agentMessages,
+  ).toHaveLength(before.agentMessages.length + 2);
+});
+
+test('context usage follows real provider reports, survives runtime restart and resets after compaction', async () => {
+  for (const api of ['openai-completions', 'openai-responses']) {
+    const baseUrl = await provider((_body, response) => {
+      if (api === 'openai-completions') {
+        chunk(response, { role: 'assistant', content: 'A short, durable response.' });
+        chunk(response, {}, 'stop');
+        response.write(
+          `data: ${JSON.stringify({
+            id: 'usage-fixture',
+            object: 'chat.completion.chunk',
+            choices: [],
+            usage: {
+              prompt_tokens: 12000,
+              completion_tokens: 1000,
+              total_tokens: 13000,
+              prompt_tokens_details: { cached_tokens: 8000 },
+              completion_tokens_details: { reasoning_tokens: 200 },
+            },
+          })}\n\n`,
+        );
+        finish(response);
+      } else {
+        const item = {
+          id: 'usage-message',
+          type: 'message',
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'output_text', text: 'A short, durable response.', annotations: [] }],
+        };
+        for (const event of [
+          { type: 'response.output_item.done', output_index: 0, item },
+          {
+            type: 'response.completed',
+            response: {
+              id: 'usage-response',
+              status: 'completed',
+              output: [item],
+              usage: {
+                input_tokens: 12000,
+                output_tokens: 1000,
+                total_tokens: 13000,
+                input_tokens_details: { cached_tokens: 8000 },
+                output_tokens_details: { reasoning_tokens: 200 },
+              },
+            },
+          },
+        ])
+          response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        response.end();
+      }
+    });
+    let runtime = client();
+    const directory = runtime.directory;
+    const sessionId = randomUUID();
+    const submit = async (message: string) => {
+      const requestId = randomUUID();
+      await runtime.request('submit', {
+        sessionId,
+        requestId,
+        message,
+        apiKey: 'usage-fixture-secret',
+        baseUrl,
+        model: 'usage-fixture-model',
+        provider: { api, contextWindow: 32000, maxTokens: 4000 },
+      });
+      await runtime.until(() =>
+        runtime.events.some(
+          (event) =>
+            event.runId === requestId && ['run.completed', 'run.failed'].includes(event.type),
+        ),
+      );
+      expect(
+        runtime.events.filter((event) => event.runId === requestId && event.type === 'run.failed'),
+      ).toEqual([]);
+      return requestId;
+    };
+    await submit('Private message text must not enter the context usage metadata.');
+    const read = () => JSON.parse(readFileSync(join(directory, `${sessionId}.json`), 'utf8'));
+    const usage = read().contextUsage;
+    expect(usage.source).toBe('provider');
+    expect(usage.usedTokens).toBe(13000);
+    expect(usage.contextWindow).toBe(32000);
+    expect(usage.lastResponse).toEqual({
+      inputTokens: 12000,
+      outputTokens: 1000,
+      cacheReadTokens: 8000,
+      reasoningTokens: 200,
+    });
+    expect(usage.requestEstimate.system).toBeGreaterThan(0);
+    expect(usage.requestEstimate.tools).toBeGreaterThan(0);
+    expect(JSON.stringify(usage)).not.toContain('Private message');
+    expect(JSON.stringify(usage)).not.toContain('usage-fixture-secret');
+    const compactId = await submit('/compact');
+    const compacted = read().contextUsage;
+    expect(compacted.source).toBe('estimated');
+    expect(compacted.usedTokens).toBeLessThan(13000);
+    expect(compacted.lastResponse).toBeUndefined();
+    expect(
+      runtime.events
+        .filter((event) => event.runId === compactId && event.type === 'context.updated')
+        .every((event) => event.payload.usage.source === 'estimated'),
+    ).toBe(true);
+    runtime.close();
+    runtime = new RuntimeClient(directory);
+    cleanups.push(() => runtime.close());
+    await runtime.request('ping');
+    expect(read().contextUsage).toEqual(compacted);
+    await submit('Continue.');
+    expect(read().contextUsage.usedTokens).toBe(13000);
+    expect(read().contextUsage.source).toBe('provider');
+  }
+}, 20000);
+
+test('cancelling a running coding command kills its child process and saves a cancelled receipt', async () => {
+  const project = mkdtempSync(join(tmpdir(), 'dlow-cancel-code-'));
+  cleanups.push(() => rmSync(project, { recursive: true, force: true }));
+  const baseUrl = await provider((_body, response) => {
+    chunk(response, {
+      role: 'assistant',
+      tool_calls: [
+        {
+          index: 0,
+          id: 'long-command',
+          type: 'function',
+          function: {
+            name: 'bash',
+            arguments: JSON.stringify({
+              command: 'node -e "console.log(process.pid);setInterval(()=>{},1000)"',
+              timeout: 60,
+            }),
+          },
+        },
+      ],
+    });
+    chunk(response, {}, 'tool_calls');
+    finish(response);
+  });
+  const runtime = client();
+  const requestId = randomUUID();
+  await runtime.request('submit', {
+    sessionId: randomUUID(),
+    requestId,
+    message: 'Run a cancellable process',
+    apiKey: 'fixture-key',
+    baseUrl,
+    model: 'fixture-model',
+    workspace: { root: project, commands: true },
+  });
+  await runtime.until(() =>
+    runtime.events.some(
+      (event) => event.type === 'tool.progress' && /\d+/.test(String(event.payload.output)),
+    ),
+  );
+  const progress = runtime.events.find(
+    (event) => event.type === 'tool.progress' && /\d+/.test(String(event.payload.output)),
+  )!;
+  const pid = Number(String(progress.payload.output).trim().split('\n')[0]);
+  expect(pid).toBeGreaterThan(0);
+  await runtime.request('cancel', { runId: requestId });
+  await runtime.until(() => runtime.events.some((event) => event.type === 'run.cancelled'));
+  expect(() => process.kill(pid, 0)).toThrow();
+});
+
+test('computer tools load on demand, send screenshot images to the model and require reloading in a later task', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+  const data = mkdtempSync(join(tmpdir(), 'dlow-computer-protocol-'));
+  const hostCalls: any[] = [];
+  const runtime = new RuntimeClient(data, undefined, (message) => {
+    hostCalls.push(message);
+    if (message.name === 'check_capability') return { allowed: true };
+    if (message.name === 'computer_describe') return { tools: [
+      { name: 'js', description: 'Protocol fixture JS tool', inputSchema: { type: 'object', properties: { code: { type: 'string' } } } },
+      { name: 'js_reset', description: 'Protocol fixture reset', inputSchema: { type: 'object', properties: {} } },
+    ] };
+    if (message.name === 'computer_execute') return { isError: false, content: [{ type: 'text', text: 'Protocol fixture screenshot' }, { type: 'image', data: png, mimeType: 'image/png' }] };
+    throw new Error(`Unexpected fixture host request: ${message.name}`);
+  });
+  cleanups.push(() => { runtime.close(); rmSync(data, { recursive: true, force: true }); });
+  let calls = 0;
+  const baseUrl = await provider((body, response) => {
+    const names = body.tools.map((tool: any) => tool.function.name);
+    const step = calls++;
+    if (step === 0 || step === 3) expect(names).not.toContain('cua_repl');
+    if (step === 0 || step === 1) {
+      const name = step === 0 ? 'load_capability' : 'cua_repl';
+      if (step === 1) expect(names).toContain('cua_repl');
+      chunk(response, { role: 'assistant', tool_calls: [{ index: 0, id: `computer-${step}`, type: 'function', function: { name, arguments: JSON.stringify(step === 0 ? { capability: 'computer' } : { code: 'await cua.getApp("Calculator")' }) } }] });
+      chunk(response, {}, 'tool_calls');
+    } else {
+      if (step === 2) {
+        const images = body.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content.filter((part: any) => part.type === 'image_url') : []);
+        expect(images.map((image: any) => image.image_url.url)).toContain(`data:image/png;base64,${png}`);
+      }
+      chunk(response, { role: 'assistant', content: 'Protocol fixture received the screenshot.' });
+      chunk(response, {}, 'stop');
+    }
+    finish(response);
+  });
+  const sessionId = randomUUID();
+  for (const message of ['Inspect the Calculator using Computer Use', 'A later task']) {
+    const requestId = randomUUID();
+    await runtime.request('submit', { sessionId, requestId, message, apiKey: 'computer-fixture-key', baseUrl, model: 'fixture-vision', provider: { vision: true }, capabilities: { computer: true } });
+    await runtime.until(() => runtime.events.some((event) => event.runId === requestId && ['run.completed', 'run.failed'].includes(event.type)));
+    expect(runtime.events.filter((event) => event.runId === requestId && event.type === 'run.failed')).toEqual([]);
+  }
+  expect(hostCalls.filter((call) => call.name === 'computer_execute')).toHaveLength(1);
+  const saved = readFileSync(join(data, `${sessionId}.json`), 'utf8');
+  expect(saved).not.toContain('computer-fixture-key');
+  const result = JSON.parse(saved).agentMessages.find((message: any) => message.role === 'toolResult' && message.toolName === 'cua_repl');
+  expect(result.content).toContainEqual({ type: 'image', data: png, mimeType: 'image/png' });
+});
+
+test('computer loading rejects models without image input before discovering or executing tools', async () => {
+  let calls = 0;
+  const baseUrl = await provider((body, response) => {
+    expect(body.tools.map((tool: any) => tool.function.name)).not.toContain('cua_repl');
+    if (calls++ === 0) {
+      chunk(response, { role: 'assistant', tool_calls: [{ index: 0, id: 'no-vision', type: 'function', function: { name: 'load_capability', arguments: '{"capability":"computer"}' } }] });
+      chunk(response, {}, 'tool_calls');
+    } else {
+      expect(body.messages.at(-1).content).toContain('Enable image input');
+      chunk(response, { role: 'assistant', content: 'Image input must be enabled.' });
+      chunk(response, {}, 'stop');
+    }
+    finish(response);
+  });
+  const runtime = client();
+  await runtime.request('submit', { sessionId: randomUUID(), requestId: randomUUID(), message: 'Control the computer', apiKey: 'fixture', baseUrl, model: 'text-only', provider: { vision: false }, capabilities: { computer: true } });
+  await runtime.until(() => runtime.events.some((event) => event.type === 'run.completed'));
+  expect(runtime.tools.map((tool) => tool.name)).toEqual(['check_capability']);
+});
+
+test('Responses API preserves Computer Use screenshot blocks across a tool round trip', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'dlow-computer-responses-'));
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+  const runtime = new RuntimeClient(data, undefined, (message) => {
+    if (message.name === 'check_capability') return { allowed: true };
+    if (message.name === 'computer_describe') return { tools: [
+      { name: 'js', description: 'Responses protocol fixture', inputSchema: { type: 'object', properties: { code: { type: 'string' } } } },
+      { name: 'js_reset', description: 'Reset fixture', inputSchema: { type: 'object', properties: {} } },
+    ] };
+    if (message.name === 'computer_execute') return { content: [{ type: 'image', data: png, mimeType: 'image/png' }] };
+    throw new Error('Unexpected host fixture request');
+  });
+  cleanups.push(() => { runtime.close(); rmSync(data, { recursive: true, force: true }); });
+  let step = 0;
+  const baseUrl = await provider((body, response) => {
+    let item: any;
+    if (step < 2) {
+      item = { type: 'function_call', id: `fc_${step}`, call_id: `call_${step}`, name: step === 0 ? 'load_capability' : 'cua_repl', arguments: JSON.stringify(step === 0 ? { capability: 'computer' } : { code: 'await cua.getApp("Calculator")' }), status: 'completed' };
+    } else {
+      expect(JSON.stringify(body.input)).toContain(`data:image/png;base64,${png}`);
+      expect(JSON.stringify(body.input)).toContain('input_image');
+      item = { type: 'message', id: 'final', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'Responses protocol fixture received an image.', annotations: [] }] };
+    }
+    step++;
+    for (const event of [
+      { type: 'response.output_item.done', output_index: 0, item },
+      { type: 'response.completed', response: { id: `response_${step}`, status: 'completed', output: [item], usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 } } },
+    ]) response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    response.end();
+  });
+  await runtime.request('submit', { sessionId: randomUUID(), requestId: randomUUID(), message: 'Inspect Calculator', apiKey: 'responses-fixture-key', baseUrl, model: 'fixture-vision', provider: { api: 'openai-responses', vision: true }, capabilities: { computer: true } });
+  await runtime.until(() => runtime.events.some((event) => ['run.completed', 'run.failed'].includes(event.type)));
+  expect(runtime.events.filter((event) => event.type === 'run.failed')).toEqual([]);
+  expect(runtime.events.filter((event) => event.type === 'tool.failed')).toEqual([]);
+  expect(step).toBe(3);
+});
+
+
+test('a future transcript format is rejected without replacing its original bytes', async () => {
+  const runtime = client();
+  const sessionId = randomUUID();
+  const path = join(runtime.directory, `${sessionId}.json`);
+  const original = JSON.stringify({ version: 99, id: sessionId, futureData: '保留原文件' });
+  writeFileSync(path, original);
+  await expect(runtime.request('submit', {
+    sessionId, requestId: randomUUID(), message: 'Hello', apiKey: 'fixture-key',
+    baseUrl: 'http://127.0.0.1:1/v1', model: 'fixture-model',
+  })).rejects.toThrow('requires a newer application');
+  expect(readFileSync(path, 'utf8')).toBe(original);
 });
