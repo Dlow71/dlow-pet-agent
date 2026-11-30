@@ -1,0 +1,114 @@
+name: Release desktop
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: darwin-aarch64
+            bundles: app,dmg
+          - runner: windows-2022
+            platform: windows-x86_64
+            bundles: nsis
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - name: Verify release inputs
+        env:
+          UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          test -n "$UPDATE_KEY" || { echo 'Configure the existing updater signing secret first.'; exit 1; }
+          bun -e 'const c = await Bun.file("apps/desktop/src-tauri/tauri.conf.json").json(); if (process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME !== `v${c.version}`) throw new Error("Tag and application version differ"); if (process.platform === "darwin" && process.arch !== "arm64") throw new Error("Expected Apple Silicon runner");'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Build runtime and run behavioral tests
+        run: |
+          bun run build
+          bun run test
+          cargo test --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+      - name: Build signed updater artifacts
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if test -z "${!name}"; then unset "$name"; fi
+          done
+          bun run desktop:build --bundles '${{ matrix.bundles }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz*
+            apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe*
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: .local/release/assets
+          merge-multiple: true
+      - name: Assemble one complete draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(bun -p 'JSON.parse(await Bun.file("apps/desktop/src-tauri/tauri.conf.json").text()).version')
+          TAG="v$VERSION"
+          MAC=$(find .local/release/assets -name '*.app.tar.gz' -type f)
+          WINDOWS=$(find .local/release/assets -name '*-setup.exe' -type f)
+          test -n "$MAC" && test -f "$MAC" && test -n "$WINDOWS" && test -f "$WINDOWS"
+          bun scripts/release-manifest.ts --asset "$MAC" --platform darwin-aarch64 --asset "$WINDOWS" --platform windows-x86_64 --version "$VERSION" --tag "$TAG"
+          if gh release view "$TAG" --json isDraft --jq '.isDraft' > .local/release/is-draft; then
+            test "$(cat .local/release/is-draft)" = true || { echo 'Refusing to modify a published release.'; exit 1; }
+          else
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "DLOWAPI $VERSION" --generate-notes
+          fi
+          mapfile -d '' FILES < <(find .local/release/assets -type f -print0)
+          gh release upload "$TAG" "${FILES[@]}" .local/release/latest.json
+      # Publish only after native installation / upgrade verification on both platforms.

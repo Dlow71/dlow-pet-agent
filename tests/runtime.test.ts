@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createServer, type Server, type ServerResponse } from 'node:http';
-import { RuntimeClient } from './helpers/runtime-client';
+import { RuntimeClient, requestFailure } from './helpers/runtime-client';
 import { mkdtempSync, readFileSync, rmSync, copyFileSync, constants, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,9 +9,9 @@ import { once } from 'node:events';
 
 /** These fixtures emulate the provider protocol; production has no canned responses. */
 
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  while (cleanups.length) cleanups.pop()!();
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
 });
 
 test('compiled runtime loads Office tools on demand and creates an editable file using only bundled Node and JavaScript', async () => {
@@ -35,8 +35,8 @@ test('compiled runtime loads Office tools on demand and creates an editable file
     }
     throw new Error('Unexpected host tool');
   });
-  cleanups.push(() => {
-    runtime.close();
+  cleanups.push(async () => {
+    await runtime.close();
     rmSync(portable, { recursive: true, force: true });
     rmSync(data, { recursive: true, force: true });
   });
@@ -118,8 +118,8 @@ test('compiled runtime loads Office tools on demand and creates an editable file
 function client(): RuntimeClient {
   const directory = mkdtempSync(join(tmpdir(), 'dlow-runtime-test-'));
   const runtime = new RuntimeClient(directory);
-  cleanups.push(() => {
-    runtime.close();
+  cleanups.push(async () => {
+    await runtime.close();
     rmSync(directory, { recursive: true, force: true });
   });
   return runtime;
@@ -166,8 +166,8 @@ test('compiled runtime sends selected image bytes to vision models without Offic
     expect(message.args.assetId).toBe('fixture-image');
     return { dataBase64: png, mimeType: 'image/png' };
   });
-  cleanups.push(() => {
-    runtime.close();
+  cleanups.push(async () => {
+    await runtime.close();
     rmSync(data, { recursive: true, force: true });
   });
   const baseUrl = await provider((body, response) => {
@@ -358,11 +358,11 @@ test('a running turn excludes a second turn and cancellation reaches the provide
   };
   await runtime.request('submit', params);
   await runtime.until(() => runtime.events.some((event) => event.type === 'message.delta'));
-  await expect(runtime.request('submit', { ...params, requestId: randomUUID() })).rejects.toThrow(
+  expect(await requestFailure(runtime.request('submit', { ...params, requestId: randomUUID() }))).toContain(
     'Another task is running',
   );
   expect((await runtime.request('submit', params)).status).toBe('running');
-  await expect(runtime.request('shutdown')).rejects.toThrow('A task is still running');
+  expect(await requestFailure(runtime.request('shutdown'))).toContain('A task is still running');
   await runtime.request('cancel', { runId: requestId });
   await runtime.until(() => runtime.events.some((event) => event.type === 'run.cancelled'));
   expect(runtime.events.some((event) => event.type === 'run.completed')).toBe(false);
@@ -370,7 +370,7 @@ test('a running turn excludes a second turn and cancellation reaches the provide
 
 test('provider errors remain failures and path traversal cannot select a transcript', async () => {
   const runtime = client();
-  await expect(runtime.request('submit', { sessionId: '../../outside' })).rejects.toThrow(
+  expect(await requestFailure(runtime.request('submit', { sessionId: '../../outside' }))).toContain(
     'Invalid session ID',
   );
   const sessionId = randomUUID();
@@ -414,7 +414,7 @@ test('a crashed turn is preserved as interrupted and never silently executed aga
   const restarted = new RuntimeClient(runtime.directory);
   cleanups.push(() => restarted.close());
   expect((await restarted.request('submit', params)).status).toBe('interrupted');
-  await expect(restarted.request('submit', { ...params, requestId: randomUUID() })).rejects.toThrow(
+  expect(await requestFailure(restarted.request('submit', { ...params, requestId: randomUUID() }))).toContain(
     'interrupted task',
   );
   expect(calls).toBe(1);
@@ -436,14 +436,14 @@ test('bundled Pi coding tools search, edit, create and test real project files, 
     { name: 'read', args: { path: 'sum.mjs' } },
     { name: 'edit', args: { path: 'sum.mjs', oldText: 'a - b', newText: 'a + b' } },
     { name: 'write', args: { path: 'sum.test.mjs', content: testCode } },
-    { name: 'bash', args: { command: 'node --test sum.test.mjs', timeout: 10 } },
+    { name: process.platform === 'win32' ? 'powershell' : 'bash', args: { command: 'node --test sum.test.mjs', timeout: 10 } },
   ];
   let index = 0;
   const baseUrl = await provider((body, response) => {
     expect(body.messages[0].content).toContain('Preserve exported names');
     const names = body.tools.map((tool: any) => tool.function.name);
     expect(names).toContain('edit');
-    expect(names).toContain('bash');
+    expect(names).toContain(process.platform === 'win32' ? 'powershell' : 'bash');
     if (index) {
       const last = body.messages.at(-1);
       expect(last.role).toBe('tool');
@@ -718,7 +718,7 @@ test('context usage follows real provider reports, survives runtime restart and 
         .filter((event) => event.runId === compactId && event.type === 'context.updated')
         .every((event) => event.payload.usage.source === 'estimated'),
     ).toBe(true);
-    runtime.close();
+    await runtime.close();
     runtime = new RuntimeClient(directory);
     cleanups.push(() => runtime.close());
     await runtime.request('ping');
@@ -741,7 +741,7 @@ test('cancelling a running coding command kills its child process and saves a ca
           id: 'long-command',
           type: 'function',
           function: {
-            name: 'bash',
+            name: process.platform === 'win32' ? 'powershell' : 'bash',
             arguments: JSON.stringify({
               command: 'node -e "console.log(process.pid);setInterval(()=>{},1000)"',
               timeout: 60,
@@ -793,7 +793,7 @@ test('computer tools load on demand, send screenshot images to the model and req
     if (message.name === 'computer_execute') return { isError: false, content: [{ type: 'text', text: 'Protocol fixture screenshot' }, { type: 'image', data: png, mimeType: 'image/png' }] };
     throw new Error(`Unexpected fixture host request: ${message.name}`);
   });
-  cleanups.push(() => { runtime.close(); rmSync(data, { recursive: true, force: true }); });
+  cleanups.push(async () => { await runtime.close(); rmSync(data, { recursive: true, force: true }); });
   let calls = 0;
   const baseUrl = await provider((body, response) => {
     const names = body.tools.map((tool: any) => tool.function.name);
@@ -860,7 +860,7 @@ test('Responses API preserves Computer Use screenshot blocks across a tool round
     if (message.name === 'computer_execute') return { content: [{ type: 'image', data: png, mimeType: 'image/png' }] };
     throw new Error('Unexpected host fixture request');
   });
-  cleanups.push(() => { runtime.close(); rmSync(data, { recursive: true, force: true }); });
+  cleanups.push(async () => { await runtime.close(); rmSync(data, { recursive: true, force: true }); });
   let step = 0;
   const baseUrl = await provider((body, response) => {
     let item: any;
@@ -892,9 +892,9 @@ test('a future transcript format is rejected without replacing its original byte
   const path = join(runtime.directory, `${sessionId}.json`);
   const original = JSON.stringify({ version: 99, id: sessionId, futureData: '保留原文件' });
   writeFileSync(path, original);
-  await expect(runtime.request('submit', {
+  expect(await requestFailure(runtime.request('submit', {
     sessionId, requestId: randomUUID(), message: 'Hello', apiKey: 'fixture-key',
     baseUrl: 'http://127.0.0.1:1/v1', model: 'fixture-model',
-  })).rejects.toThrow('requires a newer application');
+  }))).toContain('requires a newer application');
   expect(readFileSync(path, 'utf8')).toBe(original);
 });

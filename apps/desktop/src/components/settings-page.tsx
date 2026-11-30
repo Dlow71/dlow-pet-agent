@@ -221,7 +221,7 @@ export function SettingsPage({
                     patchProvider({ keyStorage: event.target.value as 'system' | 'local' })
                   }
                 >
-                  <option value="system">{t('System keychain')}</option>
+                  <option value="system">{t('System credential store')}</option>
                   <option value="local">
                     {t('Local configuration file (no keychain prompts)')}
                   </option>
@@ -412,7 +412,7 @@ export function SettingsPage({
               <SettingRow
                 label="Model accepts images"
                 detail={t(
-                  'Enable only when your model supports image input. Screen capture is not included yet.',
+                  'Enable only when your model supports image input. Attachments and Computer Use screenshots are sent to your model service.',
                 )}
               >
                 <input
@@ -485,7 +485,7 @@ export function SettingsPage({
                   id: 'computer',
                   label: 'Codex Computer Use',
                   detail:
-                    'Use Codex or ChatGPT installed on this Mac to operate apps and browsers. Access requires approval for each task.',
+                    'Use Codex or ChatGPT installed on this computer to operate apps and browsers. Access requires approval for each task.',
                 },
               ] as const
             ).map((item) => (
@@ -513,7 +513,7 @@ export function SettingsPage({
                 {t('Computer Use installation')}
                 <small>
                   {t(
-                    'Requires macOS, the official Computer Use component, and a model that accepts images.',
+                    'Requires Windows or macOS, the official Computer Use component, and a model that accepts images.',
                   )}
                 </small>
               </div>

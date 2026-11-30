@@ -5,6 +5,7 @@ mod computer;
 mod context_usage;
 mod credentials;
 mod runtime;
+mod platform;
 mod skills;
 pub mod store;
 mod updates;

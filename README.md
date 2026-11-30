@@ -14,7 +14,7 @@
 
 - **Office 与文本文件**：选择 DOCX、XLSX、PPTX、TXT、MD、CSV、JSON；在应用内预览文字/单元格；模型可修改 Word/PPT 文字、Excel 单元格，或按简单模板生成真实可编辑文件。结果另存副本，原文件保持不变。无需安装 Office、Python 或解析工具。
 - **专用浏览器**：随包内置固定 Playwright / Chrome for Testing 运行包，支持访问网页、读取内容、填写输入框、点击和滚动。使用独立浏览会话，不接管用户的日常浏览器。站点访问与写入按任务授权；提交、保存、删除等操作单独确认。密码由用户在浏览器中输入。
-- **Codex 电脑控制（实验性、macOS）**：Pi 按需调用已安装的官方 Codex / ChatGPT 统一版 Computer Use 运行时，操作真实应用和浏览器并向视觉模型返回截图。设置 → 内置工具中检测安装、开启并保存，每个任务另行授权；默认关闭。社区适配器固定 0.7.1，不额外调用 Codex 模型。安装要求、权限与本机证据见 [接入与验证](docs/codex-computer-use.md)。
+- **Codex 电脑控制（实验性、Windows / macOS）**：Pi 按需连接已安装的官方 Computer Use 运行时，操作真实应用并向视觉模型返回截图。设置 → 内置工具中检测安装、开启并保存，每个任务另行授权；默认关闭。Windows 使用官方运行时的 MCP 接口，macOS 保留固定 0.7.1 社区适配器；不额外调用 Codex 模型、不分发官方运行时。安装要求与验证范围见 [接入与验证](docs/codex-computer-use.md)。
 - **桌面聊天升级**：复用固定上游版本的完整 ChatInput，直接提供模型选择、推理强度、`@文件` 补全、附件、输入历史与 `/compact`；回复使用 Pi MarkdownBody。正文和输入框 14px，统一蓝色设计变量，外观可选跟随系统、浅色或深色。会话可归档、恢复，记录和工作空间归属保留。Pi Web 独立网页入口已冻结，不再投入新功能；组件仍作为 vendor 复用。见 [UI 升级验证](docs/ui-upgrade-verification.md)。
 - **可选账户**：密码、2FA 或账户访问令牌登录 New API，读取本人钱包及各份订阅的用量、剩余、到期和恢复信息。不登录仍可使用本地功能和自己的模型 API。模型 Key 限额可单独查询，未设 Key 上限不会被显示成无限钱包余额。
 - **工作台与提醒**：默认启动、重复打开和 macOS Dock 重开均进入工作台；托盘仅提供打开与退出。提醒继续独立调度、系统通知、完成、延后、取消和重启补偿，不自动唤出桌宠。旧桌宠代码与素材保留为历史模块。
@@ -22,15 +22,15 @@
 - **品牌与形象分离**：应用图标、托盘、侧栏与网页标志使用现有 DLOWAPI 蓝绿标志；聊天头像、欢迎区、窗口名称统一为 DLOWAPI，不再展示白熊。具体产品后缀尚未确定；仓库名、应用标识及数据路径保留，避免影响历史数据。
 - **图片粘贴**：复制图片后在聊天输入框直接 `⌘V / Ctrl+V`，支持 PNG、JPEG、WebP，显示缩略图并可预览，也可只发图片。使用支持视觉的模型，并在设置开启“模型支持图片”；图片字节经宿主文件库实际发送给模型，不依赖 OCR 或 Office。附件仍限制最多 4 个、每个 8 MiB。
 
-- **macOS 应用更新**：设置 → 常规中检查 GitHub Releases、下载并验证签名、重启更新；对话、设置、附件和本地密钥保留在原目录。已完成 Apple Silicon 隔离版 0.3.0 → 0.3.1 真实升级，当前尚无稳定 Latest，正式签名、公证与 CI 配置待完成。见 [更新验证与发布方式](docs/macos-updater-verification.md)。
+- **应用更新**：Windows 和 macOS 共用 GitHub Releases 签名更新入口及平台清单。已完成 Apple Silicon 隔离版 0.3.0 → 0.3.1 真实升级；Windows 的更新安装流程仍待实测。当前尚无稳定 Latest，正式构建须配置既有更新签名私钥。见 [更新验证与发布方式](docs/macos-updater-verification.md) 和 [Windows 验证记录](docs/windows-verification.md)。
 
-本版本是开发预览。完整 Pi CLI / AppShell、交互式 PTY 终端、社区插件 / MCP 管理、会话分支恢复、自动撤销、跨平台电脑控制、截图快捷入口与翻译、周期提醒、皮肤导入、更新回退与正式发行签名尚未交付。
+本版本是开发预览。完整 Pi CLI / AppShell、交互式 PTY 终端、社区插件 / MCP 管理、会话分支恢复、自动撤销、截图快捷入口与翻译、周期提醒、皮肤导入、更新回退与正式发行签名尚未交付。
 
 ## 普通用户使用
 
 macOS 提供应用包，Windows 目标是单个正常安装程序。Node、浏览器与文件处理组件由构建流程装入应用；用户不运行终端、不安装开发工具或 Chrome。Windows 安装配置包含 WebView2 离线安装器。
 
-当前本机验证平台是 Apple Silicon Mac；内置浏览器的最低系统要求为 macOS 13。Windows 与 Intel Mac 仍需各自构建和实机验收，不能据此宣称已全面支持。
+同一份源码现可构建 Windows x64 NSIS 安装程序和 Apple Silicon Mac 应用；Windows 本机构建及真实编码验证见 [Windows 验证记录](docs/windows-verification.md)。内置浏览器的最低系统要求为 macOS 13；Intel Mac、Windows ARM64、干净机器与全部系统版本尚未验收。历史 Mac 实机记录不能视为本轮全部重测。
 
 电脑控制是额外可选能力，要求已安装且已设置统一版 Computer Use 的官方 Codex 或 ChatGPT 应用，以及支持图片的模型；仅安装 Codex CLI 不够。截图会发送给当前模型服务并保存在对话中。该授权具有当前系统用户的广泛文件/网络权限，不是按应用隔离的沙箱。
 
@@ -51,7 +51,7 @@ macOS 提供应用包，Windows 目标是单个正常安装程序。Node、浏�
 
 ## 开发与构建
 
-开发机需要 Bun、Node **22.22.0**、Rust stable 与平台原生构建工具；终端用户不需要这些组件。macOS 使用 Xcode Command Line Tools。
+开发机需要 Bun、Node **22.22.0**、Rust stable 与平台原生构建工具；终端用户不需要这些组件。macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio 2022 C++ Build Tools、MSVC 和 Windows SDK。
 
 ```sh
 bun install --frozen-lockfile
@@ -72,6 +72,8 @@ bun run desktop:preview
 该命令生成 `apps/desktop/src-tauri/target/release/bundle/macos/DLOWAPI Preview.app`，使用独立标识与数据目录，与稳定版应用保持独立数据目录。初次启动会只读导入旧版的模型设置，不自动读取或迁移旧密钥；不会复制或修改旧版对话、提醒和账号登录。
 
 `bun run desktop:build` 构建通常名称的应用（macOS 为 app，Windows 为 nsis），仅在准备替换开发构建时使用。网页客户端使用生产构建，修改页面后运行 `bun run build` 更新网页资源。
+
+本地验证且没有正式更新私钥时，使用 `bun run desktop:build --unsigned`。此参数仅关闭更新签名产物，不更换已配置的公钥，也不生成可供正式自动更新使用的签名。Windows 安装程序尚未配置 Authenticode 证书；macOS 本地构建使用临时签名。跨平台验证流水线输出预览安装包；正式发布流水线在两平台均成功后合并一个 `latest.json` 并创建草稿发行版。
 
 ## 数据与权限
 

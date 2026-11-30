@@ -58,7 +58,11 @@ for (const tool of [
   try {
     const archive = join(directory, `archive.${extension}`);
     await writeFile(archive, bytes);
-    execFileSync('tar', ['-xf', archive, '-C', directory]);
+    // Git's tar treats drive letters as remote hosts and does not unpack ZIPs.
+    const tar = process.platform === 'win32'
+      ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+      : 'tar';
+    execFileSync(tar, ['-xf', archive, '-C', directory], { windowsHide: true });
     const entries = await readdir(directory, { recursive: true });
     const found = entries.find((entry) => entry.split(/[\\/]/).at(-1) === binaryName);
     if (!found) throw new Error(`Missing ${binaryName} in upstream archive`);

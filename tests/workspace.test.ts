@@ -18,8 +18,8 @@ test('workspace file tools reject traversal, symlink escapes and Git metadata, i
   const outside = await mkdtemp(join(tmpdir(), 'dlow-outside-'));
   roots.push(root, outside);
   await mkdir(join(root, '.git'));
-  await symlink(outside, join(root, 'escape'));
-  await symlink(join(root, '.git'), join(root, 'git-alias'));
+  await symlink(outside, join(root, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+  await symlink(join(root, '.git'), join(root, 'git-alias'), process.platform === 'win32' ? 'junction' : 'dir');
   await writeFile(join(outside, 'private.txt'), 'outside');
   for (const path of [
     '../private.txt',
@@ -31,7 +31,7 @@ test('workspace file tools reject traversal, symlink escapes and Git metadata, i
   ]) {
     await expect(workspacePath(root, path)).rejects.toThrow();
   }
-  expect(await workspacePath(root, 'new/deep/file.ts')).toContain('new/deep/file.ts');
+  expect(await workspacePath(root, 'new/deep/file.ts')).toContain(join('new', 'deep', 'file.ts'));
   expect(await readFile(join(outside, 'private.txt'), 'utf8')).toBe('outside');
 });
 

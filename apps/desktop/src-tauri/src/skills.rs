@@ -387,6 +387,8 @@ fn copy(root: &Path, destination: &Path) -> Result<(), String> {
 }
 
 fn freeze(root: &Path) -> Result<(), String> {
+    #[cfg(not(unix))]
+    let _ = root;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -868,6 +870,7 @@ mod tests {
                 .arg(root.join("sessions"))
                 .env_clear()
                 .env("DLOW_PET_RESOURCE_DIR", &resources)
+                .envs(crate::platform::worker_environment())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())

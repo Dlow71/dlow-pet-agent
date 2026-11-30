@@ -1,11 +1,11 @@
 # Codex 电脑控制接入与验证
 
-日期：2026-11-30（北京时间）。状态：实验性 macOS 接入，默认关闭。
+日期：2026-11-30（北京时间）。状态：实验性 Windows / macOS 接入，默认关闭。Windows 最新结果见 [Windows 验证记录](windows-verification.md)；下文 Mac 实机证据为此前轮次。
 
 ## 使用方法
 
 1. 安装官方 Codex 或 ChatGPT 桌面应用，在官方应用中完成统一版 Computer Use 组件的设置。仅安装 Codex CLI 不够；旧版十工具运行时不在本次支持范围。
-2. DLOWAPI → 设置 → 内置工具 →「检测安装」。检测会检查适配器识别和官方组件签名，不会因检测成功就认定系统权限已授予。
+2. DLOWAPI → 设置 → 内置工具 →「检测安装」。macOS 检查适配器与官方组件签名；Windows 实际连接官方本机服务并请求窗口列表，不只检查文件存在。检测成功不代表所有系统权限或目标应用均已可用。
 3. 开启「Codex 电脑控制」并保存；选择支持图片输入的模型，在模型设置中开启图片支持。
 4. 在对话中明确说明操作目标，例如「用计算器计算 123 × 456，并读取结果」。Pi 按需加载 `computer`，第一次实际调用前由宿主请求本次任务授权。
 5. 按官方组件提示授予屏幕录制和辅助功能权限。登录、任意授权表单由用户在官方应用完成；当前桥接会拒绝其程序化 elicitation 请求。
@@ -15,9 +15,9 @@
 
 ## 接入选择
 
-使用社区项目 [codex-computer-use-mcp](https://github.com/tmustier/codex-computer-use-mcp)，固定 **0.7.1**，MIT。复用其中的 `DirectSessionExecutor`、官方 broker 发现/签名校验与调用代码。此接入不是 OpenAI 官方提供的第三方 SDK，依赖官方应用内部运行时协议，官方升级可能需要同步适配器。
+macOS 使用社区项目 [codex-computer-use-mcp](https://github.com/tmustier/codex-computer-use-mcp)，固定 **0.7.1**，MIT。Windows 使用 MCP SDK **1.32.1**，连接已安装官方 `cua-repl` / `node_repl` 与 `@oai/sky`，不自行实现原生 helper 协议。桥接依赖官方应用的内部布局，官方升级后可能需要同步适配；不代表官方对本产品接入提供稳定性承诺。
 
-官方 Codex/ChatGPT 应用和 Computer Use 组件由用户自行安装；产品仅在 macOS 构建中打包社区适配器，不复制分发官方应用、模型或官方组件。该依赖是可选的平台依赖，非 macOS 构建不导入服务端实现。现有独立 Office 和专用浏览器能力可单独使用。
+官方应用和组件由用户自行安装；Windows 当前适配 Codex 安装的 `AppData/Local/OpenAI/Codex/runtimes/cua_node` 及插件配置，其他安装布局尚未验证。产品只打包桥接代码和开源依赖，不分发官方二进制；Windows 不导入 Mac 社区适配器。独立 Office 和专用浏览器能力可单独使用。
 
 Pi 仍是唯一对话执行引擎，继续使用原有模型网关；未启动第二个 Codex 模型会话，也不把模型 API Key 传给电脑控制侧车。没有接入通用 MCP/社区插件管理器。
 
@@ -68,7 +68,8 @@ Pi Agent → load_capability("computer") → cua_repl / cua_repl_reset
 | 真实模型自主 GUI 任务 | 本轮未调用用户真实网关或读取用户凭据；模型链路使用协议夹具 |
 | 全新机器、首次权限引导、多个官方应用版本 | 未完整验收 |
 | Intel Mac、多屏、缩放、浏览器扩展与各网站登录流程 | 未验收 |
-| Windows / Linux 电脑控制 | 本次不支持，宿主明确拒绝；不得把 adapter 上游能力算成本产品支持 |
+| Windows x64 电脑控制 | 已增加官方 Windows 运行时桥接，最新范围见 Windows 验证记录 |
+| Linux 电脑控制 | 当前不支持，宿主明确拒绝 |
 | 正式签名、公证、发行更新兼容 | 未验收 |
 | 用户主动整屏/区域截图快捷入口、截图翻译 | 本次未提供；电脑控制截图通过模型工具调用取得 |
 

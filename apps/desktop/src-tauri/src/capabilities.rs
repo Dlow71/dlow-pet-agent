@@ -36,8 +36,8 @@ impl AppState {
         if self.settings()?["capabilities"][name] != true {
             return Err(format!("Enable the {name} capability in Settings first"));
         }
-        if name == "computer" && !cfg!(target_os = "macos") {
-            return Err("Codex Computer Use is currently supported on macOS only.".into());
+        if name == "computer" && !cfg!(any(target_os = "macos", target_os = "windows")) {
+            return Err("Codex Computer Use requires Windows or macOS.".into());
         }
         Ok(())
     }

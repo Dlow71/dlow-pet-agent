@@ -8,6 +8,7 @@ export class RuntimeClient {
   readonly tools: Record<string, any>[] = [];
   private pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private observers = new Set<() => void>();
+  private closed = false;
 
   constructor(
     readonly directory: string,
@@ -17,7 +18,10 @@ export class RuntimeClient {
     this.process = spawn(
       resolve(resources, process.platform === 'win32' ? 'node.exe' : 'node'),
       [resolve(resources, 'runtime.mjs'), directory],
-      { stdio: 'pipe', env: { DLOW_PET_RESOURCE_DIR: resources } },
+      { stdio: 'pipe', env: {
+        ...Object.fromEntries(['SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PATH', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'ProgramFiles', 'ProgramFiles(x86)'].flatMap((name) => process.env[name] ? [[name, process.env[name]!]] : [])),
+        DLOW_PET_RESOURCE_DIR: resources,
+      } },
     );
     let diagnostic = '';
     this.process.stderr.on('data', (chunk) => {
@@ -28,6 +32,7 @@ export class RuntimeClient {
         pending.reject(new Error(`Fixture runtime exited (${code}): ${diagnostic}`));
       this.pending.clear();
     });
+    this.process.once('close', () => { this.closed = true; });
     let buffer = '';
     this.process.stdout.on('data', (chunk) => {
       buffer += chunk.toString();
@@ -101,7 +106,17 @@ export class RuntimeClient {
     });
   }
 
-  close(): void {
-    this.process.kill();
+  async close(): Promise<void> {
+    if (this.closed) return;
+    await new Promise<void>((resolve) => {
+      this.process.once('close', () => resolve());
+      this.process.kill();
+    });
   }
+}
+
+/** Await pipe I/O before entering Bun's matcher; toThrow can block Windows pipes. */
+export async function requestFailure(promise: Promise<unknown>): Promise<string> {
+  try { await promise; } catch (error) { return (error as Error).message; }
+  throw new Error('Expected the runtime request to fail');
 }

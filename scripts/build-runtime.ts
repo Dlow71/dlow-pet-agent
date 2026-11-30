@@ -9,9 +9,11 @@ const output = resolve(root, 'apps/desktop/src-tauri/resources');
 await mkdir(output, { recursive: true });
 await import('./prepare-browser');
 await import('./prepare-code-tools');
-if (process.platform === 'darwin') {
+if (process.platform === 'darwin' || process.platform === 'win32') {
   await build({
-    entryPoints: [resolve(root, 'packages/capabilities/src/codex-service.ts')],
+    entryPoints: [resolve(root, process.platform === 'win32'
+      ? 'packages/capabilities/src/windows-computer-service.ts'
+      : 'packages/capabilities/src/codex-service.ts')],
     outfile: resolve(output, 'codex-computer-service.mjs'),
     bundle: true,
     platform: 'node',
@@ -19,9 +21,11 @@ if (process.platform === 'darwin') {
     target: 'node22',
     banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
   });
-  const adapterRoot = resolve(root, 'packages/capabilities/node_modules/codex-computer-use-mcp');
-  await mkdir(resolve(output, 'licenses'), { recursive: true });
-  await copyFile(resolve(adapterRoot, 'LICENSE'), resolve(output, 'licenses/Codex-Computer-Use-MCP-LICENSE.txt'));
+  if (process.platform === 'darwin') {
+    const adapterRoot = resolve(root, 'packages/capabilities/node_modules/codex-computer-use-mcp');
+    await mkdir(resolve(output, 'licenses'), { recursive: true });
+    await copyFile(resolve(adapterRoot, 'LICENSE'), resolve(output, 'licenses/Codex-Computer-Use-MCP-LICENSE.txt'));
+  }
 }
 await build({
   entryPoints: [resolve(root, 'packages/agent-adapter/src/server.ts')],
@@ -81,7 +85,7 @@ await writeFile(
       node: nodeVersion,
       pi: '1.6.1',
       piCodingTools: '1.6.1',
-      computerUse: { adapter: 'codex-computer-use-mcp', version: '0.7.1', bundled: process.platform === 'darwin', requires: 'User-installed official Codex/ChatGPT unified Computer Use runtime' },
+      computerUse: { adapter: process.platform === 'win32' ? 'official-windows-sky' : 'codex-computer-use-mcp', version: process.platform === 'win32' ? 'installed' : '0.7.1', bundled: ['darwin', 'win32'].includes(process.platform), requires: 'User-installed official Codex/ChatGPT Computer Use runtime' },
       platform: process.platform,
       arch: process.arch,
       browser: JSON.parse(await readFile(resolve(output, 'browser-runtime.json'), 'utf8')),

@@ -153,7 +153,7 @@ export function WorkspaceNavigation({
       >
         <SquarePen size={18} strokeWidth={1.7} />
         {t('New conversation')}
-        <span aria-hidden="true">⌘ N</span>
+        <span aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ N' : 'Ctrl N'}</span>
       </button>
       <div className="project-list-heading">
         <span>{t('Workspaces')}</span>

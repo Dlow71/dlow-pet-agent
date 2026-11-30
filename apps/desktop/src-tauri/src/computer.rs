@@ -24,10 +24,12 @@ pub struct ComputerService {
     gate: AsyncMutex<()>,
     stop_gate: AsyncMutex<()>,
     pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>,
+    #[cfg(unix)]
     brokers: Mutex<HashMap<u32, u64>>,
     generation: AtomicU64,
     closing: AtomicBool,
     active_run: Mutex<Option<String>>,
+    tree: Mutex<Option<crate::platform::ProcessTree>>,
 }
 
 #[derive(Clone)]
@@ -45,10 +47,12 @@ impl ComputerService {
             gate: AsyncMutex::new(()),
             stop_gate: AsyncMutex::new(()),
             pending: Mutex::new(HashMap::new()),
+            #[cfg(unix)]
             brokers: Mutex::new(HashMap::new()),
             generation: AtomicU64::new(0),
             closing: AtomicBool::new(false),
             active_run: Mutex::new(None),
+            tree: Mutex::new(None),
         }
     }
 
@@ -79,6 +83,7 @@ impl ComputerService {
     }
 
     fn cleanup_brokers(&self) {
+        self.tree.lock().unwrap().take();
         #[cfg(unix)]
         for (pid, start) in self.brokers.lock().unwrap().drain() {
             if crate::runtime::process_start(pid) == Some(start)
@@ -137,14 +142,21 @@ impl ComputerService {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
-        for name in ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL"] {
-            if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
-            }
+        command.envs(crate::platform::worker_environment());
+        #[cfg(windows)]
+        {
+            command.creation_flags(0x08000000);
+            let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()));
+            command.env("PATH", std::env::join_paths([
+                system.join("System32"), system.clone(), system.join("System32/WindowsPowerShell/v1.0")
+            ]).map_err(|e| e.to_string())?);
         }
         let mut process = command
             .spawn()
             .map_err(|_| "Cannot start the bundled Codex Computer Use adapter")?;
+        *self.tree.lock().unwrap() = Some(crate::platform::ProcessTree::attach(
+            process.id().ok_or("Computer Use PID is unavailable")?
+        )?);
         let stdout = process
             .stdout
             .take()
@@ -308,9 +320,9 @@ pub async fn inspect_computer_use(
     app: tauri::AppHandle,
     state: tauri::State<'_, Arc<crate::AppState>>,
 ) -> Result<Value, String> {
-    if !cfg!(target_os = "macos") {
+    if !cfg!(any(target_os = "macos", target_os = "windows")) {
         return Ok(
-            json!({"supported":false,"available":false,"error":"Codex Computer Use is currently supported on macOS only."}),
+            json!({"supported":false,"available":false,"error":"Codex Computer Use requires Windows or macOS."}),
         );
     }
     let _admission = state.admission.lock().await;
@@ -330,6 +342,28 @@ pub async fn inspect_computer_use(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn bundled_windows_adapter_reports_real_availability() {
+        let resources = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources");
+        let root = std::env::temp_dir().join(format!("dlow-installed-computer-{}", Uuid::new_v4()));
+        let paths = ServicePaths {
+            node: resources.join("node.exe"),
+            script: resources.join("codex-computer-service.mjs"),
+            state_root: root.clone(),
+        };
+        let service = Arc::new(ComputerService::new());
+        let result = service.request(&paths, "status", json!({}), None).await;
+        service.stop().await;
+        let value = result.expect("The bundled adapter must return a structured availability result");
+        assert_eq!(value["supported"], true);
+        assert!(value["available"].is_boolean());
+        if std::env::var_os("DLOW_TEST_INSTALLED_COMPUTER_USE").is_some() {
+            assert_eq!(value["available"], true, "{value}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     struct Fixture {
         paths: ServicePaths,
@@ -417,6 +451,9 @@ send({kind:'ready'});
                     | "NODE_NO_WARNINGS"
                     // Added by macOS itself, even when the parent passes a cleared environment.
                     | "__CF_USER_TEXT_ENCODING"
+                    | "USERPROFILE" | "HOMEDRIVE" | "HOMEPATH" | "APPDATA" | "LOCALAPPDATA"
+                    | "TEMP" | "TMP" | "COMSPEC" | "SystemRoot" | "SYSTEMROOT" | "WINDIR"
+                    | "PATHEXT" | "ProgramFiles" | "ProgramFiles(x86)" | "ProgramW6432" | "SHELL"
             ));
         }
         service.stop().await;

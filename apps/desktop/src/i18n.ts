@@ -16,12 +16,12 @@ const zh: Record<string, string> = {
   'Enable Computer Use in Built-in tools first.': '请先在“内置工具”中开启电脑操作。',
   'Application updates': '应用更新',
   'Update to the latest version': '更新到最新版本',
-  'Your conversations, settings and saved keys stay on this Mac.':
-    '对话、设置和已保存的密钥会保留在这台 Mac 上。',
+  'Your conversations, settings and saved keys stay on this computer.':
+    '对话、设置和已保存的密钥会保留在这台电脑上。',
   'Current version': '当前版本',
   'Check for updates': '检查更新',
   'Checking for updates…': '正在检查更新…',
-  'Open the Mac application to install updates.': '请在 Mac 桌面应用中安装更新。',
+  'Open the desktop application to install updates.': '请在桌面应用中安装更新。',
   'You are up to date.': '当前已是最新版本。',
   'Available version': '可用版本',
   'Downloading update…': '正在下载更新…',
@@ -32,7 +32,7 @@ const zh: Record<string, string> = {
   'Save your settings and finish or stop the current task before updating.':
     '请先保存设置，并等待当前任务结束或停止任务后更新。',
   'Installing update and restarting…': '正在安装更新并重启…',
-  'In-app updates are currently available on macOS only.': '目前仅 macOS 支持应用内更新。',
+  'In-app updates require Windows or macOS.': '应用内更新需要 Windows 或 macOS。',
   'Preview builds use a separate data directory. Install preview updates manually.':
     '预览版使用独立的数据目录，请手动安装预览版更新。',
   'An update operation is already in progress.': '已有更新操作正在进行。',
@@ -290,7 +290,7 @@ const zh: Record<string, string> = {
   'Hide navigation': '收起导航',
 
   'API key storage': 'API 密钥保存方式',
-  'System keychain': '系统钥匙串',
+  'System credential store': '系统凭据库',
   'Local configuration file (no keychain prompts)': '本机配置文件（不触发钥匙串弹窗）',
   'Saved as plain text in your app data folder, protected by local file permissions. Other software running as you can read it.':
     '以明文保存在应用数据目录，使用本机文件权限保护。以你的用户身份运行的其他软件也可以读取。',
@@ -357,8 +357,8 @@ const zh: Record<string, string> = {
   'Model default': '使用模型默认值',
   'Output token parameter': '输出长度参数',
   'Model accepts images': '模型支持图片输入',
-  'Enable only when your model supports image input. Screen capture is not included yet.':
-    '仅当模型支持图片输入时开启。目前尚未接入屏幕截图。',
+  'Enable only when your model supports image input. Attachments and Computer Use screenshots are sent to your model service.':
+    '仅当模型支持图片输入时开启。图片附件和电脑控制截图会发送给你的模型服务。',
   'Open a project folder to start coding': '打开一个项目目录，开始编程',
   'Commands enabled': '可执行命令',
   'File editing enabled': '可编辑文件',
@@ -590,11 +590,11 @@ const zh: Record<string, string> = {
   'Office files': '办公文件',
   'Dedicated browser': '专用浏览器',
   'Codex Computer Use': 'Codex 电脑控制',
-  'Use Codex or ChatGPT installed on this Mac to operate apps and browsers. Access requires approval for each task.':
-    '借助此 Mac 已安装的 Codex 或 ChatGPT 操作应用和浏览器，每次任务都需授权。',
+  'Use Codex or ChatGPT installed on this computer to operate apps and browsers. Access requires approval for each task.':
+    '借助此电脑已安装的 Codex 或 ChatGPT 操作应用和浏览器，每次任务都需授权。',
   'Computer Use installation': '电脑控制组件',
-  'Requires macOS, the official Computer Use component, and a model that accepts images.':
-    '需要 macOS、官方电脑控制组件，以及支持图片输入的模型。',
+  'Requires Windows or macOS, the official Computer Use component, and a model that accepts images.':
+    '需要 Windows 或 macOS、官方电脑控制组件，以及支持图片输入的模型。',
   'Checking installation…': '正在检测安装…',
   'Check installation': '检测安装',
   'Codex Computer Use installation detected.': '已检测到 Codex 电脑控制组件。',
@@ -605,7 +605,10 @@ const zh: Record<string, string> = {
     '电脑控制授权允许任务访问应用、文件和网络，不提供按应用隔离的沙箱。停止任务即可结束本次授权。',
   'Screenshots are sent to your configured model service and saved with the conversation.':
     '截图会发送给你配置的模型服务，并随对话保存在本机。',
-  'Codex Computer Use is currently supported on macOS only.': 'Codex 电脑控制目前仅支持 macOS。',
+  'Codex Computer Use requires Windows or macOS.': 'Codex 电脑控制需要 Windows 或 macOS。',
+  'Open the official Codex/ChatGPT app and set up its Windows Computer Use runtime.': '请打开官方 Codex/ChatGPT 应用并完成 Windows 电脑控制组件设置。',
+  'The official Windows Computer Use service is unavailable. Open Codex/ChatGPT and try again.': '官方 Windows 电脑控制服务暂不可用，请打开 Codex/ChatGPT 后重试。',
+  'The official Windows Computer Use instructions are missing. Open Codex/ChatGPT to finish setup.': '缺少官方 Windows 电脑控制组件说明，请打开 Codex/ChatGPT 完成设置。',
   'Wait for the current task before checking Computer Use':
     '请等待当前任务结束后再检测电脑控制组件。',
   'Enable image input for a vision-capable model before using Computer Use':

@@ -30,7 +30,9 @@ pub struct Runtime {
     pub pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>,
     pub status: Mutex<RuntimeStatus>,
     pub last_activity: Mutex<i64>,
+    #[cfg(unix)]
     browsers: Mutex<HashMap<u32, u64>>,
+    tree: Mutex<Option<crate::platform::ProcessTree>>,
 }
 
 impl Runtime {
@@ -44,7 +46,9 @@ impl Runtime {
                 ..Default::default()
             }),
             last_activity: Mutex::new(now_ms()),
+            #[cfg(unix)]
             browsers: Mutex::new(HashMap::new()),
+            tree: Mutex::new(None),
         }
     }
 
@@ -65,6 +69,7 @@ impl Runtime {
     }
 
     pub fn cleanup_browsers(&self) {
+        self.tree.lock().unwrap().take();
         #[cfg(unix)]
         for (pid, start) in self.browsers.lock().unwrap().drain() {
             if process_start(pid) == Some(start)
@@ -178,25 +183,7 @@ impl Runtime {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .kill_on_drop(true);
-            for name in [
-                "HOME",
-                "USERPROFILE",
-                "USER",
-                "LOGNAME",
-                "SHELL",
-                "TMPDIR",
-                "TEMP",
-                "TMP",
-                "LANG",
-                "LC_ALL",
-                "COMSPEC",
-                "SystemRoot",
-                "PATHEXT",
-            ] {
-                if let Some(value) = std::env::var_os(name) {
-                    command.env(name, value);
-                }
-            }
+            command.envs(crate::platform::worker_environment());
             #[cfg(windows)]
             {
                 command.creation_flags(0x08000000);
@@ -210,6 +197,8 @@ impl Runtime {
                 .spawn()
                 .map_err(|e| format!("Cannot start bundled Node runtime: {e}"))?;
             let pid = process.id();
+            let tree = crate::platform::ProcessTree::attach(pid.ok_or("Runtime PID is unavailable")?)?;
+            *state.runtime.tree.lock().unwrap() = Some(tree);
             let stdout = process
                 .stdout
                 .take()

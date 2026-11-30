@@ -71,7 +71,7 @@ export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean
       <div className="setting-action-row">
         <div className="field-label">
           {t('Update to the latest version')}
-          <small>{t('Your conversations, settings and saved keys stay on this Mac.')}</small>
+          <small>{t('Your conversations, settings and saved keys stay on this computer.')}</small>
           {status?.currentVersion && (
             <small>
               {t('Current version')}: {status.currentVersion}
@@ -91,7 +91,7 @@ export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean
           {t(status?.phase === 'checking' ? 'Checking for updates…' : 'Check for updates')}
         </button>
       </div>
-      {!native && <p className="muted">{t('Open the Mac application to install updates.')}</p>}
+      {!native && <p className="muted">{t('Open the desktop application to install updates.')}</p>}
       {status?.phase === 'current' && <p role="status">{t('You are up to date.')}</p>}
       {status?.version && (
         <div className="update-release">

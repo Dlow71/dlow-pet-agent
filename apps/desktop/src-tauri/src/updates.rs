@@ -62,8 +62,8 @@ pub async fn check_update(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<UpdateStatus, String> {
-    if !cfg!(target_os = "macos") {
-        return Err("In-app updates are currently available on macOS only.".into());
+    if !cfg!(any(target_os = "macos", target_os = "windows")) {
+        return Err("In-app updates require Windows or macOS.".into());
     }
     // Preview has a separate application identity and data / Keychain namespace.
     // It must never replace itself with an artifact from the stable channel.

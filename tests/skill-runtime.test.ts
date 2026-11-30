@@ -8,16 +8,16 @@ import { randomUUID } from 'node:crypto';
 
 /** These fixtures emulate the provider protocol; production has no canned responses. */
 
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  while (cleanups.length) cleanups.pop()!();
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
 });
 
 function client(): RuntimeClient {
   const directory = mkdtempSync(join(tmpdir(), 'dlow-runtime-test-'));
   const runtime = new RuntimeClient(directory);
-  cleanups.push(() => {
-    runtime.close();
+  cleanups.push(async () => {
+    await runtime.close();
     rmSync(directory, { recursive: true, force: true });
   });
   return runtime;
@@ -270,7 +270,7 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
       };
       switch (phase++) {
         case 0:
-          expect(system).toContain(installDir);
+          expect(system).toContain(JSON.stringify(installDir).slice(1, -1));
           expect(system).not.toContain('downloaded-workflow');
           return call(shell, { command: download });
         case 1:
@@ -280,7 +280,7 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
           return call('read_skill', { name: 'downloaded-workflow' });
         case 2:
           expect(system).toContain('DOWNLOADED_SKILL_RULE');
-          expect(system).toContain(skillRoot);
+          expect(system).toContain(JSON.stringify(skillRoot).slice(1, -1));
           return call('read_skill_resource', {
             name: 'downloaded-workflow',
             path: 'scripts/run.cjs',
