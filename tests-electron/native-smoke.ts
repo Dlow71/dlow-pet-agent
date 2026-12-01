@@ -22,6 +22,7 @@ const port = (portServer.address() as any).port;
 await new Promise<void>((r) => portServer.close(() => r()));
 let providerCalls = 0;
 let browserCalls = 0;
+let browserAccessMode = 'default';
 let cancelledStreamClosed = false;
 let fixtureError: unknown;
 function chunk(res: ServerResponse, delta: unknown, finish: string | null = null) {
@@ -45,6 +46,11 @@ const site = createServer((req, res) => {
       request.messages.filter((m: any) => m.role === 'user').at(-1)?.content,
     );
     if (latestUser.includes('NATIVE_BROWSER_TEST')) {
+      if (browserAccessMode === 'full') {
+        const instructions = JSON.stringify(request.messages.filter((m: any) => m.role === 'system'));
+        assert(instructions.includes('network requests, enabled browser tools'), 'The model must receive the full-access browser policy');
+        assert(!instructions.includes('This mode does not grant approval for browser'));
+      }
       browserCalls++;
       if (browserCalls <= 2) {
         const name = browserCalls === 1 ? 'load_capability' : 'browser_open';
@@ -195,6 +201,7 @@ try {
   });
   assert.equal(reminder.status, 'pending');
   const settings = snapshot.settings;
+  settings.language = 'en';
   settings.provider.baseUrl = `http://127.0.0.1:${(site.address() as any).port}/v1`;
   settings.provider.model = 'fixture-model';
   settings.provider.keyStorage = 'local';
@@ -242,24 +249,35 @@ try {
   while (!cancelledStreamClosed && Date.now() < cancellationEnd)
     await new Promise((r) => setTimeout(r, 20));
   assert(cancelledStreamClosed, 'Cancellation must close the actual provider connection');
-  await invoke('send_message', {
-    ...message,
-    requestId: randomUUID(),
-    message: 'NATIVE_BROWSER_TEST',
-  });
-  for (;;) {
-    const state = await waitSnapshot(
-      (s) => s.approvals.length || !['starting', 'running'].includes(s.run?.status),
-    );
-    for (const approval of state.approvals)
-      await invoke('resolve_approval', { id: approval.id, allow: true });
-    if (!['starting', 'running'].includes(state.run?.status)) {
-      assert.equal(state.run.status, 'completed', state.run.error);
-      break;
+  for (const mode of ['default', 'full', 'default']) {
+    browserAccessMode = mode;
+    browserCalls = 0;
+    let approvals = 0;
+    await invoke('set_access_mode', { mode });
+    await invoke('send_message', {
+      ...message,
+      requestId: randomUUID(),
+      message: `NATIVE_BROWSER_TEST ${mode}`,
+    });
+    for (;;) {
+      const state = await waitSnapshot(
+        (s) => s.approvals.length || !['starting', 'running'].includes(s.run?.status),
+      );
+      if (mode === 'full') assert.equal(state.approvals.length, 0, 'Full access must not ask for browser approval');
+      for (const approval of state.approvals) {
+        assert.equal(approval.capability, 'browser');
+        approvals++;
+        await invoke('resolve_approval', { id: approval.id, allow: true });
+      }
+      if (!['starting', 'running'].includes(state.run?.status)) {
+        assert.equal(state.run.status, 'completed', state.run.error);
+        break;
+      }
     }
+    if (fixtureError) throw fixtureError;
+    assert.equal(browserCalls, 3);
+    assert.equal(approvals > 0, mode !== 'full', 'Returning to default must restore the browser approval');
   }
-  if (fixtureError) throw fixtureError;
-  assert.equal(browserCalls, 3);
   const terminalId = randomUUID();
   await page.evaluate(() => {
     (window as any).__terminalText = '';
@@ -307,6 +325,42 @@ try {
   await assert.rejects(
     invoke('open_chat_link', { sessionId: snapshot.activeSessionId, href: 'javascript:alert(1)' }),
   );
+  // Exercise real side-tab clicks, mounted state, and native view visibility.
+  await page.locator('.side-panel-launcher').click();
+  const sidePanel = page.locator('.workbench-side-panel');
+  const start = sidePanel.getByRole('region', { name: 'New tab', exact: true });
+  await start.getByRole('button', { name: /Terminal Run/ }).click();
+  await sidePanel.locator('.terminal-toolbar [role="status"]').getByText('Connected', { exact: true }).waitFor();
+  await page.evaluate(() => { (window as any).__terminalSurface = document.querySelector('.terminal-surface'); });
+  await page.locator('.side-panel-launcher').click();
+  const startAddress = start.getByRole('textbox', { name: 'Website or document address', exact: true });
+  await startAddress.fill(url);
+  await startAddress.press('Enter');
+  await sidePanel.locator('[data-side-tab="browser"][aria-selected="true"]').waitFor();
+  await page.locator('.side-panel-launcher').click();
+  await startAddress.fill('unfinished native draft');
+  await sidePanel.locator('[data-side-tab="terminal"]').click();
+  assert.equal(await sidePanel.locator('.side-panel-tab').count(), 3, 'Selecting a tool keeps the start tab');
+  assert.equal(await page.evaluate(() => (window as any).__terminalSurface === document.querySelector('.terminal-surface')), true);
+  await sidePanel.locator('[data-side-tab="start"]').click();
+  assert.equal(await startAddress.inputValue(), 'unfinished native draft');
+  await page.screenshot({ path: resolve('.local/side-tabs-windows.png') });
+  await sidePanel.locator('[data-side-tab="start"]').press('ArrowLeft');
+  await sidePanel.locator('[data-side-tab="browser"][aria-selected="true"]').waitFor();
+  assert.equal(await sidePanel.locator('.side-panel-tab').evaluateAll(tabs => tabs.every(tab => {
+    const box = tab.getBoundingClientRect();
+    const close = tab.querySelector('.side-panel-tab-close')!.getBoundingClientRect();
+    return close.left >= box.left && close.right <= box.right && close.top >= box.top && close.bottom <= box.bottom;
+  })), true);
+  await sidePanel.getByRole('button', { name: 'Close Terminal tab', exact: true }).click();
+  assert.equal(await sidePanel.locator('.terminal-panel').count(), 0);
+  assert.equal(await sidePanel.locator('[data-side-tab="browser"]').getAttribute('aria-selected'), 'true');
+  await sidePanel.getByRole('button', { name: 'Close Browser tab', exact: true }).click();
+  assert.equal(await sidePanel.locator('[data-side-tab="start"]').getAttribute('aria-selected'), 'true');
+  assert.equal(await startAddress.inputValue(), 'unfinished native draft');
+  await sidePanel.locator('[data-side-tab="start"]').press('Delete');
+  assert.equal(await sidePanel.count(), 0);
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.side-panel-launcher'));
   const update = await invoke('check_update');
   assert.equal(update.phase, 'error');
   assert(update.error.includes('手动升级'));
@@ -331,10 +385,12 @@ try {
         'request-deduplication',
         'provider-stream-cancellation',
         'bundled-Playwright-browser-and-approval',
+        'full-access-browser-and-default-restoration',
         'busy-settings-and-quit-guard',
         'real-PTY',
         'computer-availability',
         'isolated-WebContentsView',
+        'side-tabs-switch-close-and-preserve-state',
         'manual-preview-updates',
         'graceful-quit',
       ],

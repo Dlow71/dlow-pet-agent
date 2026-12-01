@@ -64,7 +64,7 @@ test('full access executes real commands without approvals and reverting restore
       const system = first.messages.filter((message:any) => message.role === 'system').map((message:any) => message.content).join('\n');
       expect(system.includes('Full access mode is enabled')).toBe(entry.mode === 'full');
       if (entry.mode === 'full') {
-        expect(system).toContain('do not ask for routine command or file approval');
+        expect(system).toContain('do not ask for routine command, file, or browser approval');
         expect(readFileSync(join(root,`command-${current}.txt`),'utf8')).toBe(`real command ${current}`);
         const readResult = seen[current].at(-1).messages.findLast((message:any) => message.role === 'tool');
         expect(JSON.stringify(readResult.content)).toContain(`real command ${current}`);

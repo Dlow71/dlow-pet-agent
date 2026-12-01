@@ -1,5 +1,6 @@
 export const modelUiChinese: Record<string, string> = {
   'New side tab': '新建标签页',
+  'Close {{title}} tab': '关闭「{{title}}」标签页',
   Tools: '工具',
   'Quick access': '快捷访问',
   'Run commands in this workspace': '在当前工作空间中运行命令',

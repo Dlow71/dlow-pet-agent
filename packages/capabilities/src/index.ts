@@ -255,7 +255,7 @@ export function createCapabilities(context: CapabilityContext): {
       name: 'browser_click',
       label: 'Click a browser control',
       description:
-        'Click a ref returned by browser_inspect. The host requests task/site authorization before browser mutations. Describe intended submissions or external effects accurately; never bypass a denied authorization.',
+        'Click a ref returned by browser_inspect. The host checks the current access mode before browser mutations; full access pre-authorizes enabled browser tools. Describe intended submissions or external effects accurately; never bypass a denied authorization.',
       parameters: object({ ref: string }, ['ref']),
       execute: async (_id, args, signal) =>
         receipt(await browser.act('click', args as Record<string, unknown>, signal)),

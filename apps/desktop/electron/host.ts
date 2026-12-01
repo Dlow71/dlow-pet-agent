@@ -319,6 +319,7 @@ export class Host extends EventEmitter {
           access === 'action'
             ? `action:${url.origin}:${text(request.operationId, 200, 'Operation ID')}`
             : `${access}:${url.origin}`;
+        if (this.settings.get().accessMode === 'full') return { allowed: true };
         await this.approval(
           request,
           'browser',

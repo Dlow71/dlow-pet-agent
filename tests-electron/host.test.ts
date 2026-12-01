@@ -315,6 +315,50 @@ test('permissions reject forged runs, revoke waiting approvals and prohibit late
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+test('full access pre-authorizes enabled browser tools and reverting restores approval requests', async () => {
+  const root = directory(),
+    host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    await host.command('set_access_mode', { mode: 'full' });
+    const startRun = () => {
+      host.run = { id: uuid(), sessionId: host.store.get('activeSessionId')!, status: 'running' };
+      return { runId: host.run.id, sessionId: host.run.sessionId, name: 'request_approval', operationId: uuid() };
+    };
+    const request = startRun();
+    for (const access of ['read', 'write', 'action']) {
+      assert.deepEqual(await host.tool({ ...request, args: { capability: 'browser', origin: 'https://example.org', access } }), { allowed: true });
+      assert.equal(host.snapshot().approvals.length, 0);
+    }
+    const args = { capability: 'browser', origin: 'https://example.org', access: 'read' };
+    await assert.rejects(host.tool({ ...request, runId: uuid(), args }), /another task/);
+    await assert.rejects(host.tool({ ...request, args: { ...args, origin: 'file:///tmp' } }), /HTTP/);
+    await assert.rejects(host.tool({ ...request, args: { ...args, origin: 'https://example.org/path' } }), /HTTP/);
+    await assert.rejects(host.tool({ ...request, args: { ...args, capability: 'computer' } }));
+    host.endPermissions(request.runId);
+    await assert.rejects(host.tool({ ...request, args }), /authorized/);
+    host.run = null;
+    const settings = host.settings.get();
+    settings.capabilities.browser = false;
+    await host.command('save_settings', { settings });
+    const disabledRequest = startRun();
+    await assert.rejects(host.tool({ ...disabledRequest, args }), /Enable the browser capability/);
+    host.endPermissions(disabledRequest.runId);
+    host.run = null;
+    settings.capabilities.browser = true;
+    await host.command('save_settings', { settings });
+    await host.command('set_access_mode', { mode: 'default' });
+    const defaultRequest = startRun();
+    const pending = host.tool({ ...defaultRequest, args });
+    await until(() => host.snapshot().approvals.length === 1);
+    await host.command('resolve_approval', { id: host.snapshot().approvals[0].id, allow: false });
+    await assert.rejects(pending, /denied/);
+    await assert.rejects(host.tool({ ...defaultRequest, args }), /denied/);
+  } finally {
+    host.run = null;
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
 test('capability approvals are scoped and computer inputs remain bounded', async () => {
   const root = directory(),
     host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));

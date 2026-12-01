@@ -222,7 +222,23 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     setSidePanel(kind);if(kind==='terminal')setTerminalStarted(true);
     if(kind==='chat'&&!sideChatSession)setSideChatSession({id:state.activeSessionId,title:state.sessions.find(session=>session.id===state.activeSessionId)?.title??''});
   };
-  const closeSidePanel = () => { setSidePanel(null);setSidePanelTabs([]);setTerminalStarted(false);setSideChatSession(undefined); };
+  const selectSideTab = (kind: SidePanelKind, focus = false) => {
+    setSidePanel(kind);
+    if (focus) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-side-tab="${kind}"]`)?.focus());
+  };
+  const closeSideTab = (kind: SidePanelKind) => {
+    const index = sidePanelTabs.indexOf(kind);
+    const remaining = sidePanelTabs.filter(tab => tab !== kind);
+    const next = sidePanel === kind ? remaining[Math.min(index, remaining.length - 1)] ?? null : sidePanel;
+    setSidePanelTabs(remaining);
+    setSidePanel(next);
+    if (kind === 'terminal') setTerminalStarted(false);
+    if (kind === 'chat') setSideChatSession(undefined);
+    requestAnimationFrame(() => {
+      if (next) document.querySelector<HTMLButtonElement>(`[data-side-tab="${next}"]`)?.focus();
+      else document.querySelector<HTMLButtonElement>('.side-panel-launcher')?.focus();
+    });
+  };
   const [prompt, setPrompt] = useState<{ id: string; text: string; sessionId: string }>();
   const [toast, setToast] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
@@ -700,15 +716,27 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             </div>
           </main>
           {sidePanel && <ResizableSidePanel header={<>
+              <div className="side-panel-tabs" role="presentation">
               {sidePanelTabs.map(kind => {
                 const tool = sidePanelTools.find(tool => tool.kind === kind)!;
                 const Icon = tool.icon;
-                return <button key={kind} role="tab" aria-selected={sidePanel===kind} onClick={()=>openSidePanel(kind)}><Icon size={14}/>{t(tool.label)}</button>;
+                return <div className="side-panel-tab" data-active={sidePanel===kind} key={kind} role="presentation">
+                  <button type="button" role="tab" data-side-tab={kind} aria-selected={sidePanel===kind} tabIndex={sidePanel===kind ? 0 : -1} onClick={()=>selectSideTab(kind)}
+                    onKeyDown={event=>{
+                      const index = sidePanelTabs.indexOf(kind);
+                      const target = event.key==='ArrowRight' ? sidePanelTabs[(index+1)%sidePanelTabs.length]
+                        : event.key==='ArrowLeft' ? sidePanelTabs[(index+sidePanelTabs.length-1)%sidePanelTabs.length]
+                        : event.key==='Home' ? sidePanelTabs[0] : event.key==='End' ? sidePanelTabs.at(-1) : undefined;
+                      if (target) { event.preventDefault(); selectSideTab(target,true); }
+                      else if (event.key==='Delete') { event.preventDefault(); closeSideTab(kind); }
+                    }}><Icon size={14}/><span>{t(tool.label)}</span></button>
+                  <button type="button" className="side-panel-tab-close" title={t('Close {{title}} tab',{title:t(tool.label)})} aria-label={t('Close {{title}} tab',{title:t(tool.label)})} onClick={()=>closeSideTab(kind)}><X size={13}/></button>
+                </div>;
               })}
+              </div>
               <button className="icon-button" aria-label={t('New side tab')} title={t('New side tab')} onClick={() => openSidePanel('start')}><Plus size={16}/></button>
-              <button className="icon-button" title={t('Close side panel')} aria-label={t('Close side panel')} onClick={closeSidePanel}><X size={16}/></button>
             </>}>
-            {sidePanel==='start' && <NewSideTab sessionId={state.activeSessionId} onTool={openSidePanel} onBrowserOpened={browserOpened}/>}
+            {sidePanelTabs.includes('start') && <NewSideTab sessionId={state.activeSessionId} visible={sidePanel==='start'} onTool={openSidePanel} onBrowserOpened={browserOpened}/>}
             <EmbeddedBrowserPanel sessionId={state.activeSessionId} revision={browserRevision} visible={sidePanel==='browser' && !settingsCategory && !reminderOpen && !previewFile} onTool={openSidePanel}/>
             {sideChatSession && <TemporaryChatPanel sessionId={sideChatSession.id} title={sideChatSession.title} visible={sidePanel==='chat'} onBrowserOpened={browserOpened}/>}
             {terminalStarted && <TerminalPanel sessionId={state.activeSessionId} workspaceName={currentSession?.workspace?.name ?? t('Local workspace')} visible={sidePanel==='terminal'}/>}

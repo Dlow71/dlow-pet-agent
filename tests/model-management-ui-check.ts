@@ -480,7 +480,8 @@ try {
   await startTab.waitFor();
   assert.equal(await page.getByRole('menu').count(), 0, 'The launcher opens a full start tab');
   await screenshot('new-side-tab-dark');
-  await page.getByRole('button', { name: 'Close side panel', exact: true }).click();
+  await page.getByRole('button', { name: 'Close New tab tab', exact: true }).click();
+  assert.equal(await page.locator('.workbench-side-panel').count(), 0, 'Closing the last tab closes the panel');
   await page.keyboard.press('Control+Shift+B');
   await startTab.waitFor();
   await startTab.getByRole('button', { name: /Terminal Run/ }).click();
@@ -490,6 +491,12 @@ try {
   await launcher.click();
   await startTab.waitFor();
   const startAddress = startTab.getByRole('textbox', { name: 'Website or document address', exact: true });
+  await startAddress.fill('https://draft.example.test');
+  await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+  assert.equal(await page.getByRole('tab', { name: 'New tab', exact: true }).count(), 1,
+    'Switching tabs must not close the start tab');
+  await page.getByRole('tab', { name: 'New tab', exact: true }).click();
+  assert.equal(await startAddress.inputValue(), 'https://draft.example.test', 'Switching preserves the start tab draft');
   await startAddress.fill('https://example.test');
   await startAddress.press('Enter');
   await page.getByRole('complementary', { name: 'Side panel', exact: true }).waitFor();
@@ -515,11 +522,37 @@ try {
   await page.getByRole('button', { name: 'Assistant browser', exact: true }).click();
   await page.getByRole('heading', { name: 'Your assistant’s browser', exact: true }).waitFor();
   await screenshot('browser-panel-dark');
+  await launcher.click();
+  await startAddress.fill('unfinished document path');
+  const sideTabs = page.locator('.workbench-side-panel > header');
+  assert.equal(await sideTabs.locator('.side-panel-tab').count(), 3);
+  assert.equal(await sideTabs.locator('.side-panel-tab').evaluateAll(tabs => tabs.every(tab => {
+    const group = tab.getBoundingClientRect();
+    const close = tab.querySelector('.side-panel-tab-close')!.getBoundingClientRect();
+    return close.left >= group.left && close.right <= group.right && close.top >= group.top && close.bottom <= group.bottom;
+  })), true, 'Each close button must be inside its own tab');
+  await sideTabs.getByRole('tab', { name: 'New tab', exact: true }).press('ArrowLeft');
+  assert.equal(await sideTabs.getByRole('tab', { name: 'Browser', exact: true }).getAttribute('aria-selected'), 'true');
+  await sideTabs.getByRole('button', { name: 'Close Terminal tab', exact: true }).click();
+  assert.equal(await sideTabs.getByRole('tab', { name: 'Browser', exact: true }).getAttribute('aria-selected'), 'true',
+    'Closing an inactive tab preserves the active tab');
+  assert.equal(await page.locator('.terminal-panel').count(), 0);
+  await sideTabs.getByRole('button', { name: 'Close Browser tab', exact: true }).click();
+  assert.equal(await sideTabs.getByRole('tab', { name: 'New tab', exact: true }).getAttribute('aria-selected'), 'true',
+    'Closing the active tab selects its neighbor');
+  assert.equal(await startAddress.inputValue(), 'unfinished document path');
+  await sideTabs.getByRole('tab', { name: 'New tab', exact: true }).press('Delete');
+  assert.equal(await page.locator('.workbench-side-panel').count(), 0);
+  assert.equal(await launcher.evaluate(button => button === document.activeElement), true);
+  // Reopen the browser for the existing responsive layout assertions.
+  await launcher.click();
+  await startAddress.fill('https://example.test');
+  await startAddress.press('Enter');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).count(), 1);
   await screenshot('browser-panel-mobile');
-  await page.getByRole('button', { name: 'Close side panel', exact: true }).click();
+  await page.getByRole('button', { name: 'Close Browser tab', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await reasoning.click();

@@ -32,8 +32,9 @@ export function SidePanelLauncher({ onNew }: { onNew: () => void }) {
   ><SquarePlus size={18} /></button>;
 }
 
-export function NewSideTab({ sessionId, onTool, onBrowserOpened }: {
+export function NewSideTab({ sessionId, visible, onTool, onBrowserOpened }: {
   sessionId: string;
+  visible: boolean;
   onTool: (kind: SidePanelKind) => void;
   onBrowserOpened: () => void;
 }) {
@@ -42,7 +43,7 @@ export function NewSideTab({ sessionId, onTool, onBrowserOpened }: {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => { if (visible) input.current?.focus(); }, [visible]);
   const open = async (href: string) => {
     if (!href.trim() || pending) return;
     setPending(true); setError('');
@@ -52,7 +53,7 @@ export function NewSideTab({ sessionId, onTool, onBrowserOpened }: {
     } catch (error) { setError(String(error).replace(/^Error: /, '')); }
     finally { setPending(false); }
   };
-  return <section className="new-side-tab" aria-label={t('New tab')}>
+  return <section className="new-side-tab" aria-label={t('New tab')} hidden={!visible}>
     <form className="new-side-address" onSubmit={event => { event.preventDefault(); void open(address); }}>
       <Globe size={16} />
       <input ref={input} aria-label={t('Website or document address')} placeholder={t('Search or enter address')}
