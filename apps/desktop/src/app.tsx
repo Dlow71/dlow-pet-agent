@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   ArrowDown,
   ArrowRight,
@@ -1583,18 +1582,16 @@ function Pet({ host }: { host: Host }) {
         onPointerDown={(event) => {
           down.current = { x: event.clientX, y: event.clientY };
           dragged.current = false;
+          if (native) void host.act('window_drag', { action: 'begin' }).catch(() => {});
         }}
         onPointerMove={(event) => {
           if (
             native &&
             event.buttons === 1 &&
-            !dragged.current &&
             Math.hypot(event.clientX - down.current.x, event.clientY - down.current.y) > 5
           ) {
             dragged.current = true;
-            void getCurrentWindow()
-              .startDragging()
-              .catch((error) => host.setError(String(error)));
+            void host.act('window_drag', { action: 'move' }).catch((error) => host.setError(String(error)));
           }
         }}
         onClick={() => {

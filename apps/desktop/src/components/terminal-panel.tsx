@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Channel, invoke } from '@tauri-apps/api/core';
+import { invoke, listen } from '../desktop-bridge';
 import { Terminal } from '@xterm/xterm';
 import { RefreshCw, Terminal as TerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -50,25 +50,26 @@ export function TerminalPanel({
       if (id) void invoke('terminal_resize', { id, cols, rows }).catch(() => {});
     };
     measure();
-    const events = new Channel<TerminalEvent>();
-    events.onmessage = (event) => {
-      if (disposed) return;
+    const terminalId = crypto.randomUUID();
+    let unlisten: (() => void) | undefined;
+    const events = listen<TerminalEvent & { id: string }>('terminal-event', ({ payload: event }) => {
+      if (disposed || event.id !== terminalId) return;
       if (event.type === 'output') term.write(new Uint8Array(event.data));
       else {
         setStatus('Terminal exited');
         term.write('\r\n\x1b[90m[' + t('Terminal exited') + ']\x1b[0m\r\n');
       }
-    };
+    }).then(stop => { if (disposed) stop(); else unlisten = stop; });
     setStatus('Starting terminal…');
-    void invoke<string>('terminal_open', {
+    void events.then(() => disposed ? undefined : invoke<string>('terminal_open', {
       sessionId: initial.current.sessionId,
       cols: term.cols,
       rows: term.rows,
-      events,
-    })
+      terminalId,
+    }))
       .then((value) => {
         id = value;
-        if (disposed) void invoke('terminal_close', { id });
+        if (disposed && id) void invoke('terminal_close', { id });
         else {
           setStatus('Connected');
           measure();
@@ -97,6 +98,7 @@ export function TerminalPanel({
       clearTimeout(resizeTimer);
       observer.disconnect();
       input.dispose();
+      unlisten?.();
       if (id) void invoke('terminal_close', { id });
       term.dispose();
     };

@@ -10,7 +10,7 @@ import { WorkbenchServer } from './helpers/ui-server.ts';
 import { RuntimeClient } from './helpers/runtime-client.ts';
 import { getModelProviders, modelConfiguration } from '../apps/desktop/src/model-providers.ts';
 
-const resources = resolve('apps/desktop/src-tauri/resources');
+const resources = resolve('apps/desktop/resources');
 const directory = await mkdtemp(join(tmpdir(), 'dlow-workspace-ui-'));
 const project = join(directory, 'project');
 const secondProject = join(directory, 'second-project');

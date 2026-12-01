@@ -5,7 +5,7 @@ import { resolve, dirname } from 'node:path';
 import { existsSync } from 'node:fs';
 
 const root = resolve(import.meta.dir, '..');
-const output = resolve(root, 'apps/desktop/src-tauri/resources');
+const output = resolve(root, 'apps/desktop/resources');
 await mkdir(output, { recursive: true });
 await import('./prepare-browser');
 await import('./prepare-code-tools');

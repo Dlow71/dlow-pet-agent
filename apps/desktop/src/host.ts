@@ -1,10 +1,9 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { invoke, isDesktop, listen } from './desktop-bridge';
 import type { DomainEvent, HostSnapshot, Reminder, Settings } from '@dlow-pet/contracts';
 import { webWorkbench, webInvoke, webSubscribe } from './web-client';
 export { webWorkbench } from './web-client';
 
-export const native = isTauri();
+export const native = isDesktop();
 const PREVIEW_KEY = 'dlow-pet-offline-preview-v1';
 
 function initialPreview(): HostSnapshot {

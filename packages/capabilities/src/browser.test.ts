@@ -6,11 +6,11 @@ test('bundled Node and Chromium operate a real form and enforce denied writes, s
   const result = await new Promise<{ code: number | null; output: string }>(
     (resolveResult, reject) => {
       const child = spawn(
-        resolve('apps/desktop/src-tauri/resources/node'),
+        resolve('apps/desktop/resources/node'),
         ['--experimental-transform-types', resolve(import.meta.dir, 'browser-check.ts')],
         {
           stdio: ['ignore', 'pipe', 'pipe'],
-          env: { DLOW_PET_RESOURCE_DIR: resolve('apps/desktop/src-tauri/resources') },
+          env: { DLOW_PET_RESOURCE_DIR: resolve('apps/desktop/resources') },
         },
       );
       let output = '';

@@ -1,46 +1,206 @@
-import { spawn } from 'node:child_process';
-import { homedir } from 'node:os';
-import { resolve, delimiter, join } from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { resolve, join } from 'node:path';
+import { mkdir, mkdtemp, cp, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-
-const root = resolve(import.meta.dir, '..');
-const args = process.argv.slice(2);
-const unsigned = args.includes('--unsigned');
-if (unsigned) {
-  if (args[0] !== 'build') throw new Error('--unsigned is only supported for local builds.');
-  args.splice(args.indexOf('--unsigned'), 1);
-  args.push('--config', JSON.stringify({ bundle: { createUpdaterArtifacts: false } }));
-  console.log('Building a local installer without updater signatures. Signed releases require the existing release key.');
-}
-if (args[0] === 'build' && !args.includes('--bundles'))
-  args.push('--bundles', process.platform === 'darwin' ? 'app' : 'nsis');
-if (args[0] === 'dev') await import('./build-runtime');
-const signingKey = join(homedir(), '.config/dlow-pet-agent/updater.key');
-const signingEnvironment: Record<string, string> = {};
-if (args[0] === 'build' && process.platform === 'darwin' && !process.env.APPLE_SIGNING_IDENTITY)
-  signingEnvironment.APPLE_SIGNING_IDENTITY = '-';
-if (args[0] === 'build' && !unsigned && !process.env.TAURI_SIGNING_PRIVATE_KEY) {
-  if (!existsSync(signingKey))
-    throw new Error(
-      'Set TAURI_SIGNING_PRIVATE_KEY or create ~/.config/dlow-pet-agent/updater.key before building signed updates.',
+const root = resolve(import.meta.dir, '..'),
+  desktop = join(root, 'apps/desktop');
+const args = process.argv.slice(2),
+  mode = args[0] ?? 'dev';
+function run(
+  command: string,
+  parameters: string[],
+  cwd = root,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, parameters, { cwd, env, stdio: 'inherit', windowsHide: true });
+    child.on('error', reject);
+    child.on('exit', (code) =>
+      code === 0 ? resolve() : reject(new Error(`${command} exited with ${code}`)),
     );
-  signingEnvironment.TAURI_SIGNING_PRIVATE_KEY = signingKey;
-  signingEnvironment.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = '';
+  });
 }
-const child = spawn(process.execPath, ['run', 'tauri', ...args], {
-  cwd: join(root, 'apps/desktop'),
-  stdio: 'inherit',
-  env: {
-    ...process.env,
-    ...signingEnvironment,
-    PATH: `${join(homedir(), '.cargo', 'bin')}${delimiter}${process.env.PATH ?? ''}`,
-  },
-});
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => child.kill(signal));
-child.on('error', (error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
-child.on('exit', (code) => {
-  process.exitCode = code ?? 1;
-});
+if (!['dev', 'build'].includes(mode)) throw new Error('Use desktop dev or desktop build');
+if (args.includes('--release')) {
+  if (!process.env.CSC_LINK || !process.env.CSC_KEY_PASSWORD)
+    throw new Error(
+      'A signed Electron release requires CSC_LINK and CSC_KEY_PASSWORD. Use --unsigned --preview for local acceptance.',
+    );
+  if (process.platform === 'darwin' && !process.env.APPLE_TEAM_ID)
+    throw new Error('A macOS release requires notarization credentials');
+  process.env.DLOW_ELECTRON_RELEASE = '1';
+} else {
+  process.env.DLOW_ELECTRON_RELEASE = '0';
+}
+const electronPackage = join(desktop, 'node_modules/electron');
+if (!existsSync(join(electronPackage, 'path.txt')))
+  await run('node', [join(electronPackage, 'install.js')]);
+await run(process.execPath, ['scripts/build-runtime.ts']);
+await run(process.execPath, ['scripts/build-electron.ts']);
+if (mode === 'dev') {
+  const vite = spawn(process.execPath, ['run', '--cwd', desktop, 'dev'], {
+    cwd: root,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  const stop = () => {
+    vite.kill();
+  };
+  process.on('exit', stop);
+  process.on('SIGINT', () => {
+    stop();
+    process.exit(130);
+  });
+  process.on('SIGTERM', () => {
+    stop();
+    process.exit(143);
+  });
+  try {
+    const deadline = Date.now() + 20000;
+    for (;;) {
+      try {
+        if ((await fetch('http://127.0.0.1:1420')).ok) break;
+      } catch {}
+      if (Date.now() > deadline) throw new Error('Vite startup timed out');
+      await Bun.sleep(200);
+    }
+    const executable = execFileSync('node', ['-p', `require(${JSON.stringify(electronPackage)})`], {
+      encoding: 'utf8',
+    }).trim();
+    const env: NodeJS.ProcessEnv = { ...process.env, DLOW_ELECTRON_DEV: '1' };
+    delete env.ELECTRON_RUN_AS_NODE;
+    await run(executable, [desktop], desktop, env);
+  } finally {
+    stop();
+  }
+} else {
+  await run(process.execPath, ['run', '--cwd', desktop, 'build']);
+  // Build from a fresh dependency tree; a previous package must never leak removed
+  // modules or stale UI files into the next installer.
+  const stagingRoot = join(root, '.local/electron-staging');
+  await mkdir(stagingRoot, { recursive: true });
+  const staging = await mkdtemp(join(stagingRoot, 'app-'));
+  const source = JSON.parse(await readFile(join(desktop, 'package.json'), 'utf8'));
+  const dependencies = Object.fromEntries(
+    ['@napi-rs/keyring', 'electron-updater', 'koffi']
+      .filter((name) => source.dependencies[name])
+      .map((name) => [name, source.dependencies[name]]),
+  );
+  await writeFile(
+    join(staging, 'package.json'),
+    JSON.stringify(
+      {
+        name: 'dlowapi-desktop',
+        version: source.version,
+        description: 'DLOWAPI AI 工作台',
+        author: 'DLOWAPI',
+        private: true,
+        type: 'module',
+        main: 'electron-dist/main.mjs',
+        dependencies,
+      },
+      null,
+      2,
+    ),
+  );
+  await cp(join(desktop, 'electron-dist'), join(staging, 'electron-dist'), { recursive: true });
+  await cp(join(desktop, 'dist'), join(staging, 'dist'), { recursive: true });
+  await run(
+    process.execPath,
+    ['install', '--production', '--linker=hoisted', '--ignore-scripts'],
+    staging,
+  );
+  const preview = process.env.DLOW_ELECTRON_RELEASE !== '1';
+  const configuration = {
+    appId: preview ? 'com.dlow.pet-agent.electron-preview' : 'com.dlow.pet-agent',
+    productName: preview ? 'DLOWAPI Electron Preview' : 'DLOWAPI',
+    electronVersion: source.devDependencies.electron,
+    electronDist: resolve(electronPackage, 'dist'),
+    directories: { app: staging, output: join(desktop, 'release') },
+    asar: true,
+    npmRebuild: false,
+    files: [
+      'electron-dist/**',
+      'dist/**',
+      'package.json',
+      'node_modules/**',
+      '!**/*.pdb',
+      '!**/test/**',
+      '!**/tests/**',
+      '!electron-dist/tests/**',
+      '!**/node-addon-api/**',
+      `!**/prebuilds/${process.platform === 'win32' ? 'darwin-*' : 'win32-*'}/**`,
+    ],
+    extraResources: [
+      {
+        from: join(desktop, 'resources'),
+        to: 'runtime',
+        filter: ['**/*', '!web/**', '!node_modules{,/**/*}'],
+      },
+      // Explicit roots prevent the application dependency collector from
+      // excluding the standalone Node worker's dependencies.
+      ...['node-pty', 'playwright-core'].map((name) => ({
+        from: join(desktop, 'resources/node_modules', name),
+        to: `runtime/node_modules/${name}`,
+        filter: ['**/*', '!**/*.pdb'],
+      })),
+    ],
+    artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
+    publish: null,
+    win: {
+      target: ['nsis'],
+      icon: join(desktop, 'src-tauri/icons/icon.ico'),
+      signAndEditExecutable: true,
+      signExecutable: !preview,
+      verifyUpdateCodeSignature: true,
+    },
+    nsis: {
+      oneClick: false,
+      perMachine: false,
+      allowToChangeInstallationDirectory: true,
+      deleteAppDataOnUninstall: false,
+      createDesktopShortcut: true,
+    },
+    mac: {
+      target: ['dmg', 'zip'],
+      icon: join(desktop, 'src-tauri/icons/icon.icns'),
+      category: 'public.app-category.productivity',
+      hardenedRuntime: true,
+      entitlements: join(desktop, 'electron/entitlements.mac.plist'),
+      entitlementsInherit: join(desktop, 'electron/entitlements.mac.plist'),
+      minimumSystemVersion: '13.0',
+    },
+    dmg: { sign: !preview },
+    electronFuses: {
+      runAsNode: false,
+      enableNodeOptionsEnvironmentVariable: false,
+      enableNodeCliInspectArguments: false,
+      enableEmbeddedAsarIntegrityValidation: true,
+      onlyLoadAppFromAsar: true,
+    },
+  };
+  const configFile = join(root, '.local/electron-builder.json');
+  await writeFile(configFile, JSON.stringify(configuration, null, 2));
+  const builder = join(desktop, 'node_modules/electron-builder/cli.js');
+  const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: preview ? 'false' : 'true' };
+  const targets = args.includes('--dir')
+    ? ['--dir']
+    : process.platform === 'win32'
+      ? ['--win', 'nsis', '--x64']
+      : process.platform === 'darwin'
+        ? ['--mac', 'dmg', 'zip']
+        : ['--linux', 'AppImage'];
+  await run('node', [builder, '--config', configFile, '--publish', 'never', ...targets], root, env);
+  const packagedResources =
+    process.platform === 'darwin'
+      ? join(
+          desktop,
+          `release/mac${process.arch === 'arm64' ? '-arm64' : ''}`,
+          `${configuration.productName}.app/Contents/Resources`,
+        )
+      : join(desktop, 'release/win-unpacked/resources');
+  for (const name of ['node-pty', 'playwright-core']) {
+    if (!existsSync(join(packagedResources, 'runtime/node_modules', name, 'package.json')))
+      throw new Error(`Standalone runtime dependency missing from package: ${name}`);
+  }
+}

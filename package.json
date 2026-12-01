@@ -1,9 +1,9 @@
 {
   "name": "dlow-pet-agent",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.3.13",
+  "packageManager": "bun@1.3.14",
   "workspaces": [
     "apps/*",
     "packages/*",
@@ -12,17 +12,21 @@
   "scripts": {
     "dev": "bun run --cwd apps/desktop dev",
     "desktop": "bun scripts/desktop.ts dev",
-    "build": "bun scripts/build-runtime.ts && bun run --cwd apps/desktop build",
+    "build": "bun scripts/build-runtime.ts && bun scripts/build-electron.ts && bun run --cwd apps/desktop build",
     "desktop:build": "bun scripts/desktop.ts build",
-    "desktop:preview": "bun scripts/desktop.ts build --config src-tauri/tauri.preview.conf.json",
-    "typecheck": "bun run --cwd apps/desktop typecheck && tsc -p packages/agent-adapter/tsconfig.json --noEmit && tsc -p packages/capabilities/tsconfig.json --noEmit",
+    "desktop:preview": "bun scripts/desktop.ts build --unsigned --preview",
+    "typecheck": "bun run --cwd apps/desktop typecheck && tsc -p apps/desktop/electron/tsconfig.json --noEmit && tsc -p packages/agent-adapter/tsconfig.json --noEmit && tsc -p packages/capabilities/tsconfig.json --noEmit",
     "test": "bun test ./packages ./tests",
+    "test:electron": "bun scripts/test-electron.ts",
+    "test:electron:smoke": "bun scripts/smoke-electron.ts",
     "runtime:dev": "node --experimental-strip-types packages/agent-adapter/src/server.ts"
   },
+  "trustedDependencies": ["electron", "node-pty"],
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "^22.0.0",
     "esbuild": "^0.25.0",
+    "playwright-core": "1.65.1",
     "prettier": "^3.10.1",
     "typescript": "^5.9.0"
   }

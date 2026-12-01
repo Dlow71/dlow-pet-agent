@@ -11,7 +11,7 @@ import {
 } from '../apps/desktop/src/model-providers.ts';
 
 const now = Date.now();
-const resources = resolve('apps/desktop/src-tauri/resources');
+const resources = resolve('apps/desktop/resources');
 const state: any = {
   settings: {
     provider: {

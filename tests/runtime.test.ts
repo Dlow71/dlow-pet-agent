@@ -17,7 +17,7 @@ afterEach(async () => {
 test('compiled runtime loads Office tools on demand and creates an editable file using only bundled Node and JavaScript', async () => {
   const portable = mkdtempSync(join(tmpdir(), 'dlow-portable-'));
   const data = mkdtempSync(join(tmpdir(), 'dlow-portable-data-'));
-  const resources = resolve('apps/desktop/src-tauri/resources');
+  const resources = resolve('apps/desktop/resources');
   copyFileSync(
     join(resources, process.platform === 'win32' ? 'node.exe' : 'node'),
     join(portable, process.platform === 'win32' ? 'node.exe' : 'node'),

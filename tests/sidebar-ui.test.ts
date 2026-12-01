@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 test('live-source navigation and attachments support responsive, keyboard and bilingual flows without packaging', async () => {
   const result = await new Promise<{ code: number | null; output: string }>((done, reject) => {
     const child = spawn(
-      resolve('apps/desktop/src-tauri/resources/node'),
+      resolve('apps/desktop/resources/node'),
       [
         '--experimental-transform-types',
         '--disable-warning=ExperimentalWarning',

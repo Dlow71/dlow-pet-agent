@@ -7,6 +7,7 @@ const directory = dirname(fileURLToPath(import.meta.url));
 const upstream = resolve(directory, '../../vendor/pi-web');
 
 export default defineConfig({
+  base: './',
   plugins: [react(), tailwindcss()],
   resolve: { alias: { 'pi-web/components': resolve(upstream, 'entry.tsx'), '@': upstream } },
   clearScreen: false,

@@ -9,7 +9,7 @@ const require = createRequire(resolve(root, 'packages/capabilities/package.json'
 const packageFile = require.resolve('playwright-core/package.json');
 const packageRoot = dirname(packageFile);
 const cache = resolve(root, '.local/browser-cache');
-const output = resolve(root, 'apps/desktop/src-tauri/resources');
+const output = resolve(root, 'apps/desktop/resources');
 await mkdir(cache, { recursive: true });
 const environment = {
   ...process.env,

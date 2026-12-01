@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path';
 
 const root = resolve(import.meta.dir, '..');
-const destination = resolve(root, 'apps/desktop/src-tauri/resources/licenses/npm');
+const destination = resolve(root, 'apps/desktop/resources/licenses/npm');
 await mkdir(destination, { recursive: true });
 const seen = new Set<string>();
 const inventory: Record<string, unknown>[] = [];

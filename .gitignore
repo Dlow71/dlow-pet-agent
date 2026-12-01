@@ -9,6 +9,9 @@ target/
 .DS_Store
 *.log
 apps/desktop/src-tauri/resources/
+apps/desktop/resources/
+apps/desktop/electron-dist/
+apps/desktop/release/
 apps/desktop/src-tauri/gen/
 test-results/
 playwright-report/

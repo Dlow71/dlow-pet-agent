@@ -1,16 +1,20 @@
 # DLOWAPI（暂定展示名）
 
-本地优先的桌面 AI 工作台。启动直接进入工作台，支持对话、项目编程、文件处理和浏览器工具。桌宠模块已暂停作为产品入口，默认隐藏，正常界面不再使用小熊元素。Pi Web 独立入口已隔离，桌面客户端继续复用其成熟组件。提醒由 Rust 独立调度，模型与浏览器按需运行。
+本地优先的桌面 AI 工作台。启动直接进入工作台，支持对话、项目编程、文件处理和浏览器工具。v0.4 使用 Electron + TypeScript 宿主，复用 React 界面和独立 Node / Pi Agent Runtime。提醒由宿主独立调度，模型与工具浏览器按需运行。桌宠默认隐藏，Pi Web 独立入口已隔离，桌面客户端继续复用其成熟组件。
 
 独立于 New API 仓库。DlowAPI / New API 通过兼容 API 接入，不随客户端运行或分发其服务端。
 
 已完成内容、当前实现边界和后续待办的详细汇总见 [项目进展与后续计划](PROJECT_STATUS.md)。
 
-## v0.3 预览范围
+## v0.4 Electron 预览
+
+Tauri 版本保存在 `codex/tauri-preserved-20261201`，迁移在 `codex/electron-migration` 分支完成。Windows x64 已构建 NSIS 安装包，并对打包后的程序验证真实窗口、Pi 工具链、Word 生成与预览、取消、PTY 终端、提醒和网页隔离。macOS 已配置原生构建与 CI，尚未在本轮实机验收。完整记录见 [Electron 迁移与验收](docs/electron-migration.md)。
+
+预览版使用独立数据目录，不自动导入旧数据或密钥。当前通过重新下载安装包升级；旧 Tauri 更新清单不能用于 Electron。下面列出继承的产品功能，历史平台验证不能替代本轮验证。
 
 - **编程与工作空间**：系统文件夹选择器添加项目，左栏按工作空间折叠展示多个对话；新建时可选项目，对话顶部显示并可切换归属。复用 Pi Coding Agent 的 `read / write / edit / ls / grep / find`，无需安装 Pi CLI、rg 或 fd。可浏览目录、编辑文本文件、检查外部修改冲突、查看 Git 变更及差异。独立开启本机命令后可运行测试、构建与 Git，显示实时输出并支持取消。
 - **模型与长任务**：管理多个供应商与模型，DLOWAPI 快捷预填，支持自定义地址、独立密钥和 OpenAI Chat Completions / Responses / Anthropic Messages。每个模型可配置支持的推理档位、上下文、输出长度、温度与视觉能力；渐变滑块自动适应档位数量。编码任务预算为 100 轮 / 200 次工具 / 30 分钟；复用 Pi 摘要能力自动或手动压缩请求上下文，完整对话仍保存在本地。
-- **侧边工作区**：真实 PTY 终端（Windows ConPTY / macOS PTY）、当前对话侧栏和受控浏览器实时预览。终端由用户输入命令，切换对话不会改变其最初项目目录；关闭侧栏结束终端。浏览器预览复用包内现有 Chromium，在浏览器窗口中交互，不增加第二套内核。
+- **侧边工作区**：真实 PTY 终端（Windows ConPTY / macOS PTY）、当前对话侧栏和受控浏览器实时预览。终端由用户输入命令，切换对话不会改变其最初项目目录；关闭侧栏结束终端。网页预览使用 Electron 的隔离 WebContentsView；自动化工具继续使用固定 Playwright / Chrome for Testing，因此安装包包含两套浏览器运行组件。
 - **协作助手**：复用 Pi Agent，可并行委派最多 3 个独立只读分析任务，父任务停止会一并取消。子代理不继承整段对话、写入或命令权限；结果由主代理核验，使用额外模型额度。设置中可关闭。
 - **技能工作流**：所有对话统一由 Pi Agent 执行。直接发送技能链接或名称，Pi 可通过现有文件与命令工具查找、下载、准备依赖，并在当前任务中重新发现和使用技能。设置 → 技能统一管理内置、自动发现和手动导入的技能，支持自动匹配、仅手动、停用、查看指令、刷新和移除恢复；仍可用 `/skill:名称 具体任务` 手动调用。脚本由现有命令工具执行，实际依赖与安装结果以执行反馈为准。见 [技能验证与范围](docs/skills-verification.md)。
 
@@ -24,15 +28,15 @@
 - **品牌与形象分离**：应用图标、托盘、侧栏与网页标志使用现有 DLOWAPI 蓝绿标志；聊天头像、欢迎区、窗口名称统一为 DLOWAPI，不再展示白熊。具体产品后缀尚未确定；仓库名、应用标识及数据路径保留，避免影响历史数据。
 - **图片粘贴**：复制图片后在聊天输入框直接 `⌘V / Ctrl+V`，支持 PNG、JPEG、WebP，显示缩略图并可预览，也可只发图片。使用支持视觉的模型，并在设置开启“模型支持图片”；图片字节经宿主文件库实际发送给模型，不依赖 OCR 或 Office。附件仍限制最多 4 个、每个 8 MiB。
 
-- **应用更新**：Windows 和 macOS 共用 GitHub Releases 签名更新入口及平台清单。已完成 Apple Silicon 隔离版 0.3.0 → 0.3.1 真实升级；Windows 的更新安装流程仍待实测。当前尚无稳定 Latest，正式构建须配置既有更新签名私钥。见 [更新验证与发布方式](docs/macos-updater-verification.md) 和 [Windows 验证记录](docs/windows-verification.md)。
+- **应用更新**：Electron 预览版使用安装包手动升级，自动更新暂未启用。宿主已提供 electron-updater 接口；启用前需要新的 Electron 发布源、平台签名与真实升级验收。历史 Tauri 更新验证仅适用于保留分支。
 
 本版本是开发预览。完整 Pi CLI / AppShell、社区扩展宿主 / MCP 管理、会话分支恢复、自动撤销、截图快捷入口与翻译、定时唤醒 AI、计划 / 目标 / 完全授权模式、皮肤导入、更新回退与正式发行签名尚未交付。现成插件的兼容性取舍见 [本轮功能与验证](docs/workbench-enhancements.md)。
 
 ## 普通用户使用
 
-macOS 提供应用包，Windows 目标是单个正常安装程序。Node、浏览器与文件处理组件由构建流程装入应用；用户不运行终端、不安装开发工具或 Chrome。Windows 安装配置包含 WebView2 离线安装器。
+macOS 构建配置提供 DMG / ZIP，Windows 提供 NSIS 安装程序。Node、浏览器与文件处理组件由构建流程装入应用；用户不运行终端、不安装开发工具、Chrome 或 WebView2。
 
-同一份源码现可构建 Windows x64 NSIS 安装程序和 Apple Silicon Mac 应用；Windows 本机构建及真实编码验证见 [Windows 验证记录](docs/windows-verification.md)。内置浏览器的最低系统要求为 macOS 13；Intel Mac、Windows ARM64、干净机器与全部系统版本尚未验收。历史 Mac 实机记录不能视为本轮全部重测。
+Windows 和 macOS 仍分别构建、签名和验收。Electron 统一 Chromium 渲染环境，不统一操作系统的权限、凭据、终端和签名规则。本轮本机仅验证 Windows x64；macOS 配置最低版本为 13，macOS CI 尚待远程执行，Intel Mac、Windows ARM64、干净机器与全部系统版本尚未验收。
 
 电脑控制是额外可选能力，要求已安装且已设置统一版 Computer Use 的官方 Codex 或 ChatGPT 应用，以及支持图片的模型；仅安装 Codex CLI 不够。截图会发送给当前模型服务并保存在对话中。该授权具有当前系统用户的广泛文件/网络权限，不是按应用隔离的沙箱。
 
@@ -53,40 +57,41 @@ macOS 提供应用包，Windows 目标是单个正常安装程序。Node、浏�
 
 ## 开发与构建
 
-开发机需要 Bun、Node **22.22.0**、Rust stable 与平台原生构建工具；终端用户不需要这些组件。macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio 2022 C++ Build Tools、MSVC 和 Windows SDK。
+开发机需要 Bun **1.3.14**、Node **22.22.0**。生产宿主使用 Electron **44.7.0**，内置其自带的 Node；Agent 和终端使用独立打包的 Node 22.22.0。常规构建使用原生模块预编译包；需要从源码重编原生模块时，macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio C++ Build Tools 与 Windows SDK。Electron 构建不需要 Rust。
 
 ```sh
 bun install --frozen-lockfile
 bun run typecheck
-bun run build       # 首次准备固定浏览器与 rg/fd；构建生产 UI、运行包与许可清单
+bun run build       # 准备浏览器与 rg/fd，构建 Runtime、Electron 宿主和生产 UI
 bun run test
-cargo test --release --lib --manifest-path apps/desktop/src-tauri/Cargo.toml
+bun run test:electron        # 真实 SQLite / Worker / 宿主行为测试
+bun run test:electron:smoke  # 启动真实 Electron 窗口与隔离测试数据
 bun run desktop     # 原生开发
 bun run dev         # 离线 UI 预览，不连接账户或模型
 ```
 
-保留已有 M0 安装包时使用：
+构建可与旧版并存的预览安装包：
 
 ```sh
 bun run desktop:preview
 ```
 
-该命令生成 `apps/desktop/src-tauri/target/release/bundle/macos/DLOWAPI Preview.app`，使用独立标识与数据目录，与稳定版应用保持独立数据目录。初次启动会只读导入旧版的模型设置，不自动读取或迁移旧密钥；不会复制或修改旧版对话、提醒和账号登录。
+产物位于 `apps/desktop/release/`：Windows 为 `DLOWAPI Electron Preview-0.4.0-win-x64.exe`，macOS 配置生成 DMG / ZIP。预览数据位于系统应用数据目录的 `com.dlow.pet-agent.electron-preview`，不会读取或修改旧版的对话、提醒和凭据。未签名的开发构建也默认使用此隔离标识。
 
-`bun run desktop:build` 构建通常名称的应用（macOS 为 app，Windows 为 nsis），仅在准备替换开发构建时使用。网页客户端使用生产构建，修改页面后运行 `bun run build` 更新网页资源。
+`bun run desktop:build` 默认同样构建隔离预览版；只有显式 `bun run desktop:build --release` 且提供签名凭据时才使用正式名称和旧版数据目录。首次打开已有正式数据库前自动创建包含 WAL 的 SQLite 备份。真实旧用户数据与凭据尚未在本轮读取验收，不应仅为试界面使用正式构建。
 
-本地验证且没有正式更新私钥时，使用 `bun run desktop:build --unsigned`。此参数仅关闭更新签名产物，不更换已配置的公钥，也不生成可供正式自动更新使用的签名。Windows 安装程序尚未配置 Authenticode 证书；macOS 本地构建使用临时签名。跨平台验证流水线输出预览安装包；正式发布流水线在两平台均成功后合并一个 `latest.json` 并创建草稿发行版。
+Windows 预览安装包没有 Authenticode 签名。macOS 正式构建还要求 Apple 签名及公证凭据。`.github/workflows/electron-verify.yml` 分别构建两个平台并运行测试、上传预览包；当前未发布发行版，未启用正式自动发布或自动升级。`src-tauri/` 保留历史实现和共用图标，不参与 Electron 生产构建。
 
 ## 数据与权限
 
-- Rust 独占写入 `companion.sqlite`：提醒、设置、任务、会话索引和文件记录。
+- Electron 主进程独占写入 `companion.sqlite`：提醒、设置、任务、会话索引和文件记录；沙箱渲染器通过受限 preload / IPC 访问。
 - Node 独占写入 `sessions/*.json`：消息、工具记录、请求去重与已加载能力。中断任务不自动重跑；当前预览版要求新建会话继续。
 - 工作空间由宿主独立保存，同一目录复用同一工作空间，一个工作空间可有多个对话；旧版会话目录自动迁移，对话与历史保留。命令权限由工作空间共享；旧绑定权限不一致时按关闭迁移。解绑对话不删除项目或其他对话。运行中不能切换目录或更改命令权限。文件编辑直接作用于项目，Office 导入与产物副本仍走独立文件库。源码编辑器支持 1 MiB 内的文本与保存冲突检查，未提供自动撤销。
 - 导入文件复制为应用内不可变快照，按会话隔离；产物位于应用私有文件库，只有真实写入并登记后才显示文件卡片。
 - 模型密钥默认保存到系统凭据库；可在设置中选择本机配置文件模式，以明文写入应用数据目录的 `credentials/model-keys.json`，macOS/Linux 使用目录 0700、文件 0600 权限。切换时重新输入 Key，不自动导出旧凭据。两种方式都按供应商身份和接口地址绑定，旧单配置保留原凭据槽；不进入浏览器存储或对话。
 - 启动、刷新界面和不含新 Key 的设置保存不主动读取钥匙串。首次实际调用按需读取，当前进程缓存成功、缺失及拒绝结果，避免每条消息反复弹窗。账户登录仍使用系统凭据库，恢复需主动点击，成功后在进程内缓存。
 - Host / Runtime 使用私有 stdin/stdout。Pi Web 本地 HTTP 入口已退出生产运行包，相关服务仅作为测试夹具保留。工作空间根目录来自原生选择器；模型命令工具遵守项目权限。
-- 工具按需加载。空闲五分钟后关闭 Runtime；浏览器跟随 Runtime 关闭，只清理已登记的自有进程。打开浏览器预览不会启动 Runtime 或额外浏览器。
+- 工具按需加载。空闲五分钟后关闭 Runtime；自动化浏览器跟随 Runtime 关闭，只清理自有进程。WebContentsView 网页预览由宿主管理，单独打开预览不会启动 Pi Runtime。
 - 应用运行时，模型断网或 Runtime 关闭不影响保存好的提醒。退出、关机、休眠期间错过的提醒在恢复后显示。
 
 文件最多 8 MiB，一次最多四个。Office 预览为文字/单元格内容，不是完整页面排版渲染；修改范围是文字与常规单元格，复杂公式、图表编辑、扫描件和旧版 DOC/XLS/PPT 转换不在当前范围。浏览器新窗口、下载和复杂网站流程仍需继续完善。

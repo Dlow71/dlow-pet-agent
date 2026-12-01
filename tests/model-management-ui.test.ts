@@ -6,7 +6,7 @@ test('desktop provider management and adaptive reasoning slider preserve host se
   const result = await new Promise<{ code: number | null; output: string }>((done, reject) => {
     const child = spawn(
       resolve(
-        'apps/desktop/src-tauri/resources',
+        'apps/desktop/resources',
         process.platform === 'win32' ? 'node.exe' : 'node',
       ),
       [

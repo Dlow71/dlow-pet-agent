@@ -33,7 +33,7 @@ const browser = new ManagedBrowser(
       throw new Error('Permission denied');
     return { allowed: true };
   },
-  { headless: true, resourceDir: resolve('apps/desktop/src-tauri/resources') },
+  { headless: true, resourceDir: resolve('apps/desktop/resources') },
 );
 try {
   assert.equal(await browser.preview(), null);
@@ -76,7 +76,7 @@ try {
   assert.equal(browserPid, pidBeforePreview, 'Preview must reuse the controlled browser');
   const directory = await mkdtemp(join(tmpdir(), 'dlow-user-browser-'));
   const userBrowser = new ManagedBrowser(async () => { throw new Error('Manual browsing must not request agent permissions'); }, {
-    headless:true, resourceDir:resolve('apps/desktop/src-tauri/resources'), registerProcess:async () => {},
+    headless:true, resourceDir:resolve('apps/desktop/resources'), registerProcess:async () => {},
   });
   let userPid = 0;
   try {

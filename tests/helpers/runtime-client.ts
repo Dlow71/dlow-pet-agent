@@ -12,7 +12,7 @@ export class RuntimeClient {
 
   constructor(
     readonly directory: string,
-    resources = resolve('apps/desktop/src-tauri/resources'),
+    resources = resolve('apps/desktop/resources'),
     toolResult?: (message: any) => unknown,
   ) {
     this.process = spawn(

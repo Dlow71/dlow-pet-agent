@@ -17,7 +17,7 @@ const document = join(project, 'page.html');
 await writeFile(document, '<!doctype html><title>Loading</title><link rel="stylesheet" href="page.css"><button>Pause</button><script src="page.js"></script>');
 await writeFile(join(project, 'page.css'), 'body{background:#cde9df}');
 await writeFile(join(project, 'page.js'), 'document.title="Local HTML ready";document.querySelector("button").onclick=()=>{document.title="Paused"};');
-const resources = resolve('apps/desktop/src-tauri/resources');
+const resources = resolve('apps/desktop/resources');
 const runtime = new RuntimeClient(join(directory, 'sessions'), resources, () => { throw new Error('UI browser must not call agent tools'); });
 const id = randomUUID();
 const now = Date.now();

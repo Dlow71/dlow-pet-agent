@@ -1,0 +1,846 @@
+import { EventEmitter } from 'node:events';
+import { readFileSync, realpathSync } from 'node:fs';
+import { join, basename } from 'node:path';
+import type {
+  Approval,
+  DomainEvent,
+  HostSnapshot,
+  RunSnapshot,
+} from '../../../packages/contracts/src/index';
+import { Store } from './store';
+import { SettingsStore } from './settings';
+import { Credentials } from './credentials';
+import { Vault, MAX_BYTES, mime } from './vault';
+import { Worker } from './runtime';
+import { Skills } from './skills';
+import { Account, fetchJson, providerUsage } from './account';
+import { assert, id, Serial, text, uuid, errorText, atomicWrite } from './util';
+
+export const HOST_COMMANDS = new Set([
+  'get_snapshot',
+  'create_reminder',
+  'update_reminder',
+  'save_settings',
+  'create_session',
+  'select_session',
+  'set_session_archived',
+  'delete_session',
+  'remove_workspace',
+  'send_message',
+  'cancel_run',
+  'stop_runtime',
+  'inspect_computer_use',
+  'test_connection',
+  'choose_workspace',
+  'configure_workspace',
+  'select_workspace',
+  'workspace_action',
+  'set_access_mode',
+  'resolve_approval',
+  'choose_files',
+  'open_asset',
+  'account_login',
+  'account_verify',
+  'account_connect',
+  'account_refresh',
+  'account_logout',
+  'provider_usage',
+  'preview_asset',
+  'upload_asset',
+  'export_asset',
+  'get_transcript',
+  'browser_preview',
+  'browser_interact',
+  'show_browser',
+  'choose_skill',
+  'refresh_skills',
+  'skill_action',
+  'side_chat_open',
+  'side_chat_action',
+  'embedded_browser_action',
+  'embedded_browser_layout',
+  'open_chat_link',
+  'terminal_open',
+  'terminal_write',
+  'terminal_resize',
+  'terminal_close',
+  'open_window',
+  'set_pet_visible',
+  'set_pet_passthrough',
+  'quit_app',
+  'get_update_status',
+  'check_update',
+  'download_update',
+  'install_update',
+  'window_drag',
+]);
+export interface NativeActions {
+  choose(kind: 'workspace' | 'files' | 'skill-folder' | 'skill-zip'): Promise<string[]>;
+  openPath(path: string): Promise<void>;
+  savePath(name: string): Promise<string | null>;
+  dispatch(name: string, args: any, owner?: number): Promise<any>;
+}
+type PendingApproval = { public: Approval; scope: string; settle: (allowed: boolean) => void };
+export class Host extends EventEmitter {
+  readonly store: Store;
+  readonly credentials: Credentials;
+  readonly settings: SettingsStore;
+  readonly vault: Vault;
+  readonly runtime: Worker;
+  readonly computer: Worker;
+  readonly skills: Skills;
+  readonly account: Account;
+  run: RunSnapshot | null = null;
+  sideChat?: { id: string; running: boolean };
+  updating = false;
+  pendingChanges = 0;
+  private closed = false;
+  private serial = new Serial();
+  private approvals = new Map<string, PendingApproval>();
+  private decisions = new Map<string, boolean>();
+  private revoked = new Set<string>();
+  private idleTimer: ReturnType<typeof setInterval>;
+  constructor(
+    readonly dataDir: string,
+    readonly resources: string,
+    readonly version: string,
+    readonly native: NativeActions,
+    credentials?: Credentials,
+  ) {
+    super();
+    this.store = new Store(dataDir);
+    this.credentials = credentials ?? new Credentials(dataDir);
+    this.settings = new SettingsStore(this.store, this.credentials);
+    this.vault = new Vault(this.store);
+    this.runtime = new Worker(resources, join(dataDir, 'sessions'));
+    this.computer = new Worker(
+      resources,
+      join(dataDir, 'computer-use'),
+      'codex-computer-service.mjs',
+      false,
+    );
+    this.skills = new Skills(this.store, this.runtime, resources);
+    this.account = new Account(this.credentials.system);
+    this.runtime.onEvent = (e) => this.event(e);
+    this.runtime.onTool = (r) => this.tool(r).finally(() => this.changed());
+    this.runtime.onChange = () => this.changed();
+    this.runtime.onExit = () => {
+      this.sideChat = undefined;
+      if (this.run && this.mainBusy()) {
+        this.endPermissions(this.run.id);
+        this.run.status = 'interrupted';
+        this.persistRun();
+      }
+      this.computer.stop();
+    };
+    this.idleTimer = setInterval(() => {
+      if (!this.busy() && Date.now() - this.runtime.lastActivity > 300000 && this.runtime.child)
+        this.runtime.stop();
+    }, 15000);
+    this.idleTimer.unref();
+  }
+  changed() {
+    this.emit('host-changed');
+  }
+  mainBusy() {
+    return this.run !== null && ['starting', 'running'].includes(this.run.status);
+  }
+  busy() {
+    return this.mainBusy() || this.sideChat?.running === true;
+  }
+  private idle() {
+    assert(!this.updating, 'The application is restarting to install an update');
+    assert(!this.busy(), 'Wait for the current task before changing this setting');
+  }
+  private persistRun() {
+    const r = this.run;
+    if (r)
+      this.store.run(
+        'UPDATE runs SET status=?,error=? WHERE id=?',
+        r.status,
+        r.error ?? null,
+        r.id,
+      );
+  }
+  snapshot(): HostSnapshot {
+    return {
+      appVersion: this.version,
+      settings: this.settings.get(),
+      skills: this.skills.catalog(),
+      reminders: this.store.reminders(),
+      sessions: this.store.sessions(this.settings.get().provider),
+      archivedSessions: this.store.archived() as any,
+      workspaces: this.store.workspaces(),
+      activeSessionId: this.store.get('activeSessionId')!,
+      runtime: { ...this.runtime.status },
+      run: this.run ? { ...this.run } : null,
+      assets: this.vault.list(),
+      approvals: [...this.approvals.values()].map((a) => a.public),
+      account: this.account.view,
+    };
+  }
+  private event(e: DomainEvent) {
+    if (e.type === 'side_chat.finished' && this.sideChat?.id === e.payload.id)
+      this.sideChat!.running = false;
+    if (
+      ['run.completed', 'run.failed', 'run.cancelled'].includes(e.type) &&
+      e.runId === this.run?.id
+    ) {
+      this.endPermissions(e.runId!);
+      this.computer.stop();
+      this.run!.status = e.type.slice(4) as RunSnapshot['status'];
+      this.run!.error = typeof e.payload.error === 'string' ? e.payload.error : undefined;
+      this.persistRun();
+      this.runtime.status.state = 'ready';
+    }
+    this.emit('domain-event', e);
+    if (!['message.delta', 'tool.progress', 'context.updated'].includes(e.type)) this.changed();
+  }
+  private identity(request: any) {
+    assert(
+      this.run && this.mainBusy() && !this.revoked.has(this.run.id),
+      'No active task is authorized to call a tool',
+    );
+    assert(
+      request.runId === this.run.id && request.sessionId === this.run.sessionId,
+      'Tool request belongs to another task',
+    );
+    return this.run;
+  }
+  endPermissions(run: string) {
+    this.revoked.add(run);
+    for (const [scope] of this.decisions)
+      if (scope.startsWith(`${run}:`)) this.decisions.delete(scope);
+    for (const [aid, p] of this.approvals)
+      if (p.public.runId === run) {
+        this.approvals.delete(aid);
+        p.settle(false);
+      }
+    this.changed();
+  }
+  private capability(name: string) {
+    assert(['office', 'browser', 'computer'].includes(name), 'Unknown capability');
+    assert(
+      (this.settings.get().capabilities as any)[name] === true,
+      `Enable the ${name} capability in Settings first`,
+    );
+  }
+  private async approval(
+    request: any,
+    capability: Approval['capability'],
+    scope: string,
+    summary: string,
+  ) {
+    this.identity(request);
+    const key = `${request.runId}:${capability}:${scope}`;
+    if (this.decisions.has(key)) {
+      assert(this.decisions.get(key), 'The user denied this task permission');
+      return;
+    }
+    const aid = uuid();
+    const allowed = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        this.approvals.delete(aid);
+        resolve(false);
+        this.changed();
+      }, 120000);
+      this.approvals.set(aid, {
+        public: {
+          id: aid,
+          runId: request.runId,
+          capability,
+          summary: summary.slice(0, 1000),
+          createdAt: Date.now(),
+          once: scope.startsWith('action:'),
+        },
+        scope: key,
+        settle: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+      });
+      this.changed();
+    });
+    this.identity(request);
+    assert(allowed, 'Permission denied or expired; no permission was granted');
+    this.capability(capability);
+  }
+  async tool(request: any): Promise<any> {
+    const run = this.identity(request),
+      args = request.args ?? {};
+    switch (request.name) {
+      case 'list_reminders':
+        return this.store.reminders();
+      case 'create_reminder': {
+        assert(
+          (args.delay_seconds !== undefined) !== (args.due_at !== undefined),
+          'Provide exactly one of delay_seconds and due_at',
+        );
+        let dueAt: number;
+        if (args.delay_seconds !== undefined) {
+          assert(
+            Number.isInteger(args.delay_seconds) &&
+              args.delay_seconds >= 1 &&
+              args.delay_seconds <= 316224000,
+            'Invalid reminder duration',
+          );
+          dueAt = Date.now() + args.delay_seconds * 1000;
+        } else {
+          assert(
+            typeof args.due_at === 'string' && /(Z|[+-]\d{2}:\d{2})$/.test(args.due_at),
+            'Use an ISO 8601 datetime with a timezone',
+          );
+          dueAt = Date.parse(args.due_at);
+        }
+        return this.store.createReminder(args.title, dueAt, request.operationId);
+      }
+      case 'reload_skills': {
+        const result = await this.skills.refresh(
+          this.settings.get(),
+          this.store.workspace(run.sessionId),
+        );
+        this.identity(request);
+        return result;
+      }
+      case 'check_capability':
+        this.capability(args.capability);
+        return { allowed: true };
+      case 'request_approval': {
+        this.capability(args.capability);
+        assert(args.capability === 'browser', 'Unsupported approval category');
+        const url = new URL(args.origin);
+        assert(
+          ['http:', 'https:'].includes(url.protocol) && url.origin === args.origin,
+          'Use a valid HTTP(S) origin',
+        );
+        const access =
+          args.access === 'action' ? 'action' : args.access === 'read' ? 'read' : 'write';
+        const scope =
+          access === 'action'
+            ? `action:${url.origin}:${text(request.operationId, 200, 'Operation ID')}`
+            : `${access}:${url.origin}`;
+        await this.approval(
+          request,
+          'browser',
+          scope,
+          `${access === 'read' ? '允许本任务访问并读取 / Allow this task to read' : access === 'action' ? '确认本次敏感操作 / Confirm this sensitive action' : '允许本任务填写和点击 / Allow this task to fill and click'}\n${url.origin}\n${String(args.summary ?? 'Browser action')}`,
+        );
+        return { allowed: true };
+      }
+      case 'read_image_attachment': {
+        const value = this.vault.read(args.assetId, run.sessionId),
+          type = mime(value.asset.extension);
+        assert(type, 'Select a PNG, JPEG or WebP image');
+        return { mimeType: type, dataBase64: value.dataBase64 };
+      }
+      case 'read_asset':
+        this.capability('office');
+        return this.vault.read(args.assetId, run.sessionId);
+      case 'create_artifact':
+        this.capability('office');
+        return this.vault.create(
+          run.sessionId,
+          args.name,
+          'artifact',
+          decode(args.dataBase64),
+          text(request.operationId, 200, 'Operation ID'),
+        );
+      case 'register_browser_process':
+        assert(Number.isInteger(args.pid) && args.pid > 1, 'Invalid browser process');
+        this.capability('browser');
+        this.runtime.registerProcess(args.pid);
+        return { registered: true }; // Private runtime descendants are owned by its process tree.
+      case 'computer_describe':
+      case 'computer_execute': {
+        this.capability('computer');
+        assert(
+          this.settings.get().provider.vision,
+          'Enable image input for a vision-capable model before using Computer Use',
+        );
+        if (request.name === 'computer_execute') {
+          validateComputer(args);
+          await this.approval(
+            request,
+            'computer',
+            'control',
+            '允许本任务读取屏幕并控制电脑？截图会发送给当前模型服务并随对话保存。可随时停止任务。\nAllow this task to read the screen and control your computer? Screenshots go to your model service and are saved with the conversation. Stop at any time.',
+          );
+        }
+        this.identity(request);
+        return this.computer.request(
+          request.name === 'computer_execute' ? 'execute' : 'describe',
+          args,
+          150000,
+        );
+      }
+      default:
+        throw new Error('This tool is not available in this product');
+    }
+  }
+  async command(name: string, args: any = {}, owner?: number): Promise<any> {
+    assert(!this.closed, 'The application is closing');
+    assert(HOST_COMMANDS.has(name), 'Unknown desktop command');
+    assert(args && typeof args === 'object' && !Array.isArray(args), 'Invalid command arguments');
+    if (name === 'get_snapshot') return this.snapshot();
+    if (name === 'resolve_approval') {
+      const p = this.approvals.get(id(args.id));
+      assert(p, 'Permission request expired');
+      assert(typeof args.allow === 'boolean', 'Invalid approval decision');
+      this.identity({ runId: p.public.runId, sessionId: this.run?.sessionId });
+      this.approvals.delete(args.id);
+      this.decisions.set(p.scope, args.allow);
+      p.settle(args.allow);
+      this.changed();
+      return;
+    }
+    if (name.startsWith('account_')) {
+      let result;
+      switch (name) {
+        case 'account_login':
+          result = await this.account.login(args.baseUrl, args.username, args.password);
+          break;
+        case 'account_verify':
+          result = await this.account.verify(args.code);
+          break;
+        case 'account_connect':
+          result = await this.account.connect(args.baseUrl, args.userId, args.accessToken);
+          break;
+        case 'account_refresh':
+          result = await this.account.refresh();
+          break;
+        case 'account_logout':
+          result = await this.account.logout();
+      }
+      this.changed();
+      return result;
+    }
+    // Native dialogs do not hold task admission while a user makes a selection.
+    let chosen: string[] | undefined;
+    if (['choose_workspace', 'choose_files', 'choose_skill'].includes(name))
+      chosen = await this.native.choose(
+        name === 'choose_workspace'
+          ? 'workspace'
+          : name === 'choose_files'
+            ? 'files'
+            : args.kind === 'folder'
+              ? 'skill-folder'
+              : 'skill-zip',
+      );
+    const protectedChange = [
+      'send_message',
+      'save_settings',
+      'side_chat_action',
+      'workspace_action',
+      'choose_skill',
+      'refresh_skills',
+      'skill_action',
+    ].includes(name);
+    if (protectedChange) this.pendingChanges++;
+    return this.serial
+      .run(async () => {
+        assert(!this.closed, 'The application is closing');
+        assert(
+          !this.updating || name === 'get_update_status',
+          'The application is restarting to install an update',
+        );
+        let result: any;
+        switch (name) {
+          case 'create_reminder':
+            result = this.store.createReminder(args.title, args.dueAt, args.operationId);
+            break;
+          case 'update_reminder':
+            this.store.updateReminder(args.id, args.revision, args.action);
+            break;
+          case 'save_settings':
+            this.idle();
+            await this.settings.save(
+              args.settings,
+              args.apiKey,
+              args.credentialProviderId,
+              args.apiKeys,
+            );
+            break;
+          case 'set_access_mode':
+            this.idle();
+            this.settings.setMode(args.mode);
+            break;
+          case 'create_session':
+            result = this.store.beginDraft(args.workspaceId ?? null);
+            break;
+          case 'select_session':
+            this.store.requireSession(args.id);
+            this.store.set('activeSessionId', args.id);
+            break;
+          case 'set_session_archived':
+            assert(
+              !(this.mainBusy() && this.run?.sessionId === args.id),
+              'Stop this conversation task first',
+            );
+            this.store.archive(args.id, args.archived === true);
+            break;
+          case 'delete_session':
+            assert(
+              !(this.mainBusy() && this.run?.sessionId === args.id),
+              'Stop this conversation task first',
+            );
+            this.store.deleteSession(args.id, (a) => this.vault.path(a));
+            break;
+          case 'remove_workspace':
+            this.idle();
+            this.store.removeWorkspace(args.id);
+            break;
+          case 'select_workspace':
+            this.idle();
+            this.store.bindWorkspace(args.sessionId, args.workspaceId ?? null);
+            break;
+          case 'configure_workspace': {
+            this.idle();
+            const w = this.store.workspace(args.sessionId);
+            assert(w, 'Open a project folder first');
+            if (args.close) this.store.bindWorkspace(args.sessionId, null);
+            else {
+              assert(typeof args.commands === 'boolean', 'Invalid command permission');
+              this.store.run(
+                'UPDATE workspaces SET commands=? WHERE id=?',
+                Number(args.commands),
+                w.id,
+              );
+            }
+            break;
+          }
+          case 'choose_workspace': {
+            this.idle();
+            if (!chosen?.length) return null;
+            if (args.sessionId) this.store.requireSession(args.sessionId);
+            const inspected = await this.runtime.request('workspace_inspect', {
+              root: realpathSync(chosen[0]),
+            });
+            result = this.store.registerWorkspace(inspected.root, inspected.name);
+            if (args.sessionId) this.store.bindWorkspace(args.sessionId, result.id);
+            break;
+          }
+          case 'workspace_action': {
+            assert(
+              [
+                'workspace_files',
+                'workspace_index',
+                'workspace_read',
+                'workspace_save',
+                'workspace_git',
+              ].includes(args.action),
+              'Unknown workspace action',
+            );
+            if (args.action === 'workspace_save') this.idle();
+            const w = this.store.workspace(args.sessionId);
+            assert(w, 'Open a project folder first');
+            assert(
+              args.args && typeof args.args === 'object' && !Array.isArray(args.args),
+              'Invalid workspace arguments',
+            );
+            return this.runtime.request(args.action, { ...args.args, root: w.root });
+          }
+          case 'send_message':
+            return this.send(args);
+          case 'cancel_run': {
+            assert(this.mainBusy(), 'No active task');
+            const run = this.run!;
+            this.endPermissions(run.id);
+            this.computer.stop();
+            await this.runtime.request('cancel', { runId: run.id });
+            return;
+          }
+          case 'stop_runtime':
+            this.idle();
+            this.runtime.stop();
+            return;
+          case 'get_transcript':
+            assert(this.store.exists(args.sessionId), 'Conversation does not exist');
+            return (this.store.document(args.sessionId)?.agentMessages ?? []).filter(
+              (m: any) => m.role !== 'system',
+            );
+          case 'test_connection': {
+            const s = this.settings.get();
+            const p = args.providerId
+              ? {
+                  ...s.modelProviders!.find((p) => p.id === args.providerId),
+                  providerId: args.providerId,
+                }
+              : s.provider;
+            assert(p?.baseUrl, 'Provider does not exist');
+            const key = await this.credentials.load(p as any);
+            const headers: Record<string, string> =
+              p.api === 'anthropic-messages'
+                ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
+                : { Authorization: `Bearer ${key}` };
+            const body = await fetchJson(`${p.baseUrl}/models`, { headers });
+            assert(Array.isArray(body.data), 'Model list is missing');
+            return {
+              modelCount: body.data.length,
+              selectedModelListed: body.data.some((m: any) => m.id === s.provider.model),
+              models: body.data
+                .map((m: any) => m.id)
+                .filter((m: any) => typeof m === 'string')
+                .slice(0, 5000),
+            };
+          }
+          case 'provider_usage':
+            return providerUsage(this.settings.get().provider, this.credentials);
+          case 'upload_asset':
+            result = this.vault.create(
+              args.sessionId,
+              args.name,
+              'attachment',
+              decode(args.dataBase64),
+            );
+            break;
+          case 'choose_files':
+            this.store.requireSession(args.sessionId);
+            assert((chosen?.length ?? 0) <= 4, 'Choose at most four files');
+            result = (chosen ?? []).map((path) => this.vault.import(args.sessionId, path));
+            break;
+          case 'open_asset':
+            await this.native.openPath(this.vault.path(args.id));
+            return;
+          case 'preview_asset': {
+            const a = this.vault.get(args.id),
+              value = this.vault.read(args.id, a.sessionId),
+              type = mime(a.extension);
+            if (type)
+              return {
+                type: 'image',
+                src: `data:${type};base64,${value.dataBase64}`,
+                blocks: [],
+                nextCursor: null,
+              };
+            return this.runtime.request('inspect_file', {
+              extension: a.extension,
+              dataBase64: value.dataBase64,
+              cursor: args.cursor ?? 0,
+            });
+          }
+          case 'export_asset': {
+            const a = this.vault.get(args.id),
+              path = await this.native.savePath(a.name);
+            if (!path) return false;
+            atomicWrite(path, readFileSync(this.vault.path(args.id)));
+            return true;
+          }
+          case 'refresh_skills':
+            this.idle();
+            result = await this.skills.refresh(
+              this.settings.get(),
+              this.store.workspace(this.store.get('activeSessionId')!),
+            );
+            break;
+          case 'choose_skill':
+            this.idle();
+            if (!chosen?.length) return null;
+            result = await this.skills.import(chosen[0], args.kind);
+            break;
+          case 'skill_action': {
+            if (args.action === 'open') {
+              const s = this.skills.records().find((s) => s.id === args.id);
+              assert(s?.editor, 'Bundled skills are read-only');
+              return this.native.openPath(s.editor);
+            }
+            if (args.action !== 'content') this.idle();
+            result = await this.skills.action(
+              args.id,
+              args.action,
+              args.mode,
+              this.settings.get(),
+              this.store.workspace(this.store.get('activeSessionId')!),
+            );
+            break;
+          }
+          case 'inspect_computer_use':
+            this.idle();
+            try {
+              return await this.computer.request('status');
+            } finally {
+              this.computer.stop();
+            }
+          case 'side_chat_open':
+            this.store.requireSession(args.sessionId);
+            result = await this.runtime.request('side_chat_open', { sessionId: args.sessionId });
+            this.sideChat = { id: result.id, running: false };
+            break;
+          case 'side_chat_action':
+            return this.sideAction(args);
+          case 'browser_preview':
+            assert(
+              ['assistant', 'user'].includes(args.source ?? 'assistant'),
+              'Unknown browser source',
+            );
+            return this.runtime.child
+              ? this.runtime.request('browser_preview', { source: args.source ?? 'assistant' })
+              : null;
+          case 'browser_interact':
+            assert(
+              ['click', 'scroll', 'text', 'key', 'back', 'forward', 'reload', 'resize'].includes(
+                args.input?.action,
+              ),
+              'Unsupported browser action',
+            );
+            return this.runtime.request('ui_browser_interact', args.input);
+          case 'show_browser':
+            assert(
+              ['assistant', 'user'].includes(args.source ?? 'assistant'),
+              'Unknown browser source',
+            );
+            return this.runtime.request('ui_browser_show', { source: args.source ?? 'assistant' });
+          default:
+            result = await this.native.dispatch(name, args, owner);
+        }
+        this.changed();
+        return result;
+      })
+      .finally(() => {
+        if (protectedChange) this.pendingChanges--;
+      });
+  }
+  private async send(a: any) {
+    const message = text(a.message, 16000, 'Message'),
+      requestId = id(a.requestId),
+      sessionId = id(a.sessionId);
+    this.store.requireSession(sessionId);
+    const prior = this.store.one(
+      'SELECT id,session_id AS sessionId,status,error FROM runs WHERE id=?',
+      requestId,
+    );
+    if (prior) {
+      assert(prior.sessionId === sessionId, 'Request belongs to another conversation');
+      return prior;
+    }
+    assert(!this.mainBusy(), 'Another task is running. Wait or stop it first.');
+    const settings = this.settings.get(),
+      workspace = this.store.workspace(sessionId);
+    assert(settings.provider.enabled !== false, 'Enable this provider in model settings first');
+    const apiKey = await this.credentials.load(settings.provider);
+    const ids = a.attachmentIds ?? [];
+    assert(Array.isArray(ids) && ids.length <= 4, 'Attach at most four files');
+    const attachments = ids.map((asset: string) => this.vault.read(asset, sessionId).asset);
+    assert(
+      settings.provider.vision || attachments.every((a: any) => !mime(a.extension)),
+      'Enable image input for a vision-capable model before sending images',
+    );
+    const { skills } = await this.skills.refresh(settings, workspace);
+    if (message.startsWith('/skill:'))
+      assert(
+        skills.some((s) => s.name === message.slice(7).split(/\s/)[0]),
+        'Skill is unavailable or disabled',
+      );
+    this.store.materialize(sessionId);
+    this.store.run(
+      "INSERT INTO runs(id,session_id,status) VALUES(?,?,'starting')",
+      requestId,
+      sessionId,
+    );
+    this.run = { id: requestId, sessionId, status: 'starting' };
+    this.changed();
+    try {
+      await this.runtime.request('submit', {
+        sessionId,
+        message,
+        requestId,
+        skills,
+        execution: this.skills.execution(settings, workspace),
+        accessMode: settings.accessMode,
+        language: settings.language,
+        apiKey,
+        baseUrl: settings.provider.baseUrl,
+        model: settings.provider.model,
+        provider: settings.provider,
+        workspace,
+        capabilities: settings.capabilities,
+        attachments,
+      });
+      if (this.run.status === 'starting') {
+        this.run.status = 'running';
+        this.runtime.status.state = 'busy';
+      }
+    } catch (e) {
+      this.endPermissions(requestId);
+      this.computer.stop();
+      this.run.status = 'failed';
+      this.run.error = errorText(e);
+    }
+    this.persistRun();
+    this.changed();
+    return { ...this.run };
+  }
+  private async sideAction(a: any) {
+    if (a.action === 'close' && this.sideChat?.id !== a.id) return null;
+    assert(this.sideChat?.id === a.id, 'Temporary chat has closed. Open a new one.');
+    if (a.action === 'send') {
+      const message = text(a.message, 16000, 'Message'),
+        requestId = id(a.requestId),
+        settings = this.settings.get();
+      assert(settings.provider.enabled !== false, 'Enable this provider first');
+      const apiKey = await this.credentials.load(settings.provider);
+      this.sideChat!.running = true;
+      try {
+        return await this.runtime.request('side_chat_submit', {
+          id: a.id,
+          message,
+          requestId,
+          provider: settings.provider,
+          model: settings.provider.model,
+          baseUrl: settings.provider.baseUrl,
+          apiKey,
+        });
+      } catch (e) {
+        this.sideChat!.running = false;
+        throw e;
+      }
+    }
+    assert(['state', 'close', 'cancel'].includes(a.action), 'Unknown side chat action');
+    const value = await this.runtime.request(`side_chat_${a.action}`, { id: a.id });
+    if (a.action === 'close') this.sideChat = undefined;
+    else if (a.action === 'cancel') this.sideChat!.running = false;
+    return value;
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.idleTimer);
+    this.runtime.stop();
+    this.computer.stop();
+    this.store.close();
+  }
+}
+export function decode(value: unknown): Buffer {
+  assert(
+    typeof value === 'string' &&
+      value.length <= (MAX_BYTES * 4) / 3 + 4 &&
+      /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value),
+    'Invalid file encoding or file exceeds 8 MiB',
+  );
+  return Buffer.from(value, 'base64');
+}
+export function validateComputer(a: any) {
+  assert(
+    a &&
+      ['js', 'js_reset'].includes(a.tool) &&
+      a.arguments &&
+      typeof a.arguments === 'object' &&
+      !Array.isArray(a.arguments) &&
+      Object.keys(a).every((k) => ['tool', 'arguments'].includes(k)),
+    'Invalid Computer Use request',
+  );
+  const v = a.arguments;
+  assert(
+    Object.keys(v).every(
+      (k) => a.tool !== 'js_reset' && ['code', 'title', 'timeout_ms'].includes(k),
+    ),
+    'Unsupported Computer Use argument',
+  );
+  if (v.code !== undefined)
+    assert(typeof v.code === 'string' && [...v.code].length <= 64000, 'Invalid Computer Use code');
+  if (v.title !== undefined) text(v.title, 80, 'Computer Use title');
+  if (v.timeout_ms !== undefined)
+    assert(
+      Number.isInteger(v.timeout_ms) && v.timeout_ms >= 1 && v.timeout_ms <= 60000,
+      'Invalid Computer Use timeout',
+    );
+}

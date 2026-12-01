@@ -10,11 +10,15 @@ This is a private development preview. No public distribution license has been s
 - **Pi Web 0.19.0 client components** — MIT, original authors retained in `vendor/pi-web/LICENSE`. Source commit `7b77aa1a01a74597280dd5bbc9221195411bddf4`. The client subset is copied and adapted; the upstream Next.js backend, terminal and management endpoints are not distributed. See `vendor/pi-web/UPSTREAM.json`. https://github.com/agegr/pi-web
 - **Playwright Core 1.65.1** — Apache-2.0. The complete driver package, notices and its pinned Chrome for Testing runtime are included. Browser runtime upstream licenses remain in the copied application directory. Browser redistribution terms and formal signing must be reviewed before a public release. https://github.com/microsoft/playwright
 - **docx, ExcelJS, PptxGenJS, yauzl, fflate and xmldom** — upstream licenses apply. Used locally for real Office file processing, without requiring installed Office or Python.
-- **Tauri and official plugins** — MIT / Apache-2.0. https://github.com/tauri-apps/tauri
-- **portable-pty 0.9.0 / xterm.js** — MIT. Cross-platform PTY / ConPTY and terminal rendering; xterm.js was already a project dependency. https://github.com/wezterm/wezterm/tree/main/pty and https://github.com/xtermjs/xterm.js
+- **Electron 44.7.0** — MIT, Electron contributors. Desktop host, Chromium rendering and embedded browser views. Its official LICENSE and LICENSES.chromium.html accompany the application. https://github.com/electron/electron
+- **electron-builder 26.17.0 / electron-updater 6.8.10** — MIT, electron-userland contributors. Native packaging and update integration (automatic updates are disabled in this preview). https://github.com/electron-userland/electron-builder
+- **@napi-rs/keyring 2.1.2** — MIT, napi-rs contributors. Native system credential storage. https://github.com/Brooooooklyn/keyring-node
+- **Koffi 2.15.2** — MIT, Niels Martignène and contributors. Windows Job Object ownership for private worker process cleanup. https://koffi.dev/
+- **node-pty 1.1.0 / xterm.js** — MIT, respective contributors. Cross-platform PTY / ConPTY and terminal rendering. node-pty runs under the bundled standalone Node runtime. https://github.com/microsoft/node-pty and https://github.com/xtermjs/xterm.js
+- **Historical Tauri / official plugins / portable-pty 0.9.0** — MIT / Apache-2.0 (Tauri), MIT (portable-pty). Retained migration reference source under `src-tauri`, excluded from the Electron production build. https://github.com/tauri-apps/tauri and https://github.com/wezterm/wezterm/tree/main/pty
 - **React, Vite, Tailwind, Lucide, i18next, React Markdown, KaTeX, Mermaid and related packages** — upstream licenses apply; resolved versions are recorded in `bun.lock`. The runtime build generates a dependency license inventory under `resources/licenses/npm` (including build dependencies).
 - **Node.js 22.22.0** — the official distribution's LICENSE and bundled third-party notices are copied into the application package.
-- **Rust dependencies** — exact resolutions are in `apps/desktop/src-tauri/Cargo.lock`; upstream licenses apply. A complete publication-ready Rust attribution inventory remains a formal release requirement.
+- **Historical Rust dependencies** — resolutions are retained in `apps/desktop/src-tauri/Cargo.lock`; these are not built into the Electron preview.
 - **White bear atlas** — supplied by the project owner. See `assets/skins/white-bear/ATTRIBUTION.md`.
 - **Application icon** — SVG drawn for this project, separate from the atlas.
 

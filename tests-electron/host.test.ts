@@ -1,0 +1,541 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  mkdirSync,
+  existsSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createServer, type ServerResponse } from 'node:http';
+import { Store } from '../apps/desktop/electron/store';
+import {
+  Credentials,
+  credentialBinding,
+  type SecretStore,
+} from '../apps/desktop/electron/credentials';
+import { SettingsStore } from '../apps/desktop/electron/settings';
+import { Host, validateComputer, type NativeActions } from '../apps/desktop/electron/host';
+import { Vault } from '../apps/desktop/electron/vault';
+import { Worker, workerEnvironment } from '../apps/desktop/electron/runtime';
+import { uuid, atomicWrite } from '../apps/desktop/electron/util';
+import { accountView } from '../apps/desktop/electron/account';
+
+const resources = resolve('apps/desktop/resources');
+function directory() {
+  return mkdtempSync(join(tmpdir(), 'dlow-electron-test-'));
+}
+function secrets(deny = false) {
+  let reads = 0;
+  const values = new Map<string, string>();
+  const store: SecretStore = {
+    async read(user) {
+      reads++;
+      if (deny) throw new Error('Denied fixture');
+      return values.get(user) ?? null;
+    },
+    async save(user, value) {
+      values.set(user, value);
+    },
+    async remove(user) {
+      values.delete(user);
+    },
+  };
+  return { store, values, reads: () => reads };
+}
+const native: NativeActions = {
+  async choose() {
+    return [];
+  },
+  async openPath() {},
+  async savePath() {
+    return null;
+  },
+  async dispatch() {
+    throw new Error('No native actions in host unit tests');
+  },
+};
+async function until(predicate: () => boolean, timeout = 20000) {
+  const end = Date.now() + timeout;
+  while (!predicate()) {
+    if (Date.now() > end) throw new Error('Timed out waiting for observable behavior');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+test('future SQLite schema is rejected without changing data or its version', () => {
+  const root = directory();
+  try {
+    const path = join(root, 'companion.sqlite');
+    const db = new DatabaseSync(path);
+    db.exec(
+      "CREATE TABLE retained(value TEXT); INSERT INTO retained VALUES('keep'); PRAGMA user_version=99;",
+    );
+    db.close();
+    assert.throws(() => new Store(root), /newer application/);
+    const check = new DatabaseSync(path);
+    assert.equal(check.prepare('PRAGMA user_version').get()!.user_version, 99);
+    assert.equal(check.prepare('SELECT value FROM retained').get()!.value, 'keep');
+    check.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('legacy schema and workspace permissions migrate with a WAL-inclusive backup', () => {
+  const root = directory();
+  try {
+    const db = new DatabaseSync(join(root, 'companion.sqlite'));
+    db.exec(
+      "CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT NOT NULL,created_at INTEGER NOT NULL);INSERT INTO settings VALUES('retained','中文记录');PRAGMA user_version=1;",
+    );
+    const legacySessions = [uuid(), uuid()];
+    legacySessions.forEach((sid, index) => {
+      db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(sid, `Legacy ${index}`, index + 1);
+      db.prepare('INSERT INTO settings VALUES(?,?)').run(
+        `workspace:${sid}`,
+        JSON.stringify({ root, name: 'Legacy project', commands: index === 0 }),
+      );
+    });
+    db.close();
+    const store = new Store(root);
+    assert.equal(store.get('retained'), '中文记录');
+    assert.equal(readdirSync(root).filter((p) => p.startsWith('before-schema-')).length, 1);
+    assert.equal(store.workspaces().length, 1);
+    for (const sid of legacySessions)
+      assert.equal(
+        store.workspace(sid)!.commands,
+        false,
+        'Conflicting old permissions must migrate with commands disabled',
+      );
+    const migrationBackup = new DatabaseSync(store.get('electron_migration_backup')!);
+    assert.equal(migrationBackup.prepare('PRAGMA user_version').get()!.user_version, 1);
+    assert.equal(
+      migrationBackup
+        .prepare("SELECT value FROM settings WHERE key='electron_migration_backup'")
+        .get(),
+      undefined,
+    );
+    migrationBackup.close();
+    store.set('wal-fixture', 'committed WAL');
+    const backup = join(root, 'verified.sqlite');
+    store.backup(backup);
+    const b = new DatabaseSync(backup);
+    assert.equal(
+      b.prepare("SELECT value FROM settings WHERE key='wal-fixture'").get()!.value,
+      'committed WAL',
+    );
+    b.close();
+    store.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('drafts, project bindings, archive and deletion preserve project files and unrelated drafts', () => {
+  const root = directory(),
+    project = directory();
+  const store = new Store(root);
+  try {
+    writeFileSync(join(project, 'retained.txt'), 'project original');
+    const w = store.registerWorkspace(project, 'Project');
+    const draft = store.beginDraft(w.id);
+    assert.equal(store.beginDraft(w.id), draft);
+    assert.equal(store.one('SELECT count(*) AS n FROM sessions')!.n, 0);
+    store.materialize(draft);
+    store.materialize(draft);
+    atomicWrite(
+      join(root, 'sessions', `${draft}.json`),
+      JSON.stringify({ title: 'Original', messages: [], createdAt: 1, updatedAt: 2 }),
+    );
+    store.archive(draft, true);
+    assert.equal(store.archived()[0].title, 'Original');
+    store.archive(draft, false);
+    assert.equal(store.workspace(draft)!.id, w.id);
+    const vault = new Vault(store);
+    const a = vault.create(draft, 'report.txt', 'artifact', Buffer.from('saved'));
+    store.deleteSession(draft, (id) => vault.path(id));
+    assert.equal(existsSync(join(root, 'sessions', `${draft}.json`)), false);
+    assert.equal(existsSync(join(project, 'retained.txt')), true);
+    assert.throws(() => vault.get(a.id));
+    store.removeWorkspace(w.id);
+    assert.equal(readFileSync(join(project, 'retained.txt'), 'utf8'), 'project original');
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('reminders are idempotent after due time and delivered once for each revision across restart', () => {
+  const root = directory();
+  let store = new Store(root);
+  try {
+    const r = store.createReminder('真实提醒', 2000, 'operation', 1000);
+    assert.equal(store.createReminder('真实提醒', 2000, 'operation', 3000).id, r.id);
+    assert.equal(store.claimDue(3000).length, 1);
+    assert.equal(store.claimDue(4000).length, 0);
+    assert.throws(() => store.updateReminder(r.id, 2, 'complete', 4000), /changed/);
+    store.updateReminder(r.id, 1, 'snooze', 4000);
+    assert.equal(store.claimDue(604001).length, 1);
+    store.close();
+    store = new Store(root);
+    assert.equal(store.claimDue(704001).length, 0);
+    assert.throws(() => store.createReminder('past', 1, 'new', 1000), /future/);
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('credential hints never read the OS keychain; denied access is cached; local keys survive restart and remain endpoint/provider bound', async () => {
+  const root = directory(),
+    s = secrets(true);
+  try {
+    const c = new Credentials(root, s.store);
+    assert(c.configured('https://example.org/v1', 'system', true));
+    assert.equal(s.reads(), 0);
+    const p = { baseUrl: 'https://example.org/v1', model: 'm', hasApiKey: true };
+    await assert.rejects(c.load(p));
+    await assert.rejects(c.load(p));
+    assert.equal(s.reads(), 1);
+    await c.save(p.baseUrl, 'local', 'fixture-one', 'one');
+    await c.save(p.baseUrl, 'local', 'fixture-two', 'two');
+    const restarted = new Credentials(root, s.store);
+    assert.equal(
+      await restarted.load({ ...p, keyStorage: 'local', providerId: 'one' }),
+      'fixture-one',
+    );
+    assert.equal(
+      await restarted.load({ ...p, keyStorage: 'local', providerId: 'two' }),
+      'fixture-two',
+    );
+    assert.notEqual(credentialBinding(p.baseUrl), credentialBinding('https://example.org'));
+    assert.equal(credentialBinding(p.baseUrl), credentialBinding(p.baseUrl, 'legacy'));
+    assert.notEqual(credentialBinding(p.baseUrl, 'one'), credentialBinding(p.baseUrl, 'two'));
+    assert.equal(s.reads(), 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('settings whitelist metadata, preserve access mode and reject endpoint credential confusion', async () => {
+  const root = directory(),
+    store = new Store(root),
+    c = new Credentials(root, secrets().store),
+    settings = new SettingsStore(store, c);
+  try {
+    settings.setMode('full');
+    const input = settings.get();
+    input.accessMode = 'default';
+    input.provider.keyStorage = 'local';
+    input.modelProviders![0].keyStorage = 'local';
+    await settings.save({ ...input, secret: 'must-not-persist' }, 'fixture-key');
+    assert.equal(settings.get().accessMode, 'full');
+    assert(!store.get('settings')!.includes('fixture-key'));
+    assert(!store.get('settings')!.includes('must-not-persist'));
+    const changed = settings.get();
+    changed.provider.baseUrl = 'https://another.example/v1';
+    await settings.save(changed);
+    assert.equal(settings.get().provider.hasApiKey, false);
+    for (const url of [
+      'http://remote.example',
+      'https://user:secret@example.org',
+      'https://example.org/?key=secret',
+    ])
+      await assert.rejects(
+        settings.save({ ...changed, provider: { ...changed.provider, baseUrl: url } }),
+      );
+    await assert.rejects(
+      settings.save({ ...changed, provider: { ...changed.provider, maxTokens: 99999999 } }),
+    );
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('immutable asset copies enforce signatures, session scope, path containment and content integrity', () => {
+  const root = directory(),
+    store = new Store(root);
+  try {
+    const vault = new Vault(store),
+      session = store.beginDraft(),
+      second = store.beginDraft(store.registerWorkspace(root, 'Project').id);
+    const a = vault.create(session, 'report.txt', 'artifact', Buffer.from('real bytes'), 'once');
+    assert.equal(
+      vault.create(session, 'different.txt', 'artifact', Buffer.from('retry'), 'once').id,
+      a.id,
+    );
+    assert.throws(() => vault.read(a.id, second), /current conversation/);
+    assert.throws(
+      () => vault.create(second, 'report.txt', 'artifact', Buffer.from('x'), 'once'),
+      /another conversation/,
+    );
+    for (const name of ['../escape.txt', 'CON.txt', 'bad.png'])
+      assert.throws(() => vault.create(session, name, 'artifact', Buffer.from('invalid')));
+    writeFileSync(vault.path(a.id), 'changed');
+    assert.throws(() => vault.read(a.id, session), /changed/);
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('permissions reject forged runs, revoke waiting approvals and prohibit late approval after cancellation', async () => {
+  const root = directory(),
+    host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    const session = host.store.get('activeSessionId')!;
+    host.run = { id: uuid(), sessionId: session, status: 'running' };
+    const request = {
+      runId: host.run.id,
+      sessionId: session,
+      name: 'request_approval',
+      operationId: uuid(),
+      args: { capability: 'browser', origin: 'https://example.org', access: 'action' },
+    };
+    await assert.rejects(host.tool({ ...request, runId: uuid() }), /another task/);
+    const pending = host.tool(request);
+    await until(() => host.snapshot().approvals.length === 1);
+    const aid = host.snapshot().approvals[0].id;
+    host.endPermissions(host.run.id);
+    await assert.rejects(pending, /authorized/);
+    await assert.rejects(host.command('resolve_approval', { id: aid, allow: true }), /expired/);
+    await assert.rejects(
+      host.tool({
+        ...request,
+        name: 'create_reminder',
+        args: { title: 'forbidden', delay_seconds: 1 },
+      }),
+      /authorized/,
+    );
+    assert.equal(host.store.reminders().length, 0);
+  } finally {
+    host.run = null;
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('capability approvals are scoped and computer inputs remain bounded', async () => {
+  const root = directory(),
+    host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    host.run = { id: uuid(), sessionId: host.store.get('activeSessionId')!, status: 'running' };
+    const r = {
+      runId: host.run.id,
+      sessionId: host.run.sessionId,
+      name: 'request_approval',
+      operationId: uuid(),
+      args: { capability: 'browser', origin: 'https://example.org', access: 'read' },
+    };
+    const pending = host.tool(r);
+    await until(() => host.snapshot().approvals.length === 1);
+    await host.command('resolve_approval', { id: host.snapshot().approvals[0].id, allow: true });
+    assert.deepEqual(await pending, { allowed: true });
+    assert.deepEqual(await host.tool(r), { allowed: true });
+    await assert.rejects(
+      host.tool({ ...r, args: { ...r.args, origin: 'https://example.org/path' } }),
+    );
+    for (const input of [
+      { tool: 'shell', arguments: {} },
+      { tool: 'js', arguments: { env: {} } },
+      { tool: 'js_reset', arguments: { code: 'x' } },
+      { tool: 'js', arguments: { timeout_ms: 60001 } },
+    ])
+      assert.throws(() => validateComputer(input));
+    validateComputer({
+      tool: 'js',
+      arguments: { code: 'await cua.getState()', timeout_ms: 60000 },
+    });
+  } finally {
+    host.run = null;
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('worker starts the real bundled Pi runtime with a restricted environment and reaps its private process tree', async () => {
+  const root = directory(),
+    worker = new Worker(resources, root);
+  try {
+    const result = await worker.request('ping');
+    assert.equal(result.protocolVersion, 1);
+    const pid = worker.child!.pid!;
+    assert(
+      !Object.keys(workerEnvironment(resources)).some((k) => /API_KEY|TOKEN|NODE_OPTIONS/i.test(k)),
+    );
+    worker.stop();
+    await until(() => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    const second = await worker.request('ping');
+    assert.equal(second.protocolVersion, 1);
+    assert.notEqual(worker.child!.pid, pid);
+  } finally {
+    worker.stop();
+    await new Promise((r) => setTimeout(r, 100));
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('imported skills use snapshots and preserve mode, removal and refreshed content across host restart', async () => {
+  const root = directory(),
+    source = directory(),
+    fixture = secrets();
+  let host = new Host(root, resources, 'test', native, new Credentials(root, fixture.store));
+  try {
+    const original =
+      '---\nname: electron-migration-fixture\ndescription: Verify imported skill persistence\n---\nOriginal instructions.\n';
+    writeFileSync(join(source, 'SKILL.md'), original);
+    const skill = await host.skills.import(source, 'folder');
+    const action = (name: string, mode?: string) =>
+      host.command('skill_action', { id: skill.id, action: name, mode });
+    assert.equal(skill.mode, 'manual');
+    writeFileSync(join(source, 'SKILL.md'), 'Changed external source');
+    assert.equal((await action('content')).text, original);
+    await action('mode', 'off');
+    assert(!host.skills.bindings(host.settings.get(), null).some((s) => s.id === skill.id));
+    await action('mode', 'manual');
+    await action('remove');
+    assert(!host.skills.bindings(host.settings.get(), null).some((s) => s.id === skill.id));
+    await action('restore');
+    const editor = host.skills.records().find((s) => s.id === skill.id)!.editor!;
+    writeFileSync(
+      join(editor, 'SKILL.md'),
+      original.replace('Original instructions.', 'Refreshed instructions.'),
+    );
+    assert((await action('content')).text.includes('Original instructions.'));
+    await action('refresh');
+    assert((await action('content')).text.includes('Refreshed instructions.'));
+    host.close();
+    await new Promise((r) => setTimeout(r, 100));
+    host = new Host(root, resources, 'test', native, new Credentials(root, fixture.store));
+    assert.equal(host.skills.catalog().find((s) => s.id === skill.id)!.mode, 'manual');
+    assert((await action('content')).text.includes('Refreshed instructions.'));
+  } finally {
+    host.close();
+    await new Promise((r) => setTimeout(r, 100));
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    rmSync(source, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('real host-to-Pi-to-provider conversation creates one durable reminder, deduplicates concurrent sends and restores history', async () => {
+  const root = directory();
+  const fixture = secrets();
+  let host = new Host(root, resources, 'test', native, new Credentials(root, fixture.store));
+  let calls = 0;
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    calls++;
+    const request = JSON.parse(body);
+    assert.equal(req.headers.authorization, 'Bearer fixture-provider-key');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    if (!request.messages.some((m: any) => m.role === 'tool')) {
+      chunk(res, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'fixture-reminder',
+            type: 'function',
+            function: {
+              name: 'create_reminder',
+              arguments: JSON.stringify({ title: '持久提醒', delay_seconds: 600 }),
+            },
+          },
+        ],
+      });
+      chunk(res, {}, 'tool_calls');
+    } else {
+      chunk(res, { role: 'assistant', content: 'Reminder saved.' });
+      chunk(res, {}, 'stop');
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const settings = host.settings.get();
+    settings.provider.baseUrl = `http://127.0.0.1:${(server.address() as any).port}/v1`;
+    settings.provider.model = 'fixture-model';
+    settings.provider.keyStorage = 'local';
+    await host.command('save_settings', { settings, apiKey: 'fixture-provider-key' });
+    const sessionId = host.store.get('activeSessionId')!,
+      requestId = uuid();
+    const args = { sessionId, requestId, message: 'Set a reminder' };
+    const results = await Promise.allSettled([
+      host.command('send_message', args),
+      host.command('send_message', args),
+    ]);
+    for (const r of results) if (r.status === 'rejected') throw r.reason;
+    const [first, retry] = results.map((r) => (r as PromiseFulfilledResult<any>).value);
+    assert.equal(first.id, retry.id);
+    await until(() => !host.mainBusy());
+    assert.equal(host.run!.status, 'completed', host.run!.error);
+    assert.equal(calls, 2);
+    assert.equal(host.store.reminders().length, 1);
+    const snapshot = host.snapshot();
+    assert(
+      snapshot.sessions.some((s) => s.messages.some((m) => m.text.includes('Reminder saved.'))),
+    );
+    assert(!JSON.stringify(snapshot).includes('fixture-provider-key'));
+    await host.command('send_message', args);
+    assert.equal(calls, 2);
+    const foreign = {
+      ...args,
+      sessionId: host.store.beginDraft(host.store.registerWorkspace(root, 'Other').id),
+    };
+    await assert.rejects(host.command('send_message', foreign), /another conversation/);
+    host.close();
+    await new Promise((r) => setTimeout(r, 100));
+    host = new Host(root, resources, 'test', native, new Credentials(root, fixture.store));
+    assert.equal(host.store.reminders().length, 1);
+    assert(
+      host
+        .snapshot()
+        .sessions.some(
+          (s) => s.id === sessionId && s.messages.some((m) => m.text.includes('Reminder saved.')),
+        ),
+    );
+    assert.equal((await host.command('send_message', args)).status, 'completed');
+    assert.equal(calls, 2, 'A completed request must remain deduplicated after host restart');
+  } finally {
+    host.close();
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+    await new Promise((r) => setTimeout(r, 100));
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+test('account view reports actual wallet and subscription snapshots without inventing missing usage', () => {
+  const view = accountView(
+    'https://example.org',
+    { id: 9, quota: 1000, used_quota: 200 },
+    {
+      plans: [{ id: 4, title: 'Owned plan', quota_reset_period: 'never' }],
+      subscriptions: [
+        {
+          subscription: {
+            id: 5,
+            plan_id: 4,
+            amount_total: 2000,
+            amount_used: 500,
+            status: 'active',
+          },
+        },
+      ],
+    },
+    { quota_per_unit: 100, quota_display_type: 'USD' },
+  );
+  assert.equal(view.wallet!.remainingQuota, 1000);
+  assert.equal(view.subscriptions[0].remainingPercent, 75);
+  assert.equal(view.display.symbol, '$');
+  assert.equal(view.subscriptions[0].nextResetAt, null);
+});
+function chunk(res: ServerResponse, delta: unknown, finish: string | null = null) {
+  res.write(
+    `data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1700000000, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
+  );
+}

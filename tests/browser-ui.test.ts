@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 test('desktop file links open real HTML, preserve resources and separate manual browsing from agent tools', async () => {
   const result = await new Promise<{code:number|null;output:string}>((done,reject) => {
-    const child = spawn(resolve('apps/desktop/src-tauri/resources',process.platform==='win32'?'node.exe':'node'),
+    const child = spawn(resolve('apps/desktop/resources',process.platform==='win32'?'node.exe':'node'),
       ['--experimental-transform-types','--disable-warning=ExperimentalWarning',resolve('tests/browser-ui-check.ts')],
       {stdio:'pipe',timeout:70000});
     let output='';

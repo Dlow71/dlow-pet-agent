@@ -1,14 +1,15 @@
 {
   "name": "@dlow-pet/desktop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
+  "main": "electron-dist/main.mjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
-    "build": "tsc --noEmit && vite build && bun ../../scripts/prepare-web.ts",
-    "build:frontend": "bun ../../scripts/build-runtime.ts && tsc --noEmit && vite build && bun ../../scripts/prepare-web.ts",
+    "build": "tsc --noEmit && vite build",
+    "build:frontend": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "tauri": "tauri"
+    "electron:build": "bun ../../scripts/build-electron.ts"
   },
   "dependencies": {
     "@dlow-pet/contracts": "workspace:*",
@@ -16,12 +17,15 @@
     "@dlow-pet/pi-web-ui": "workspace:*",
     "@earendil-works/pi-ai": "1.6.1",
     "@floating-ui/react-dom": "^2.1.9",
-    "@tauri-apps/api": "^2.10.0",
+    "@napi-rs/keyring": "2.1.2",
     "@xterm/xterm": "^6.0.0",
+    "electron-updater": "6.8.10",
     "i18next": "^25.8.0",
     "katex": "^0.19.1",
+    "koffi": "2.15.2",
     "lucide-react": "^0.577.0",
     "mermaid": "^12.4.0",
+    "node-pty": "1.1.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-i18next": "^16.5.0",
@@ -37,7 +41,8 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@tauri-apps/cli": "^2.10.0",
+    "electron": "44.7.0",
+    "electron-builder": "26.17.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",

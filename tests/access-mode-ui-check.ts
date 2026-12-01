@@ -29,7 +29,7 @@ const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method,
   }
   throw Error(`Unexpected UI method: ${method}`);
 });
-const resources=resolve('apps/desktop/src-tauri/resources');
+const resources=resolve('apps/desktop/resources');
 const metadata=JSON.parse(await readFile(join(resources,'browser-runtime.json'),'utf8'));
 const browser=await chromium.launch({executablePath:join(resources,'browser-runtime',metadata.executable),headless:true});
 try {

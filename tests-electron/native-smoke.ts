@@ -1,0 +1,354 @@
+import { chromium } from 'playwright-core';
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { createServer, type ServerResponse } from 'node:http';
+import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { ownProcessTree } from '../apps/desktop/electron/process-tree';
+
+const root = process.cwd(),
+  desktop = resolve('apps/desktop');
+const require = createRequire(join(desktop, 'package.json'));
+const packagedIndex = process.argv.indexOf('--packaged');
+const executable =
+  packagedIndex >= 0 ? resolve(process.argv[packagedIndex + 1]) : require('electron');
+const dataDir = mkdtempSync(join(tmpdir(), 'dlow-electron-native-'));
+const portServer = createServer();
+await new Promise<void>((r) => portServer.listen(0, '127.0.0.1', r));
+const port = (portServer.address() as any).port;
+await new Promise<void>((r) => portServer.close(() => r()));
+let providerCalls = 0;
+let browserCalls = 0;
+let cancelledStreamClosed = false;
+let fixtureError: unknown;
+function chunk(res: ServerResponse, delta: unknown, finish: string | null = null) {
+  res.write(
+    `data: ${JSON.stringify({ id: 'native-fixture', object: 'chat.completion.chunk', created: 1700000000, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
+  );
+}
+const site = createServer((req, res) => {
+  if (req.url !== '/v1/chat/completions') {
+    res.setHeader('Content-Type', 'text/html');
+    res.end('<!doctype html><title>Isolated browser fixture</title><h1>Real page</h1>');
+    return;
+  }
+  void (async () => {
+    let body = '';
+    for await (const c of req) body += c;
+    const request = JSON.parse(body);
+    assert.equal(req.headers.authorization, 'Bearer native-fixture-key');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const latestUser = JSON.stringify(
+      request.messages.filter((m: any) => m.role === 'user').at(-1)?.content,
+    );
+    if (latestUser.includes('NATIVE_BROWSER_TEST')) {
+      browserCalls++;
+      if (browserCalls <= 2) {
+        const name = browserCalls === 1 ? 'load_capability' : 'browser_open';
+        assert(request.tools.some((t: any) => t.function.name === name));
+        const args =
+          browserCalls === 1
+            ? { capability: 'browser' }
+            : { url: `http://127.0.0.1:${(site.address() as any).port}/` };
+        chunk(res, {
+          role: 'assistant',
+          tool_calls: [
+            {
+              index: 0,
+              id: `browser-tool-${browserCalls}`,
+              type: 'function',
+              function: { name, arguments: JSON.stringify(args) },
+            },
+          ],
+        });
+        chunk(res, {}, 'tool_calls');
+      } else {
+        assert.equal(browserCalls, 3);
+        assert(
+          JSON.stringify(request.messages).includes('Real page'),
+          'The actual bundled browser must read the fixture page',
+        );
+        chunk(res, { role: 'assistant', content: 'Verified real bundled browser content.' });
+        chunk(res, {}, 'stop');
+      }
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    if (latestUser.includes('CANCEL_NATIVE_TEST')) {
+      res.on('close', () => {
+        cancelledStreamClosed = true;
+      });
+      chunk(res, { role: 'assistant', content: 'Partial cancellable output' });
+      return;
+    }
+    providerCalls++;
+    if (providerCalls <= 2) {
+      const name = providerCalls === 1 ? 'load_capability' : 'create_office';
+      assert(request.tools.some((t: any) => t.function.name === name));
+      const args =
+        providerCalls === 1
+          ? { capability: 'office' }
+          : {
+              format: 'docx',
+              outputName: 'electron-native-report.docx',
+              title: 'Electron native verification',
+              paragraphs: ['Real editable output through Electron IPC and Pi.'],
+            };
+      chunk(res, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: `native-tool-${providerCalls}`,
+            type: 'function',
+            function: { name, arguments: JSON.stringify(args) },
+          },
+        ],
+      });
+      chunk(res, {}, 'tool_calls');
+    } else {
+      assert.equal(providerCalls, 3);
+      chunk(res, { role: 'assistant', content: 'The real Word document was created.' });
+      chunk(res, {}, 'stop');
+    }
+    res.end('data: [DONE]\n\n');
+  })().catch((error) => {
+    fixtureError = error;
+    res.end();
+  });
+});
+await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
+const env = { ...process.env, DLOW_PET_DATA_DIR: dataDir };
+delete env.ELECTRON_RUN_AS_NODE;
+delete env.DLOW_ELECTRON_DEV;
+const args = [...(packagedIndex >= 0 ? [] : [desktop]), `--remote-debugging-port=${port}`];
+const child = spawn(executable, args, {
+  cwd: root,
+  env,
+  stdio: ['ignore', 'pipe', 'pipe'],
+  windowsHide: true,
+});
+const tree = ownProcessTree(child.pid!);
+let output = '';
+child.stderr.on('data', (b) => {
+  output = (output + b.toString()).slice(-5000);
+});
+child.stdout.on('data', (b) => {
+  output = (output + b.toString()).slice(-5000);
+});
+let browser: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
+try {
+  const end = Date.now() + 25000;
+  for (;;) {
+    if (child.exitCode !== null)
+      throw new Error(`Electron exited with ${child.exitCode}: ${output}`);
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
+      if (response.ok) break;
+    } catch {}
+    if (Date.now() > end) throw new Error(`Electron startup timed out: ${output}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  const context = browser.contexts()[0];
+  let page = context.pages().find((p) => p.url().startsWith('dlow://app/'));
+  if (!page) page = await context.waitForEvent('page');
+  await page.waitForFunction(
+    () => !!(window as any).dlowDesktop && !!document.querySelector('button'),
+    null,
+    { timeout: 20000 },
+  );
+  assert.equal(await page.evaluate(() => typeof (window as any).require), 'undefined');
+  assert.equal(await page.evaluate(() => typeof (window as any).process), 'undefined');
+  const invoke = async (name: string, args: any = {}) =>
+    page!.evaluate(({ name, args }) => (window as any).dlowDesktop.invoke(name, args), {
+      name,
+      args,
+    });
+  const waitSnapshot = async (predicate: (s: any) => boolean) => {
+    const deadline = Date.now() + 30000;
+    for (;;) {
+      if (fixtureError) throw fixtureError;
+      const state = await invoke('get_snapshot');
+      if (predicate(state)) return state;
+      if (Date.now() > deadline)
+        throw new Error(`Host state did not settle: ${JSON.stringify(state.run)}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
+  const snapshot = await invoke('get_snapshot');
+  assert.equal(snapshot.runtime.state, 'stopped');
+  assert.equal(snapshot.settings.provider.hasApiKey, false);
+  assert(snapshot.sessions[0].isDraft);
+  assert(snapshot.skills.length >= 3);
+  await assert.rejects(
+    invoke('arbitrary_shell', { command: 'echo forbidden' }),
+    /Unknown desktop command/,
+  );
+  const reminder = await invoke('create_reminder', {
+    title: 'Electron smoke reminder',
+    dueAt: Date.now() + 600000,
+    operationId: randomUUID(),
+  });
+  assert.equal(reminder.status, 'pending');
+  const settings = snapshot.settings;
+  settings.provider.baseUrl = `http://127.0.0.1:${(site.address() as any).port}/v1`;
+  settings.provider.model = 'fixture-model';
+  settings.provider.keyStorage = 'local';
+  await invoke('save_settings', { settings, apiKey: 'native-fixture-key' });
+  const message = {
+    sessionId: snapshot.activeSessionId,
+    requestId: randomUUID(),
+    message: 'Create a Word report for the native integration test.',
+  };
+  await invoke('send_message', message);
+  const completed = await waitSnapshot(
+    (s) => s.run && !['starting', 'running'].includes(s.run.status),
+  );
+  assert.equal(completed.run.status, 'completed', completed.run.error);
+  if (fixtureError) throw fixtureError;
+  assert.equal(providerCalls, 3);
+  const artifact = completed.assets.find((a: any) => a.name === 'electron-native-report.docx');
+  assert(artifact && artifact.size > 1000, 'A real Word file must be registered');
+  const preview = await invoke('preview_asset', { id: artifact.id });
+  assert(JSON.stringify(preview).includes('Real editable output through Electron IPC and Pi.'));
+  assert(!JSON.stringify(completed).includes('native-fixture-key'));
+  await invoke('send_message', message);
+  assert.equal(providerCalls, 3, 'A retried request must not run the provider twice');
+  await page.evaluate(() => {
+    (window as any).__modelDelta = '';
+    (window as any).dlowDesktop.on('domain-event', (event: any) => {
+      if (event.type === 'message.delta') (window as any).__modelDelta += event.payload.delta;
+    });
+  });
+  await invoke('send_message', {
+    ...message,
+    requestId: randomUUID(),
+    message: 'CANCEL_NATIVE_TEST',
+  });
+  await page.waitForFunction(
+    () => (window as any).__modelDelta.includes('Partial cancellable output'),
+    null,
+    { timeout: 15000 },
+  );
+  await assert.rejects(invoke('save_settings', { settings }), /current task/);
+  await assert.rejects(invoke('quit_app'), /current task/);
+  await invoke('cancel_run');
+  await waitSnapshot((s) => s.run?.status === 'cancelled');
+  const cancellationEnd = Date.now() + 10000;
+  while (!cancelledStreamClosed && Date.now() < cancellationEnd)
+    await new Promise((r) => setTimeout(r, 20));
+  assert(cancelledStreamClosed, 'Cancellation must close the actual provider connection');
+  await invoke('send_message', {
+    ...message,
+    requestId: randomUUID(),
+    message: 'NATIVE_BROWSER_TEST',
+  });
+  for (;;) {
+    const state = await waitSnapshot(
+      (s) => s.approvals.length || !['starting', 'running'].includes(s.run?.status),
+    );
+    for (const approval of state.approvals)
+      await invoke('resolve_approval', { id: approval.id, allow: true });
+    if (!['starting', 'running'].includes(state.run?.status)) {
+      assert.equal(state.run.status, 'completed', state.run.error);
+      break;
+    }
+  }
+  if (fixtureError) throw fixtureError;
+  assert.equal(browserCalls, 3);
+  const terminalId = randomUUID();
+  await page.evaluate(() => {
+    (window as any).__terminalText = '';
+    (window as any).dlowDesktop.on('terminal-event', (event: any) => {
+      if (event.type === 'output')
+        (window as any).__terminalText += new TextDecoder().decode(new Uint8Array(event.data));
+    });
+  });
+  await invoke('terminal_open', {
+    sessionId: snapshot.activeSessionId,
+    terminalId,
+    cols: 80,
+    rows: 24,
+  });
+  await invoke('terminal_write', {
+    id: terminalId,
+    data:
+      process.platform === 'win32'
+        ? "Write-Output ('DLOW_' + 'PTY_READY')\r"
+        : "printf 'DLOW_''PTY_READY\\n'\r",
+  });
+  await page.waitForFunction(
+    () => (window as any).__terminalText.includes('DLOW_PTY_READY'),
+    null,
+    {
+      timeout: 15000,
+    },
+  );
+  await invoke('terminal_close', { id: terminalId });
+  const computer = await invoke('inspect_computer_use');
+  assert.equal(typeof computer.available, 'boolean');
+  assert.equal(typeof computer.supported, 'boolean');
+  const url = `http://127.0.0.1:${(site.address() as any).port}/`;
+  await invoke('open_chat_link', { sessionId: snapshot.activeSessionId, href: url });
+  const remoteEnd = Date.now() + 10000;
+  let remote = context.pages().find((p) => p.url() === url);
+  while (!remote && Date.now() < remoteEnd) {
+    await new Promise((r) => setTimeout(r, 100));
+    remote = context.pages().find((p) => p.url() === url);
+  }
+  assert(remote, 'Embedded browser must load a real page');
+  await remote.waitForLoadState();
+  assert.equal(await remote.evaluate(() => typeof (window as any).dlowDesktop), 'undefined');
+  assert.equal(await remote.evaluate(() => typeof (window as any).require), 'undefined');
+  await assert.rejects(
+    invoke('open_chat_link', { sessionId: snapshot.activeSessionId, href: 'javascript:alert(1)' }),
+  );
+  const update = await invoke('check_update');
+  assert.equal(update.phase, 'error');
+  assert(update.error.includes('手动升级'));
+  const final = await invoke('get_snapshot');
+  assert(final.reminders.some((r: any) => r.id === reminder.id));
+  await page.screenshot({ path: resolve('.local/electron-native-smoke.png') });
+  await invoke('quit_app').catch(() => {});
+  const quitEnd = Date.now() + 10000;
+  while (child.exitCode === null && Date.now() < quitEnd)
+    await new Promise((r) => setTimeout(r, 50));
+  assert.equal(child.exitCode, 0, output);
+  console.log(
+    JSON.stringify({
+      passed: true,
+      packaged: packagedIndex >= 0,
+      checks: [
+        'real-window',
+        'sandboxed-preload',
+        'IPC-whitelist',
+        'durable-reminder',
+        'IPC-Pi-Office-artifact-preview',
+        'request-deduplication',
+        'provider-stream-cancellation',
+        'bundled-Playwright-browser-and-approval',
+        'busy-settings-and-quit-guard',
+        'real-PTY',
+        'computer-availability',
+        'isolated-WebContentsView',
+        'manual-preview-updates',
+        'graceful-quit',
+      ],
+    }),
+  );
+} catch (e) {
+  console.error(output);
+  throw e;
+} finally {
+  await browser?.close().catch(() => {});
+  tree.close();
+  child.kill();
+  site.closeAllConnections();
+  await new Promise<void>((r) => site.close(() => r()));
+  await new Promise((r) => setTimeout(r, 250));
+  rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+}

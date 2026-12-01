@@ -1,0 +1,60 @@
+name: Verify Electron desktop
+on:
+  pull_request:
+  push:
+    branches: [main, 'codex/electron-migration']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: electron-verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            platform: windows-x64
+          - runner: macos-15
+            platform: macos-native
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run build
+      - run: bun run test
+      - run: bun run test:electron
+      - run: bun run test:electron:smoke
+      - run: bun run desktop:preview
+      - name: Verify packaged Windows application
+        if: runner.os == 'Windows'
+        run: bun scripts/smoke-electron.ts --packaged 'apps/desktop/release/win-unpacked/DLOWAPI Electron Preview.exe'
+      - name: Verify packaged macOS application
+        if: runner.os == 'macOS'
+        run: |
+          app_dir=mac
+          if [ "$(node -p 'process.arch')" = arm64 ]; then app_dir=mac-arm64; fi
+          bun scripts/smoke-electron.ts --packaged "apps/desktop/release/$app_dir/DLOWAPI Electron Preview.app/Contents/MacOS/DLOWAPI Electron Preview"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: electron-preview-${{ matrix.platform }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            .local/electron-native-smoke.png

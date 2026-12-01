@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
-const output = resolve(import.meta.dir, '../apps/desktop/src-tauri/resources/code-tools');
+const output = resolve(import.meta.dir, '../apps/desktop/resources/code-tools');
 await mkdir(output, { recursive: true });
 const arch = process.arch === 'arm64' ? 'aarch64' : process.arch === 'x64' ? 'x86_64' : '';
 const target =

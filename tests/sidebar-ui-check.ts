@@ -5,7 +5,7 @@ import { resolve, join } from 'node:path';
 import { createServer } from '../apps/desktop/node_modules/vite/dist/node/index.js';
 import { chromium } from '../packages/capabilities/node_modules/playwright-core/index.mjs';
 
-const resources = resolve('apps/desktop/src-tauri/resources');
+const resources = resolve('apps/desktop/resources');
 const metadata = JSON.parse(await readFile(join(resources, 'browser-runtime.json'), 'utf8'));
 const dev = await createServer({
   root: resolve('apps/desktop'),
