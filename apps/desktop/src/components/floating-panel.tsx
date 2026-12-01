@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react-dom';
 
 export function FloatingPanel({
   open,
@@ -26,8 +27,23 @@ export function FloatingPanel({
   above?: boolean;
 }) {
   const [present, setPresent] = useState(open);
-  const [position, setPosition] = useState({ left: 0, top: 0, width, maxHeight: 360 });
-  const panel = useRef<HTMLDivElement>(null);
+  const { refs, elements, floatingStyles, placement, isPositioned, update } = useFloating({
+    open,
+    elements: { reference: anchor.current },
+    placement: above ? 'top-end' : 'bottom-end',
+    strategy: 'fixed',
+    middleware: [
+      offset(8),
+      flip({ padding: 12 }),
+      shift({ padding: 12 }),
+      size({
+        padding: 12,
+        apply({ availableHeight, elements }) {
+          elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+        },
+      }),
+    ],
+  });
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -39,27 +55,14 @@ export function FloatingPanel({
     return () => clearTimeout(timer);
   }, [open]);
   useLayoutEffect(() => {
+    if (!open || !elements.reference || !elements.floating) return;
+    return autoUpdate(elements.reference, elements.floating, update);
+  }, [open, elements.reference, elements.floating, update]);
+  useEffect(() => {
     if (!open) return;
-    const place = () => {
-      const rect = anchor.current?.getBoundingClientRect();
-      if (!rect) return;
-      const w = Math.min(width, innerWidth - 24);
-      const height = Math.min(panel.current?.scrollHeight || 260, innerHeight - 32);
-      const up = above || (innerHeight - rect.bottom < height + 16 && rect.top > height);
-      setPosition({
-        left: Math.max(12, Math.min(innerWidth - w - 12, rect.right - w)),
-        top: up ? Math.max(12, rect.top - height - 8) : Math.min(innerHeight - 40, rect.bottom + 8),
-        width: w,
-        maxHeight: up ? Math.min(height, rect.top - 20) : innerHeight - rect.bottom - 20,
-      });
-    };
-    place();
-    const frame = requestAnimationFrame(place);
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
     const dismiss = (event: PointerEvent) => {
       if (
-        !panel.current?.contains(event.target as Node) &&
+        !refs.floating.current?.contains(event.target as Node) &&
         !anchor.current?.contains(event.target as Node)
       )
         close.current();
@@ -75,25 +78,23 @@ export function FloatingPanel({
     document.addEventListener('pointerdown', dismiss);
     document.addEventListener('keydown', key, true);
     return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('keydown', key, true);
     };
-  }, [open, above, width, anchor]);
+  }, [open, anchor, refs.floating]);
   if (!open && !present) return null;
   return createPortal(
     <div
-      ref={panel}
-      className="floating-panel"
-      data-state={open ? 'open' : 'closed'}
+      ref={refs.setFloating}
+      className="floating-panel-positioner"
       aria-label={label}
       aria-hidden={!open}
       inert={!open}
-      style={position}
+      style={{ ...floatingStyles, width, maxWidth: 'calc(100vw - 24px)', visibility: open && !isPositioned ? 'hidden' : undefined }}
     >
-      {children}
+      <div className="floating-panel" data-state={open ? 'open' : 'closed'} data-side={placement.split('-')[0]}>
+        {children}
+      </div>
     </div>,
     anchor.current?.closest('dialog') ?? document.body,
   );

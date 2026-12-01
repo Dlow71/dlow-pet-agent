@@ -802,6 +802,7 @@ function Chat({
   const [models, setModels] = useState<string[]>([]);
   const [modelLoading, setModelLoading] = useState(false);
   const [modelSwitching, setModelSwitching] = useState(false);
+  const [reasoningSaving, setReasoningSaving] = useState(false);
   const actionPending = useRef(false);
   const [imagePreviews, setImagePreviews] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -852,20 +853,24 @@ function Chat({
     },
     [host.act, state.activeSessionId, workspace?.root],
   );
-  const updateProvider = async (patch: Partial<ProviderSettings>) => {
-    if (busy || actionPending.current) return;
+  const updateProvider = async (patch: Partial<ProviderSettings>, reasoningOnly = false) => {
+    if (busy || actionPending.current) return false;
     actionPending.current = true;
-    setModelSwitching(true);
+    if (reasoningOnly) setReasoningSaving(true);
+    else setModelSwitching(true);
     try {
       await host.act('save_settings', {
         settings: { ...state.settings, provider: { ...state.settings.provider, ...patch } },
         apiKey: null,
       });
+      return true;
     } catch {
       /* Host displays the error. */
+      return false;
     } finally {
       actionPending.current = false;
       setModelSwitching(false);
+      setReasoningSaving(false);
     }
   };
   const loadModels = async () => {
@@ -1121,7 +1126,7 @@ function Chat({
         )}
         <fieldset
           className="desktop-composer-controls"
-          disabled={modelSwitching || uploading || importing}
+          disabled={modelSwitching || reasoningSaving || uploading || importing}
         >
           {!!session?.usedSkills?.length && (
             <div className="skills-used">
@@ -1198,7 +1203,9 @@ function Chat({
               thinkingLevel={state.settings.provider.reasoning ?? 'off'}
               availableThinkingLevels={reasoningLevels(state.settings.provider)}
               hostReasoningControl={<ReasoningControl value={state.settings.provider.reasoning ?? 'off'} levels={reasoningLevels(state.settings.provider)} model={state.settings.provider.model}
-                disabled={modelSwitching || busy || sending} onChange={reasoning => void updateProvider({reasoning})}/>}
+                disabled={modelSwitching || busy || sending} saving={reasoningSaving} onChange={async reasoning => {
+                  if (!await updateProvider({reasoning}, true)) throw new Error('Reasoning setting was not saved');
+                }}/>}
               onThinkingLevelChange={(level) => {
                 void updateProvider({
                   reasoning: (level === 'auto' ? 'off' : level) as ProviderSettings['reasoning'],

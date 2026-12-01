@@ -45,6 +45,8 @@ const state: any = {
   },
 };
 let saves = 0;
+let saveRequests = 0;
+let failSave = false;
 let providerKeys = 0;
 let holdSave = false;
 let finishSave: (() => void) | undefined;
@@ -58,6 +60,8 @@ service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args:
   if (method === 'get_transcript') return [];
   if (method === 'refresh_skills') return { skills: [], diagnostics: [] };
   if (method === 'save_settings') {
+    saveRequests++;
+    if (failSave) throw new Error('Fixture settings write failed');
     if (holdSave) await new Promise<void>((resolve) => {
       finishSave = resolve;
       saveStarted?.();
@@ -292,14 +296,72 @@ try {
   const reasoning = page.getByRole('button', { name: 'Change reasoning level', exact: true });
   await reasoning.click();
   const slider = page.getByRole('slider', { name: 'Reasoning effort', exact: true });
+  const panel = page.getByRole('dialog', { name: 'Reasoning effort', exact: true });
+  await panel.waitFor();
+  assert(await page.locator('.floating-panel').last().evaluate(el => el.scrollHeight <= el.clientHeight + 1),
+    'The reasoning popover must not create a scrollbar when its content fits');
+  const range = await slider.boundingBox();
+  assert(range);
+  const beforeDrag = saveRequests;
+  holdSave = true;
+  const reasoningSaveStarted = new Promise<void>(resolve => { saveStarted = resolve; });
+  await page.mouse.move(range.x + 10, range.y + range.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(range.x + 10 + (range.width - 20) * 0.36, range.y + range.height / 2, { steps: 16 });
+  const dragValue = Number(await slider.inputValue());
+  assert(dragValue > 0 && dragValue < 1 && dragValue !== Math.round(dragValue),
+    'The thumb must follow the pointer continuously between supported levels');
+  await page.waitForTimeout(350);
+  assert.equal(saveRequests, beforeDrag, 'A pause during dragging must not save or interrupt the gesture');
+  assert.equal(await panel.isVisible(), true);
+  assert.equal(await slider.isEnabled(), true);
+  await page.mouse.up();
+  await reasoningSaveStarted;
+  assert.equal(saveRequests, beforeDrag + 1, 'Releasing the pointer commits exactly once');
+  assert.equal(await slider.isDisabled(), true);
+  assert.equal(await panel.isVisible(), true, 'Saving must preserve the popover');
+  holdSave = false;
+  finishSave!();
+  await page.waitForFunction(() => !document.querySelector<HTMLInputElement>('.reasoning-track input')?.disabled);
+  assert.equal(state.settings.provider.reasoning, 'low');
   await slider.focus();
   await page.keyboard.press('End');
   await page.waitForFunction(() =>
     document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('high'),
   );
   assert.equal(state.settings.provider.reasoning, 'high');
-  await reasoning.click();
+  assert.equal(await panel.isVisible(), true);
   await screenshot('reasoning-control-dark');
+  failSave = true;
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => {
+    const input = document.querySelector<HTMLInputElement>('.reasoning-track input');
+    return input && !input.disabled && input.getAttribute('aria-valuetext') === 'high';
+  });
+  assert.equal(state.settings.provider.reasoning, 'high', 'A failed save must restore the actual saved level');
+  assert.equal(await panel.isVisible(), true);
+  failSave = false;
+  const beforeKeyHold = saveRequests;
+  await slider.focus();
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(300);
+  assert.equal(saveRequests, beforeKeyHold, 'A held key must not save before the interaction finishes');
+  await page.keyboard.up('ArrowLeft');
+  await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('low'));
+  assert.equal(state.settings.provider.reasoning, 'low');
+  state.settings.provider.reasoningLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  service.broadcast('host-changed', {});
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.reasoning-track input')?.max === '6');
+  await slider.focus();
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('max'));
+  assert.equal(state.settings.provider.reasoning, 'max');
+  state.settings.provider.reasoningLevels = ['high'];
+  state.settings.provider.reasoning = 'high';
+  service.broadcast('host-changed', {});
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.reasoning-track input')?.max === '0');
+  assert.equal(await slider.isDisabled(), true, 'A single supported level must remain a valid disabled slider');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New conversation', exact: true }).first().click();
   const create = page.getByRole('dialog', { name: 'New conversation', exact: true });
@@ -371,9 +433,9 @@ try {
   await reasoning.click();
   assert.equal(
     await page
-      .locator('.reasoning-dust')
+      .locator('.reasoning-spectrum > span')
       .last()
-      .evaluate((el) => getComputedStyle(el).animationDuration),
+      .evaluate((el) => getComputedStyle(el).transitionDuration),
     '1e-05s',
   );
   await page.keyboard.press('Escape');
