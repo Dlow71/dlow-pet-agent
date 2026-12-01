@@ -6,6 +6,21 @@
 
 已完成内容、当前实现边界和后续待办的详细汇总见 [项目进展与后续计划](PROJECT_STATUS.md)。
 
+## 分支说明
+
+自 2026-12-01 起，`main` 为默认主分支，采用 Electron + TypeScript 宿主，包含原 `codex/ui-refresh` 的侧栏标签与完全访问浏览器权限修复。后续开发默认从 `main` 创建分支。
+
+| 分支 | 技术栈与用途 |
+| --- | --- |
+| `main` | 当前产品主线：Electron、React、独立 Node / Pi Runtime；日常开发与构建以此为准。 |
+| `codex/ui-refresh` | 本轮 Electron 界面和权限修复分支，其成果已纳入 `main`，保留作阶段参考。 |
+| `codex/electron-migration` | Electron 初次迁移完成时的基线，不含后续标签与浏览器授权修复。 |
+| `codex/tauri-preserved-20261201` | 迁移前完整 Tauri 2 / Rust 版本的保留分支，用于旧版对照与维护。 |
+| `codex/windows-macos` | 更早的 Tauri 跨平台开发分支，属于历史开发线，不代表当前产品版本。 |
+| `archive/pi-web-before-model-management-20261201` | 模型管理改造前的 Pi Web 历史快照，仅供追溯。 |
+
+历史分支不自动同步主线修复；不要将旧 Tauri 的构建、发布或更新配置直接用于 Electron 主线。
+
 ## v0.4 Electron 预览
 
 Tauri 版本保存在 `codex/tauri-preserved-20261201`，迁移在 `codex/electron-migration` 分支完成。Windows x64 已构建 NSIS 安装包，并对打包后的程序验证真实窗口、Pi 工具链、Word 生成与预览、取消、PTY 终端、提醒和网页隔离。macOS 已配置原生构建与 CI，尚未在本轮实机验收。完整记录见 [Electron 迁移与验收](docs/electron-migration.md)。
@@ -19,7 +34,7 @@ Tauri 版本保存在 `codex/tauri-preserved-20261201`，迁移在 `codex/electr
 - **技能工作流**：所有对话统一由 Pi Agent 执行。直接发送技能链接或名称，Pi 可通过现有文件与命令工具查找、下载、准备依赖，并在当前任务中重新发现和使用技能。设置 → 技能统一管理内置、自动发现和手动导入的技能，支持自动匹配、仅手动、停用、查看指令、刷新和移除恢复；仍可用 `/skill:名称 具体任务` 手动调用。脚本由现有命令工具执行，实际依赖与安装结果以执行反馈为准。见 [技能验证与范围](docs/skills-verification.md)。
 
 - **Office 与文本文件**：选择 DOCX、XLSX、PPTX、TXT、MD、CSV、JSON；在应用内预览文字/单元格；模型可修改 Word/PPT 文字、Excel 单元格，或按简单模板生成真实可编辑文件。结果另存副本，原文件保持不变。无需安装 Office、Python 或解析工具。
-- **专用浏览器**：随包内置固定 Playwright / Chrome for Testing 运行包，支持访问网页、读取内容、填写输入框、点击和滚动。使用独立浏览会话，不接管用户的日常浏览器。站点访问与写入按任务授权；提交、保存、删除等操作单独确认。密码由用户在浏览器中输入。
+- **专用浏览器**：随包内置固定 Playwright / Chrome for Testing 运行包，支持访问网页、读取内容、填写输入框、点击和滚动。使用独立浏览会话，不接管用户的日常浏览器。默认权限下，站点访问与写入按任务授权，提交、保存、删除等操作单独确认；完全访问下，已启用的浏览器工具无需重复授权，仍遵循用户任务范围和能力开关。密码由用户在浏览器中输入。
 - **Codex 电脑控制（实验性、Windows / macOS）**：Pi 按需连接已安装的官方 Computer Use 运行时，操作真实应用并向视觉模型返回截图。设置 → 内置工具中检测安装、开启并保存，每个任务另行授权；默认关闭。Windows 使用官方运行时的 MCP 接口，macOS 保留固定 0.7.1 社区适配器；不额外调用 Codex 模型、不分发官方运行时。安装要求与验证范围见 [接入与验证](docs/codex-computer-use.md)。
 - **桌面聊天升级**：复用固定上游版本的 ChatInput 与 MarkdownBody，提供模型选择、`@文件`、附件、输入历史与 `/compact`。新建时先打开草稿，首次发送才落成真实对话；支持归档、恢复和删除对话、移除工作空间。下拉菜单、弹窗和推理选择使用轻量动效，尊重系统和应用的减少动画设置。见 [本轮功能与验证](docs/workbench-enhancements.md)。
 - **可选账户**：密码、2FA 或账户访问令牌登录 New API，读取本人钱包及各份订阅的用量、剩余、到期和恢复信息。不登录仍可使用本地功能和自己的模型 API。模型 Key 限额可单独查询，未设 Key 上限不会被显示成无限钱包余额。
