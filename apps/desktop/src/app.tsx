@@ -7,7 +7,6 @@ import {
   Bell,
   Check,
   CheckCheck,
-  ChevronRight,
   CircleHelp,
   Clock3,
   Coffee,
@@ -24,7 +23,6 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
-  Square,
   Sun,
   X,
   Files,
@@ -32,7 +30,6 @@ import {
   Paperclip,
   FolderCode,
   PanelLeft,
-  RefreshCw,
 } from 'lucide-react';
 import type { Reminder, Asset, ProviderSettings } from '@dlow-pet/contracts';
 import { FileCards, FilePreview, ApprovalCards } from './components/product-panels';
@@ -44,6 +41,8 @@ import type { SettingsCategory } from './components/settings-page';
 import { ContextIndicator } from './components/context-indicator';
 import { skillUnavailable } from './components/skills-panel';
 import { ToolProgress } from './components/tool-progress';
+import { ConversationMessages } from './components/conversation-messages';
+import { ComposerOptions } from './components/composer-options';
 import { ComposerAttachments } from './components/composer-attachments';
 import { WorkspaceNavigation, ConversationWorkspace } from './components/workspace-navigation';
 import { ReasoningControl } from './components/reasoning-control';
@@ -51,7 +50,6 @@ import { AccessModeControl } from './components/access-mode-control';
 import { getModelProviders, reasoningLevels, selectProviderModel } from './model-providers';
 import {
   ChatInput,
-  MarkdownBody,
   useI18n,
   useTheme,
   type ChatInputHandle,
@@ -167,6 +165,13 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const [tab, setTab] = useState<Tab>('chat');
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategory | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const resize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
   const sidebarElement = useRef<HTMLElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -323,7 +328,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     <>
       <div
         hidden={settingsCategory !== null}
-        className={`app-shell ${panel ? 'compact-shell' : ''} ${sidebarOpen ? 'session-sidebar-open' : ''}`}
+        className={`app-shell ${panel ? 'compact-shell' : ''} ${sidebarOpen ? 'session-sidebar-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${sidePanel ? 'has-side-panel' : ''}`}
       >
         {sidebarOpen && (
           <button
@@ -336,11 +341,11 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
         {!panel && (
           <aside className="sidebar" id="workbench-sidebar" ref={sidebarElement}>
             <div className="activity-rail">
-              <div className="rail-brand">
-                <img src="/brand.png" alt="DLOWAPI" />
-              </div>
+              <button className="rail-brand" aria-current={tab === 'overview' ? 'page' : undefined} aria-label={t('Overview')} onClick={() => navigate('overview')}>
+                <img src="/brand.png" alt="DLOWAPI" /><strong>DLOWAPI</strong>
+              </button>
               <nav className="rail-primary" aria-label={t('Main navigation')}>
-                {navigation.slice(0, 4).map((item) => (
+                {navigation.slice(1, 4).map((item) => (
                   <button
                     key={item.id}
                     className={`rail-button ${tab === item.id ? 'active' : ''}`}
@@ -349,54 +354,12 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                     onClick={() => navigate(item.id)}
                   >
                     <item.icon size={20} strokeWidth={1.7} />
-                    <span className="rail-tooltip" aria-hidden="true">
-                      {t(item.label)}
-                    </span>
+                    <span className="rail-label">{t(item.id === 'chat' ? 'Chat' : item.id === 'workspace' ? 'Projects' : item.label)}</span>
                   </button>
                 ))}
               </nav>
-              <nav className="rail-utilities" aria-label={t('Tools and settings')}>
-                {navigation.slice(4).map((item) => (
-                  <button
-                    key={item.id}
-                    className={`rail-button ${tab === item.id ? 'active' : ''}`}
-                    aria-label={t(item.label)}
-                    aria-describedby={
-                      item.id === 'reminders' && pending.length > 0
-                        ? 'pending-reminder-count'
-                        : undefined
-                    }
-                    aria-current={tab === item.id ? 'page' : undefined}
-                    onClick={() => navigate(item.id)}
-                  >
-                    <item.icon size={20} strokeWidth={1.7} />
-                    <span className="rail-tooltip" aria-hidden="true">
-                      {t(item.label)}
-                    </span>
-                    {item.id === 'reminders' && pending.length > 0 && (
-                      <span className="rail-notification" id="pending-reminder-count">
-                        <span className="sr-only">{pending.length}</span>
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </nav>
-              <span className="rail-local" title={`${t('Saved locally')} · v${state.appVersion ?? '0.3.0'}`}>
-                <ShieldCheck size={16} strokeWidth={1.6} />
-                <span className="sr-only">{t('Saved locally')} · v{state.appVersion ?? '0.3.0'}</span>
-              </span>
             </div>
             <div className="session-pane">
-              <header className="session-pane-header">
-                <strong>DLOWAPI</strong>
-                <IconButton
-                  className="sidebar-dismiss"
-                  label={t('Hide navigation')}
-                  onClick={() => setSidebarOpen(false)}
-                >
-                  <X size={17} />
-                </IconButton>
-              </header>
               <WorkspaceNavigation
                 host={host}
                 onConversation={() => {
@@ -405,6 +368,36 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 }}
               />
             </div>
+            <nav className="rail-utilities" aria-label={t('Tools and settings')}>
+              {navigation.slice(4).map((item) => (
+                <button
+                  key={item.id}
+                  className={`rail-button ${tab === item.id ? 'active' : ''}`}
+                  aria-label={t(item.label)}
+                  aria-describedby={
+                    item.id === 'reminders' && pending.length > 0
+                      ? 'pending-reminder-count'
+                      : undefined
+                  }
+                  aria-current={tab === item.id ? 'page' : undefined}
+                  onClick={() => navigate(item.id)}
+                >
+                  <item.icon size={20} strokeWidth={1.7} />
+                  <span className="rail-tooltip" aria-hidden="true">
+                    {t(item.label)}
+                  </span>
+                  {item.id === 'reminders' && pending.length > 0 && (
+                    <span className="rail-notification" id="pending-reminder-count">
+                      <span className="sr-only">{pending.length}</span>
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+            <span className="rail-local" title={`${t('Saved locally')} · v${state.appVersion ?? '0.3.0'}`}>
+              <ShieldCheck size={16} strokeWidth={1.6} />
+              <span className="sr-only">{t('Saved locally')} · v{state.appVersion ?? '0.3.0'}</span>
+            </span>
           </aside>
         )}
         <div className="workspace">
@@ -420,10 +413,13 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <button
                   ref={sidebarToggle}
                   className="icon-button sidebar-mobile-toggle"
-                  aria-label={t('Open sidebar')}
-                  aria-expanded={sidebarOpen}
+                  aria-label={t(sidebarOpen || (!sidebarCollapsed && viewportWidth > 760 && !(sidePanel && viewportWidth < 1280)) ? 'Hide navigation' : 'Open sidebar')}
+                  aria-expanded={sidebarOpen || (!sidebarCollapsed && viewportWidth > 760 && !(sidePanel && viewportWidth < 1280))}
                   aria-controls="workbench-sidebar"
-                  onClick={() => setSidebarOpen(true)}
+                  onClick={() => {
+                    if (viewportWidth <= 760 || (sidePanel && viewportWidth < 1280)) setSidebarOpen(value => !value);
+                    else setSidebarCollapsed(value => !value);
+                  }}
                 >
                   <PanelLeft size={18} />
                 </button>
@@ -433,27 +429,20 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   <img className="tiny-brand" src="/brand.png" alt="DLOWAPI" />
                   <strong>DLOWAPI</strong>
                 </>
-              ) : (
+              ) : tab === 'chat' ? (
                 <>
-                  <span className="breadcrumb-section">
-                    {t(navigation.find((item) => item.id === tab)!.label)}
-                  </span>
-                  {tab === 'chat' && (
-                    <>
-                      <ChevronRight size={13} />
-                      <strong title={currentSession?.title}>
-                        {currentSession?.title || t('New conversation')}
-                      </strong>
-                    </>
-                  )}
+                  <ConversationWorkspace host={host} onInspect={() => navigate('workspace')} />
+                  <span className="topbar-slash" aria-hidden="true">/</span>
+                  <strong title={currentSession?.title}>{currentSession?.title || t('New conversation')}</strong>
                 </>
+              ) : (
+                <strong>{t(navigation.find(item => item.id === tab)!.label)}</strong>
               )}
             </div>
             <div className="topbar-right">
-              <span className={`runtime-pill ${state.runtime.state}`}>
-                <span className="status-dot" />
-                {t(runtimeLabels[state.runtime.state])}
-              </span>
+              {['starting', 'failed'].includes(state.runtime.state) && <span className={`runtime-pill ${state.runtime.state}`}>
+                <span className="status-dot" />{t(runtimeLabels[state.runtime.state])}
+              </span>}
               {panel ? (
                 <IconButton
                   label={t('Open workbench')}
@@ -1053,46 +1042,16 @@ function Chat({
     }
   };
   return (
-    <div className="chat-layout">
-      <ConversationWorkspace host={host} onInspect={openWorkspace} />
+    <div className={`chat-layout ${!session?.messages.length ? 'is-empty' : ''}`} data-running={busy || sending} data-activity={state.approvals.length ? 'waiting' : host.activity}>
+
       <ApprovalCards host={host} />
       <ToolProgress host={host} />
       <div className="message-list" aria-live="polite">
         {!session?.messages.length && (
           <div className="chat-welcome">
-            <div className="welcome-brand">
-              <img src="/brand.png" alt="DLOWAPI" />
-            </div>
+            <div className="welcome-brand"><img src="/brand.png" alt="DLOWAPI" /><span>{t('Your personal workspace')}</span></div>
             <h1>{t('What would you like to work on?')}</h1>
             <p>{t('Explore a project, work with documents, or ask a question.')}</p>
-            <div className="welcome-suggestions">
-              {[
-                {
-                  label: 'Explore a project',
-                  text: 'Help me understand this project and suggest a useful next step.',
-                  icon: FolderCode,
-                },
-                {
-                  label: 'Draft a document',
-                  text: 'Help me draft a document. Ask me what it is for first.',
-                  icon: Files,
-                },
-                {
-                  label: 'Work through an idea',
-                  text: 'Help me think through an idea, one question at a time.',
-                  icon: Sparkles,
-                },
-              ].map((suggestion) => (
-                <button
-                  key={suggestion.label}
-                  onClick={() => input.current?.setText(t(suggestion.text))}
-                >
-                  <suggestion.icon size={16} />
-                  <span>{t(suggestion.label)}</span>
-                  <ArrowRight size={14} />
-                </button>
-              ))}
-            </div>
             {!configured && (
               <button className="button" onClick={() => openSettings('model')}>
                 <Settings2 size={15} />
@@ -1101,46 +1060,9 @@ function Chat({
             )}
           </div>
         )}
-        {session?.messages
-          .filter((message) => message.text || message.status === 'streaming')
-          .map((message) => (
-            <article
-              key={message.id}
-              className={`message message-${message.role} ${message.status === 'failed' ? 'message-error' : ''}`}
-            >
-              {message.role !== 'assistant' && (
-                <span className="message-avatar">
-                  {message.role === 'tool' ? <Command size={15} /> : <span>{t('You')}</span>}
-                </span>
-              )}
-              <div className="message-content">
-                {message.role !== 'assistant' && (
-                  <div className="message-author">
-                    {t(message.role === 'tool' ? 'Local tool' : 'You')}
-                  </div>
-                )}
-                <div className="message-text">
-                  {message.role === 'tool' ? (
-                    <details className="tool-details">
-                      <summary>{t('Local tool')}</summary>
-                      <pre>{message.text}</pre>
-                    </details>
-                  ) : message.role === 'assistant' && message.text ? (
-                    <MarkdownBody
-                      className="desktop-chat-markdown"
-                      isStreaming={message.status === 'streaming'}
-                      cwd={session?.workspace?.root}
-                      onOpenLink={(href, options) => { void openLink(href, options?.external); }}
-                    >
-                      {message.text}
-                    </MarkdownBody>
-                  ) : (
-                    message.text || <span className="thinking-dots">•••</span>
-                  )}
-                </div>
-              </div>
-            </article>
-          ))}
+        <ConversationMessages messages={session?.messages ?? []} host={host} cwd={session?.workspace?.root}
+          onOpenLink={(href, options) => { void openLink(href, options?.external); }}
+          onEdit={text => { input.current?.setText(text); input.current?.focus(); }} />
         <div ref={end} />
       </div>
       {state.run?.sessionId === state.activeSessionId && state.run.error && (
@@ -1167,15 +1089,7 @@ function Chat({
                   ? 'Using a local tool…'
                   : 'Thinking…',
             )}
-            <button
-              className="text-button"
-              onClick={() => {
-                void host.act('cancel_run').catch(() => {});
-              }}
-            >
-              <Square size={11} />
-              {t('Stop task')}
-            </button>
+
           </div>
         )}
         <fieldset
@@ -1218,18 +1132,13 @@ function Chat({
               ref={input}
               hostManaged
               hostAttachmentCount={selectedFiles.length}
-              hostStatus={
-                <ContextIndicator
-                  usage={session?.contextUsage}
-                  provider={state.settings.provider}
-                  busy={busy || sending || modelSwitching || uploading || importing}
-                  active={active}
-                  sessionId={state.activeSessionId}
-                  onCompact={() => {
-                    void send('/compact', false);
-                  }}
-                />
-              }
+              hostStatus={<>
+                <ContextIndicator usage={session?.contextUsage} provider={state.settings.provider}
+                  busy={busy || sending || modelSwitching || uploading || importing} active={active}
+                  sessionId={state.activeSessionId} onCompact={() => { void send('/compact', false); }} />
+                <ComposerOptions loading={modelLoading} disabled={!configured || busy || sending || modelSwitching}
+                  onRefresh={() => void loadModels()} onSettings={() => openSettings('model')} />
+              </>}
               ariaLabel={t('Message')}
               placeholder={t('Message DLOWAPI…')}
               draftKey={draftKey}
@@ -1269,9 +1178,6 @@ function Chat({
                 .filter((message) => message.role === 'user')
                 .map((message) => message.text)
                 .reverse()}
-              onCompact={() => {
-                void send('/compact', false);
-              }}
               onBuiltinCommand={async (message) => {
                 const name = message.trim();
                 if (name === '/settings' || name === '/model') {
@@ -1313,17 +1219,9 @@ function Chat({
             />
           </div>
         </fieldset>
-        <div className="composer-footer">
+        <div className="composer-footer" data-uploading={uploading || importing}>
           <div className="composer-footer-actions">
           <AccessModeControl host={host} disabled={busy || sending || modelSwitching} above />
-          <button
-            className="text-button"
-            disabled={modelLoading || !configured || busy || sending || modelSwitching}
-            onClick={() => void loadModels()}
-          >
-            <RefreshCw size={13} className={modelLoading ? 'spin' : ''} />
-            {t('Refresh models')}
-          </button>
           </div>
           <span>
             {uploading || importing
@@ -1331,6 +1229,15 @@ function Chat({
               : t('Enter to send · Shift+Enter for a new line')}
           </span>
         </div>
+        {!session?.messages.length && <div className="welcome-suggestions">
+          {[
+            { label: 'Explore a project', detail: 'Find a useful next step', text: 'Help me understand this project and suggest a useful next step.', icon: FolderCode },
+            { label: 'Draft a document', detail: 'Give your thoughts a shape', text: 'Help me draft a document. Ask me what it is for first.', icon: Files },
+            { label: 'Work through an idea', detail: 'Think it through together', text: 'Help me think through an idea, one question at a time.', icon: Sparkles },
+          ].map(item => <button key={item.label} aria-label={t(item.label)} onClick={() => { input.current?.setText(t(item.text)); input.current?.focus(); }}>
+            <item.icon size={18} strokeWidth={1.6}/><span><strong>{t(item.label)}</strong><small>{t(item.detail)}</small></span><ArrowRight size={14}/>
+          </button>)}
+        </div>}
       </div>
     </div>
   );

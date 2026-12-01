@@ -524,6 +524,13 @@ test('real host-to-Pi-to-provider conversation creates one durable reminder, ded
     assert(
       snapshot.sessions.some((s) => s.messages.some((m) => m.text.includes('Reminder saved.'))),
     );
+    const toolMessages = snapshot.sessions.find(s => s.id === sessionId)!.messages.filter(m => m.role === 'tool');
+    assert.equal(toolMessages.length, 1, 'Tool start and result must resolve to one durable row');
+    assert.equal(toolMessages[0].tool?.name, 'create_reminder');
+    assert.equal(toolMessages[0].tool?.status, 'completed');
+    assert.equal(typeof toolMessages[0].tool?.startedAt, 'number');
+    assert.equal(typeof toolMessages[0].tool?.completedAt, 'number');
+    assert((toolMessages[0].tool!.completedAt! - toolMessages[0].tool!.startedAt!) >= 0);
     assert(!JSON.stringify(snapshot).includes('fixture-provider-key'));
     await host.command('send_message', args);
     assert.equal(calls, 2);
@@ -536,6 +543,8 @@ test('real host-to-Pi-to-provider conversation creates one durable reminder, ded
     await new Promise((r) => setTimeout(r, 100));
     host = new Host(root, resources, 'test', native, new Credentials(root, fixture.store));
     assert.equal(host.store.reminders().length, 1);
+    assert.deepEqual(host.snapshot().sessions.find(s => s.id === sessionId)!.messages.find(m => m.role === 'tool')?.tool, toolMessages[0].tool,
+      'Execution metadata must survive a real host restart');
     assert(
       host
         .snapshot()

@@ -22,6 +22,7 @@ declare module 'pi-web/components' {
     showTimestamp?: boolean;
   }>;
   export interface ChatInputHandle {
+    focus: () => void;
     setText: (value: string) => void;
     restoreSubmission: (text: string, images?: undefined, targetDraftKey?: string) => void;
   }

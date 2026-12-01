@@ -61,8 +61,14 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(await service.open());
   const websiteLink=page.getByRole('link',{name:'Website',exact:true});
-  for(const modifier of ['Control','Meta'] as const) {
+  // macOS Control-click is a native context-menu gesture, not a link click.
+  const modifiers = process.platform === 'darwin' ? ['Meta'] as const : ['Control','Meta'] as const;
+  for(const modifier of modifiers) {
+    const count = opened.length;
     await websiteLink.click({modifiers:[modifier]});
+    const deadline = Date.now() + 5000;
+    while (opened.length === count && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(opened.length, count + 1, 'The modified click must reach the host');
     await page.getByText('Opening page…',{exact:true}).waitFor({state:'hidden'});
     assert.equal(await page.locator('.workbench-side-panel').count(),0,'Modified links must not open the side browser');
     assert.equal(opened.at(-1).external,true);

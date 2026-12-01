@@ -1,0 +1,261 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronRight,
+  Circle,
+  Copy,
+  FilePenLine,
+  FileSearch,
+  Globe,
+  LoaderCircle,
+  Pencil,
+  Search,
+  Terminal,
+  TriangleAlert,
+  Wrench,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { ChatMessage } from '@dlow-pet/contracts';
+import { MarkdownBody } from 'pi-web/components';
+import type { Host } from '../use-host';
+
+const toolLabels: Record<string, [string, typeof Wrench]> = {
+  read: ['Read file', FileSearch],
+  read_workspace_file: ['Read file', FileSearch],
+  write: ['Write file', FilePenLine],
+  edit: ['Edit file', FilePenLine],
+  bash: ['Run command', Terminal],
+  powershell: ['Run command', Terminal],
+  browser_open: ['Open page', Globe],
+  browser_navigate: ['Open page', Globe],
+  web_search: ['Search the web', Search],
+  search: ['Search', Search],
+  create_reminder: ['Save reminder', Wrench],
+};
+
+function durationOf(message: ChatMessage): number | undefined {
+  const tool = message.tool;
+  return (
+    tool?.durationMs ??
+    (tool?.startedAt != null && tool.completedAt != null
+      ? Math.max(0, tool.completedAt - tool.startedAt)
+      : undefined)
+  );
+}
+
+function ToolGroup({
+  messages,
+  live,
+  run,
+}: {
+  messages: ChatMessage[];
+  live: Host['tool'];
+  run: NonNullable<Host['state']>['run'];
+}) {
+  const { t } = useTranslation();
+  const statusOf = (message: ChatMessage) => {
+    const status = message.tool?.status ?? (message.status === 'failed' ? 'failed' : 'unknown');
+    return status === 'running' &&
+      (!run ||
+        !['starting', 'running'].includes(run.status) ||
+        (message.tool?.runId && message.tool.runId !== run.id))
+      ? 'interrupted'
+      : status;
+  };
+  const running = messages.filter((message) => statusOf(message) === 'running').length;
+  const failed = messages.filter(
+    (message) => message.tool?.status === 'failed' || message.status === 'failed',
+  ).length;
+  const done = messages.filter((message) => message.tool?.status === 'completed').length;
+  const timed = messages.every((message) => durationOf(message) != null);
+  const duration = timed
+    ? messages.reduce((sum, message) => sum + durationOf(message)!, 0)
+    : undefined;
+  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} ${t('sec')}`;
+  return (
+    <details className="tool-group" data-running={running > 0} data-failed={failed > 0}>
+      <summary>
+        {running ? (
+          <LoaderCircle size={15} className="spin" />
+        ) : failed ? (
+          <TriangleAlert size={15} />
+        ) : (
+          <Wrench size={15} />
+        )}
+        <span className="tool-group-title">
+          {t('{{count}} tool calls', { count: messages.length })}
+        </span>
+        {running > 0 && (
+          <span className="tool-group-status">
+            {t('{{running}} running · {{done}} completed', { running, done })}
+          </span>
+        )}
+        {failed > 0 && (
+          <span className="tool-group-failure">{t('{{count}} failed', { count: failed })}</span>
+        )}
+        {duration != null && <time title={t('Total tool time')}>{seconds(duration)}</time>}
+        <ChevronRight size={14} className="tool-group-chevron" />
+      </summary>
+      <div className="tool-steps">
+        {messages.map((message) => {
+          const tool = message.tool;
+          const status = statusOf(message);
+          const [label, Icon] = toolLabels[tool?.name ?? ''] ?? [
+            tool?.name ?? 'Local tool',
+            Wrench,
+          ];
+          const output =
+            status === 'running' && live && live.callId === tool?.callId && live.output
+              ? live.output
+              : message.text;
+          const snippet = output
+            .trim()
+            .split('\n')
+            .find((line) => line.trim())
+            ?.slice(0, 120);
+          const elapsed = durationOf(message);
+          return (
+            <details className="tool-step" data-status={status} key={message.id}>
+              <summary>
+                <span className="tool-step-status">
+                  {status === 'running' ? (
+                    <LoaderCircle size={13} className="spin" />
+                  ) : status === 'failed' ? (
+                    <TriangleAlert size={13} />
+                  ) : status === 'completed' ? (
+                    <Check size={13} />
+                  ) : (
+                    <Circle size={11} />
+                  )}
+                </span>
+                <Icon size={14} />
+                <strong title={tool?.name}>{t(label)}</strong>
+                <span className="tool-step-snippet">
+                  {snippet ||
+                    t(
+                      status === 'running'
+                        ? 'Working…'
+                        : status === 'interrupted'
+                          ? 'Interrupted'
+                          : 'Saved output',
+                    )}
+                </span>
+                {elapsed != null && <time>{seconds(elapsed)}</time>}
+                <ChevronRight size={12} />
+              </summary>
+              <pre>
+                {output || t(status === 'running' ? 'Waiting for output…' : 'No text output')}
+              </pre>
+            </details>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+export function ConversationMessages({
+  messages,
+  host,
+  cwd,
+  onOpenLink,
+  onEdit,
+}: {
+  messages: ChatMessage[];
+  host: Host;
+  cwd?: string;
+  onOpenLink: (href: string, options?: { external: boolean }) => void;
+  onEdit?: (text: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [copied, setCopied] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => setCopied(''), [host.state?.activeSessionId]);
+  const visible = messages.filter(
+    (message) => message.text || message.role === 'tool' || message.status === 'streaming',
+  );
+  const groups: ChatMessage[][] = [];
+  for (const message of visible) {
+    const previous = groups.at(-1);
+    if (message.role === 'tool' && previous?.[0].role === 'tool') previous.push(message);
+    else groups.push([message]);
+  }
+  const copy = async (message: ChatMessage) => {
+    try {
+      await navigator.clipboard.writeText(message.text);
+      setCopied(message.id);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(''), 1800);
+    } catch {
+      host.setError(t('Could not copy the message.'));
+    }
+  };
+  return groups.map((group) => {
+    const message = group[0];
+    if (message.role === 'tool')
+      return (
+        <ToolGroup
+          key={message.id}
+          messages={group}
+          live={host.tool}
+          run={host.state?.run ?? null}
+        />
+      );
+    return (
+      <article
+        key={message.id}
+        className={`message message-${message.role} ${message.status === 'failed' ? 'message-error' : ''}`}
+      >
+        <div className="message-content">
+          <div className="message-text">
+            {message.role === 'assistant' && message.text ? (
+              <MarkdownBody
+                className="desktop-chat-markdown"
+                isStreaming={message.status === 'streaming'}
+                cwd={cwd}
+                onOpenLink={onOpenLink}
+              >
+                {message.text}
+              </MarkdownBody>
+            ) : (
+              message.text || (
+                <span className="thinking-dots" aria-label={t('Thinking…')}>
+                  •••
+                </span>
+              )
+            )}
+          </div>
+          {message.text && message.status !== 'streaming' && (
+            <div className="message-actions">
+              <button
+                type="button"
+                aria-label={t(copied === message.id ? 'Copied' : 'Copy message')}
+                title={t(copied === message.id ? 'Copied' : 'Copy message')}
+                onClick={() => void copy(message)}
+              >
+                {copied === message.id ? <Check size={14} /> : <Copy size={14} />}
+              </button>
+              {message.role === 'user' && onEdit && (
+                <button
+                  type="button"
+                  aria-label={t('Edit message')}
+                  title={t('Edit message')}
+                  onClick={() => onEdit(message.text)}
+                >
+                  <Pencil size={14} />
+                </button>
+              )}
+              <time dateTime={new Date(message.createdAt).toISOString()}>
+                {new Intl.DateTimeFormat(i18n.language === 'zh' ? 'zh-CN' : 'en-US', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }).format(message.createdAt)}
+              </time>
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  });
+}

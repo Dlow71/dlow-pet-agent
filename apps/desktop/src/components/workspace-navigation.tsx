@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Plus,
   SquarePen,
+  Search,
   Trash2,
   X,
 } from 'lucide-react';
@@ -42,6 +43,9 @@ export function WorkspaceNavigation({
           .map((workspace) => workspace.id),
       ),
   );
+  const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  const term = query.trim().toLocaleLowerCase();
   const [creating, setCreating] = useState(false);
   const [dialog, setDialog] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -71,6 +75,9 @@ export function WorkspaceNavigation({
   }, [state.activeSessionId, active?.workspace?.id]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && search.current?.getClientRects().length) {
+        event.preventDefault(); search.current.focus(); return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') {
         event.preventDefault();
         setSelected(active?.workspace?.id ?? '');
@@ -169,6 +176,10 @@ export function WorkspaceNavigation({
         {t('New conversation')}
         <span aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ N' : 'Ctrl N'}</span>
       </button>
+      <label className="session-search"><Search size={14}/><input ref={search} type="search" aria-label={t('Search conversations')}
+        placeholder={t('Search conversations')} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query) { setQuery(''); event.stopPropagation(); } }}/>
+        {!query && <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>}
+      </label>
       <div className="project-list-heading">
         <span>{t('Workspaces')}</span>
         <button
@@ -182,13 +193,16 @@ export function WorkspaceNavigation({
         </button>
       </div>
       <div className="project-groups">
+        {term && !state.sessions.some(session => !session.isDraft && (session.title.toLocaleLowerCase().includes(term) || (session.workspace?.name ?? t('Personal conversations')).toLocaleLowerCase().includes(term))) && <p className="session-search-empty">{t('No matching conversations')}</p>}
         {[...workspaces, null].map((workspace) => {
           const id = workspace?.id ?? 'general';
           const sessions = state.sessions.filter((session) => !session.isDraft && (
             workspace ? session.workspace?.id === workspace.id : !session.workspace
           ));
-          const expanded = !collapsed.has(id);
-          const name = workspace?.name ?? t('Conversations without a project');
+          const name = workspace?.name ?? t('Personal conversations');
+          const matches = sessions.filter(session => !term || name.toLocaleLowerCase().includes(term) || session.title.toLocaleLowerCase().includes(term));
+          if (term && !matches.length) return null;
+          const expanded = !!term || !collapsed.has(id);
           return (
             <section
               className={`project-group ${active?.workspace?.id === workspace?.id ? 'current' : ''}`}
@@ -228,7 +242,7 @@ export function WorkspaceNavigation({
               </div>
               {expanded && (
                 <div className="project-conversations">
-                  {sessions.map((session) => (
+                  {matches.map((session) => (
                     <div
                       className={`conversation-row ${session.id === state.activeSessionId ? 'selected' : ''}`}
                       key={session.id}
@@ -506,16 +520,12 @@ export function ConversationWorkspace({ host, onInspect }: { host: Host; onInspe
             }
           }}
         >
-          <span>{options[selected].name}</span>
+          <span>{workspace?.name ?? t('Personal workspace')}</span>
           <ChevronDown size={13} />
         </button>
         {open && (
-          <div
-            id="conversation-workspace-options"
-            className="workspace-picker-menu"
-            role="listbox"
-            aria-label={t('Conversation workspace')}
-          >
+          <div className="workspace-picker-menu">
+            <div id="conversation-workspace-options" role="listbox" aria-label={t('Conversation workspace')}>
             {options.map((item, index) => (
               <button
                 type="button"
@@ -534,22 +544,10 @@ export function ConversationWorkspace({ host, onInspect }: { host: Host; onInspe
                 {item.id === (workspace?.id ?? '') && <Check size={14} />}
               </button>
             ))}
+            </div><div className="workspace-picker-actions"><button className="text-button" onClick={() => { setOpen(false); onInspect(); }}><FolderPlus size={14}/>{t(workspace ? 'Project files' : 'Add workspace')}</button></div>
           </div>
         )}
       </div>
-      {workspace && (
-        <>
-          <button className="text-button" onClick={onInspect}>
-            {t('Project files')}
-          </button>
-          <small>{t(workspace.commands ? 'Commands enabled' : 'File editing enabled')}</small>
-        </>
-      )}
-      {!workspace && (
-        <button className="text-button" onClick={onInspect}>
-          {t('Add workspace')}
-        </button>
-      )}
     </div>
   );
 }

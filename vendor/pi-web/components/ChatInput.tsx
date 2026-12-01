@@ -2387,7 +2387,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         )}
 
         {/* Main input */}
-        <div style={{ position: "relative", minWidth: 0 }}>
+        <div className="chat-composer-editor" style={{ position: "relative", minWidth: 0 }}>
           {historyMenuOpen && !extensionUiOpen && inputHistory.length > 0 && (
             <div
               ref={historyMenuRef}
@@ -2986,6 +2986,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             </div>
           ) : (
             <button
+              className="chat-composer-send"
               onClick={handleSend}
               disabled={!value.trim() && !attachedImages.length && !(hostManaged && hostAttachmentCount)}
               title={t("chat.send")}
@@ -3012,7 +3013,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 <line x1="2" y1="7" x2="11" y2="7" />
                 <polyline points="7.5 3 12 7 7.5 11" />
               </svg>
-              {!isMobile && t("chat.send")}
+              {!isMobile && <span className="chat-composer-send-label">{t("chat.send")}</span>}
             </button>
           )}
           </div>
@@ -3059,13 +3060,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               }}
             >
               <svg width={isMobile ? 18 : 15} height={isMobile ? 18 : 15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                {hostManaged ? <path d="M21 11.5 12.5 20a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.5-8.5"/> : <><rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
                 <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
+                <polyline points="21 15 16 10 5 21" /></>}
               </svg>
             </button>
             {/* Model selector - visible always, busy while a switch is pending; a switch during a run applies from its next request */}
-            {hostStatus}
             {(modelOptions.length > 0 || model || modelError) && onModelChange && (
               <ModelSelector
                 options={modelOptions}
@@ -3086,7 +3086,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           {!isMobile && <div style={{ flex: 1 }} />}
 
           {/* RIGHT: thinking + tools preset + compact + sound (idle) | Stop + sound (streaming) */}
-          <div ref={controlsMenuRef} style={{
+          <div className="chat-composer-trailing" ref={controlsMenuRef} style={{
             flex: "0 0 auto",
             display: "flex",
             alignItems: "center",
@@ -3137,7 +3137,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 {t("chat.moreControls")}
               </button>
             )}
-            <div style={{
+            <div className="chat-composer-trailing-content" style={{
               display: isMobile ? (controlsMenuOpen ? "flex" : "none") : "flex",
               alignItems: "center",
               gap: isMobile ? 1 : 2,
@@ -3342,6 +3342,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </div>
             )}
 
+            {hostStatus}
             {(!isStreaming || isCompacting) && onCompact && (
               <div>
                 <button
@@ -3384,6 +3385,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
             {isStreaming && (
               <button
+                className="chat-composer-stop"
+                aria-label={t("chat.stopAgent")}
                 onClick={onAbort}
                  title={t("chat.stopAgent")}
                 style={{

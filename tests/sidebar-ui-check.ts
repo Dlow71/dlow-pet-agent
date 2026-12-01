@@ -212,13 +212,13 @@ try {
       .count(),
     0,
   );
-  const rail = page.locator('.activity-rail');
+  const rail = page.locator('.sidebar');
   const projects = page.locator('.project-groups');
   const geometry = await page.evaluate(() => {
     const box = (selector: string) =>
       document.querySelector(selector)!.getBoundingClientRect().toJSON();
     return {
-      rail: box('.activity-rail'),
+      sidebar: box('.sidebar'),
       pane: box('.session-pane'),
       groups: box('.project-groups'),
     };
@@ -226,17 +226,16 @@ try {
   console.log('Sidebar geometry:', JSON.stringify(geometry));
   await mkdir(resolve('.local/screenshots'), { recursive: true });
   await page.screenshot({ path: resolve('.local/screenshots/sidebar-rail-initial.png') });
-  assert.equal(geometry.rail.width, 60);
-  assert.ok(geometry.pane.x >= geometry.rail.right);
+  assert.equal(geometry.sidebar.width, 252);
+  assert.ok(geometry.pane.x >= geometry.sidebar.x);
   assert.ok(
-    geometry.groups.y < 190,
-    'Projects should start near the top, clear of utility navigation',
+    geometry.groups.y < 220,
+    'Search and navigation should leave projects near the top',
   );
-  assert.ok(geometry.groups.height > 650, 'Projects own most of the sidebar height');
-  assert.equal(await rail.getByRole('button').count(), 8);
+  assert.ok(geometry.groups.height > 640, 'Projects own most of the sidebar height');
+  assert.equal(await rail.locator('.rail-button').count(), 7);
   const home = rail.getByRole('button', { name: 'Overview', exact: true });
-  await home.hover();
-  assert.equal(await home.locator('.rail-tooltip').isVisible(), true);
+  assert.equal(await home.isVisible(), true);
   await home.click();
   assert.equal(await home.getAttribute('aria-current'), 'page');
   await rail.getByRole('button', { name: 'Conversations', exact: true }).click();
@@ -410,7 +409,7 @@ try {
     await page.setViewportSize(viewport);
     const mobile = viewport.width < 761;
     if (mobile) {
-      const toggle = page.getByRole('button', { name: '打开侧栏', exact: true });
+      const toggle = page.locator('.sidebar-mobile-toggle');
       await toggle.click();
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
       await page.screenshot({ path: resolve('.local/screenshots/sidebar-rail-mobile.png') });
@@ -419,7 +418,7 @@ try {
       await page.keyboard.press('Shift+Tab');
       assert.ok(
         await page
-          .locator('.archived-link')
+          .getByRole('button', { name: '设置', exact: true })
           .evaluate((element) => element === document.activeElement),
       );
       await page.keyboard.press('Tab');
@@ -437,7 +436,7 @@ try {
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
-  await page.getByRole('button', { name: '打开侧栏', exact: true }).click();
+  await page.locator('.sidebar-mobile-toggle').click();
   await page.setViewportSize({ width: 900, height: 420 });
   await page.locator('.session-sidebar-open').waitFor({ state: 'hidden' });
   assert.ok(

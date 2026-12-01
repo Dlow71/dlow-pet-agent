@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
-import { mkdir, writeFile, cp } from 'node:fs/promises';
+import { mkdir, writeFile, cp, chmod } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { realpath } from 'node:fs/promises';
 const root = resolve(import.meta.dir, '..'),
@@ -16,10 +17,23 @@ await build({
   external: ['node-pty', 'koffi'],
 });
 const ptySource = await realpath(resolve(desktop, 'node_modules/node-pty'));
-await cp(ptySource, resolve(desktop, 'resources/node_modules/node-pty'), {
+const ptyOutput = resolve(desktop, 'resources/node_modules/node-pty');
+await cp(ptySource, ptyOutput, {
   recursive: true,
   filter: (path) => !path.endsWith('.pdb') && !path.includes('/src/') && !path.includes('\\src\\'),
 });
+// The npm prebuild archive can contain a non-executable macOS spawn helper.
+// Repair the bundled copy so both development and installed PTYs can launch.
+if (process.platform !== 'win32') {
+  for (const directory of [
+    'build/Release',
+    'build/Debug',
+    `prebuilds/${process.platform}-${process.arch}`,
+  ]) {
+    const helper = resolve(ptyOutput, directory, 'spawn-helper');
+    if (existsSync(helper)) await chmod(helper, 0o755);
+  }
+}
 await build({
   entryPoints: [resolve(desktop, 'electron/main.ts')],
   outfile: resolve(out, 'main.mjs'),

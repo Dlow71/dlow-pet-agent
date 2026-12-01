@@ -192,7 +192,7 @@ export function ContextIndicator({
               transform="rotate(-90 16 16)"
             />
           )}
-        </svg>
+        </svg><span className="context-percentage">{percentage}</span>
       </button>
       {open &&
         active &&

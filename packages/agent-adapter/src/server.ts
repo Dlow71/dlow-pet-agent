@@ -2,6 +2,7 @@ import { Agent, type AgentMessage, type AgentTool } from '@earendil-works/pi-age
 import type { ImageContent, Model } from '@earendil-works/pi-ai';
 import { createProviderTransport } from './provider-transport';
 import { TemporaryChat } from './temporary-chat';
+import { findToolMessage, finishToolMessage, interruptToolMessages } from './tool-history';
 import type {
   ChatMessage,
   ContextUsage,
@@ -113,6 +114,7 @@ function loadSession(id: string): SessionDocument {
       throw new Error(
         'This conversation requires a newer application; its original file has been preserved.',
       );
+    if (active?.sessionId !== id) interruptToolMessages(document.messages);
     for (const [id, request] of Object.entries(document.requests)) {
       if (request.status === 'running' && active?.runId !== id) request.status = 'interrupted';
     }
@@ -564,7 +566,11 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       if (!('content' in event.message)) return;
       const role = event.message.role === 'toolResult' ? 'tool' : event.message.role;
       if (role !== 'user' && role !== 'assistant' && role !== 'tool') return;
-      currentMessageId = randomUUID();
+      const toolCallId = event.message.role === 'toolResult' ? event.message.toolCallId : undefined;
+      const priorTool = toolCallId
+        ? findToolMessage(document.messages, toolCallId, runId)
+        : undefined;
+      currentMessageId = priorTool?.id ?? randomUUID();
       const text =
         typeof event.message.content === 'string'
           ? event.message.content
@@ -576,10 +582,25 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         id: currentMessageId,
         role,
         text,
-        createdAt: Date.now(),
+        createdAt: priorTool?.createdAt ?? Date.now(),
         status: role === 'assistant' ? 'streaming' : 'committed',
+        ...(event.message.role === 'toolResult'
+          ? {
+              tool: {
+                ...(priorTool?.tool ?? {
+                  callId: event.message.toolCallId,
+                  name: event.message.toolName,
+                  status: event.message.isError ? 'failed' as const : 'completed' as const,
+                }),
+                ...(typeof event.message.durationMs === 'number' && Number.isFinite(event.message.durationMs)
+                  ? { durationMs: Math.max(0, event.message.durationMs) }
+                  : {}),
+              },
+            }
+          : {}),
       };
-      document.messages.push(message);
+      if (priorTool) Object.assign(priorTool, message);
+      else document.messages.push(message);
       if (role === 'user' && !document.title) document.title = text.slice(0, 36);
       persist(document, apiKey);
       emit('message.started', { message }, sessionId, runId);
@@ -610,7 +631,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
                 .filter((part) => part.type === 'text')
                 .map((part) => part.text)
                 .join('\n');
-        message.status = 'committed';
+        message.status = message.tool?.status === 'failed' ? 'failed' : 'committed';
         if (event.message.role === 'assistant' && event.message.stopReason === 'error') {
           message.status = 'failed';
           message.text = cleanError(event.message.errorMessage ?? 'Model request failed');
@@ -619,7 +640,24 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         emit('message.committed', { message }, sessionId, runId);
       }
     }
-    if (event.type === 'tool_execution_start')
+    if (event.type === 'tool_execution_start') {
+      const message: ChatMessage = {
+        id: randomUUID(),
+        role: 'tool',
+        text: '',
+        createdAt: Date.now(),
+        status: 'committed',
+        tool: {
+          callId: event.toolCallId,
+          runId,
+          name: event.toolName,
+          startedAt: Date.now(),
+          status: 'running',
+        },
+      };
+      document.messages.push(message);
+      persist(document, apiKey);
+      emit('message.started', { message }, sessionId, runId);
       emit(
         'tool.started',
         {
@@ -630,6 +668,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         sessionId,
         runId,
       );
+    }
     if (event.type === 'tool_execution_update')
       emit(
         'tool.progress',
@@ -646,13 +685,25 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         sessionId,
         runId,
       );
-    if (event.type === 'tool_execution_end')
+    if (event.type === 'tool_execution_end') {
+      const message = finishToolMessage(
+        document.messages,
+        event.toolCallId,
+        event.isError ? 'failed' : 'completed',
+        Date.now(),
+        runId,
+      );
+      if (message) {
+        persist(document, apiKey);
+        emit('message.committed', { message }, sessionId, runId);
+      }
       emit(
         event.isError ? 'tool.failed' : 'tool.completed',
         { toolCallId: event.toolCallId, toolName: event.toolName },
         sessionId,
         runId,
       );
+    }
   });
   emit('run.started', {}, sessionId, runId);
   try {
@@ -733,6 +784,11 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     persist(document, apiKey);
     emit(`run.${status}`, { error: message }, sessionId, runId);
   } finally {
+    const interrupted = interruptToolMessages(document.messages);
+    if (interrupted.length) {
+      persist(document, apiKey);
+      for (const message of interrupted) emit('message.committed', { message }, sessionId, runId);
+    }
     clearTimeout(timeout);
     active = undefined;
   }

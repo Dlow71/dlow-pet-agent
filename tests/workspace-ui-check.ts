@@ -411,6 +411,7 @@ try {
   await composer.fill('@demo');
   await page.getByText('demo.ts', { exact: true }).filter({ visible: true }).first().waitFor();
   await composer.fill('');
+  await page.getByRole('button', { name: 'Composer options', exact: true }).click();
   await page.getByRole('button', { name: 'Refresh models', exact: true }).click();
   await page.locator('.model-selector>button').click();
   await page.getByText('fixture-coder', { exact: true }).click();
@@ -482,7 +483,7 @@ try {
   assert.equal(submissions.at(-1).sessionId, id);
   assert.deepEqual(submissions.at(-1).attachmentIds, [attachment.id, image.id]);
   await page.getByTitle('Stop agent', { exact: true }).click();
-  await page.getByRole('button', { name: 'Compact context', exact: true }).waitFor();
+  await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
   assert.equal(cancellations, 1);
   await composer.evaluate((element, data) => {
     const clipboardData = new DataTransfer();
@@ -501,7 +502,7 @@ try {
   assert.equal(submissions.at(-1).message, 'Please review these attachments.');
   assert.equal(submissions.at(-1).attachmentIds.length, 1);
   await page.getByTitle('Stop agent', { exact: true }).click();
-  await page.getByRole('button', { name: 'Compact context', exact: true }).waitFor();
+  await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
   await composer.press('ArrowUp');
   await composer.press('Enter');
   assert.equal(await composer.inputValue(), 'Native composer fixture');
@@ -523,13 +524,13 @@ try {
   await page.getByTitle('Stop agent', { exact: true }).waitFor();
   assert.equal(submissions.at(-1).requestId, failedRequest);
   await page.getByTitle('Stop agent', { exact: true }).click();
-  await page.getByRole('button', { name: 'Compact context', exact: true }).waitFor();
+  await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
   await composer.fill('/compact');
   await composer.press('Enter');
   await page.getByTitle('Stop agent', { exact: true }).waitFor();
   assert.equal(submissions.at(-1).message, '/compact');
   await page.getByTitle('Stop agent', { exact: true }).click();
-  await page.getByRole('button', { name: 'Compact context', exact: true }).waitFor();
+  await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
   await composer.fill('Draft preserved while configuring the app');
   await page.getByRole('button', { name: 'Open settings', exact: true }).click();
   await page.getByRole('heading', { name: 'General', exact: true }).waitFor();
@@ -845,7 +846,7 @@ try {
   const contextButton = page.getByRole('button', { name: /^Context usage:/ });
   const contextDialog = page.getByRole('dialog', { name: 'Context details', exact: true });
   const beforeContextInspect = submissions.length;
-  assert.equal(await contextButton.innerText(), '');
+  assert.equal(await contextButton.innerText(), '—');
   assert.equal(await contextButton.locator('.context-ring-center').count(), 0);
   await contextButton.hover();
   await contextDialog
@@ -1042,14 +1043,14 @@ try {
   assert.equal(submissions.at(-1).message, '/compact');
   assert.equal(submissions.at(-1).sessionId, id);
   await page.getByTitle('Stop agent', { exact: true }).click();
-  await page.getByRole('button', { name: 'Compact context', exact: true }).waitFor();
+  await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
   assert.equal(await markdown.evaluate((element) => getComputedStyle(element).fontSize), '15px');
   assert.equal(
     await page
       .locator('.project-conversation')
       .first()
       .evaluate((element) => getComputedStyle(element).fontSize),
-    '14px',
+    '12.5px',
   );
   assert.equal(
     await page
@@ -1129,17 +1130,17 @@ try {
   await markdown.waitFor();
   assert.equal(
     await markdown.evaluate((element) => getComputedStyle(element).color),
-    'rgb(243, 243, 243)',
+    'rgb(235, 237, 239)',
   );
   assert.equal(
     await page.locator('.sidebar').evaluate((element) => getComputedStyle(element).backgroundColor),
-    'rgb(33, 33, 33)',
+    'rgb(21, 22, 24)',
   );
   assert.equal(
     await page
       .locator('.desktop-composer')
       .evaluate((element) => getComputedStyle(element).backgroundColor),
-    'rgb(24, 24, 24)',
+    'rgb(37, 39, 43)',
   );
   assert.equal(
     await page

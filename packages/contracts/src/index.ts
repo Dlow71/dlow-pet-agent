@@ -90,6 +90,16 @@ export interface ChatMessage {
   text: string;
   createdAt: number;
   status?: 'streaming' | 'committed' | 'failed';
+  /** Runtime-owned execution metadata. Absent on older transcripts. */
+  tool?: {
+    callId: string;
+    runId?: string;
+    name: string;
+    startedAt?: number;
+    completedAt?: number;
+    durationMs?: number;
+    status: 'running' | 'completed' | 'failed' | 'interrupted';
+  };
 }
 
 export interface Asset {

@@ -333,6 +333,7 @@ try {
   // Two profiles can use the same endpoint with different credentials and model lists.
   state.settings.modelProviders.find((p: any) => p.id === 'legacy').baseUrl = state.settings.provider.baseUrl;
   service.broadcast('host-changed', {});
+  await page.getByRole('button', { name: 'Composer options', exact: true }).click();
   await startConnection('Refresh models');
   await page.locator('.model-selector > button').click();
   await page.getByRole('listbox').getByText('fixture-renamed', { exact: true }).click();
@@ -543,7 +544,7 @@ try {
   assert.equal(await startAddress.inputValue(), 'unfinished document path');
   await sideTabs.getByRole('tab', { name: 'New tab', exact: true }).press('Delete');
   assert.equal(await page.locator('.workbench-side-panel').count(), 0);
-  assert.equal(await launcher.evaluate(button => button === document.activeElement), true);
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.side-panel-launcher'));
   // Reopen the browser for the existing responsive layout assertions.
   await launcher.click();
   await startAddress.fill('https://example.test');

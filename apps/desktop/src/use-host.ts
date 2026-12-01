@@ -25,6 +25,7 @@ export function useHost() {
   const [contextNotice, setContextNotice] = useState<{ sessionId?: string }>();
   const [tool, setTool] = useState<{
     sessionId?: string;
+    callId: string;
     name: string;
     input: Record<string, unknown>;
     output: string;
@@ -69,6 +70,7 @@ export function useHost() {
         setActivity('working');
         setTool({
           sessionId: event.sessionId,
+          callId: String(event.payload.toolCallId),
           name: String(event.payload.toolName),
           input: (event.payload.input ?? {}) as Record<string, unknown>,
           output: '',
@@ -77,12 +79,12 @@ export function useHost() {
       if (event.type === 'tool.progress')
         setTool((previous) =>
           previous &&
-          previous.name === event.payload.toolName &&
+          previous.callId === event.payload.toolCallId &&
           previous.sessionId === event.sessionId
             ? { ...previous, output: String(event.payload.output ?? '') }
             : previous,
         );
-      if (event.type === 'tool.completed') setActivity('thinking');
+      if (event.type === 'tool.completed' || event.type === 'tool.failed') setActivity('thinking');
       if (event.type === 'run.completed') setActivity('happy');
       if (event.type === 'run.failed') setActivity('error');
       if (event.type === 'run.cancelled') setActivity('idle');
