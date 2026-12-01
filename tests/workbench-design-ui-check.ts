@@ -269,6 +269,20 @@ try {
   state.run = { id: 'test-run', sessionId: 'design', status: 'running' };
   service.broadcast('host-changed', {});
   await page.locator('.tool-group[data-running="true"]').waitFor();
+  const row = page.locator('.conversation-row.selected');
+  const indicator = row.locator('.conversation-running-indicator');
+  await indicator.waitFor();
+  const indicatorBounds = await indicator.evaluate(dot => {
+    const icon = dot.getBoundingClientRect();
+    const row = dot.closest('.conversation-row')!.getBoundingClientRect();
+    return { right: row.right - icon.right, center: Math.abs(icon.y + icon.height / 2 - row.y - row.height / 2) };
+  });
+  assert(Math.abs(indicatorBounds.right - 12) < 0.5 && indicatorBounds.center < 0.5,
+    `The runtime indicator owns the row's trailing edge: ${JSON.stringify(indicatorBounds)}`);
+  await row.hover();
+  assert.equal(await indicator.evaluate(dot => getComputedStyle(dot).opacity), '0', 'Actions replace the run indicator on hover');
+  await page.mouse.move(1000, 500);
+
   await page.getByText('1 个进行中 · 1 个已完成', { exact: true }).waitFor();
   await page.getByText('1 个失败', { exact: true }).waitFor();
   await page.locator('.tool-group > summary').click();

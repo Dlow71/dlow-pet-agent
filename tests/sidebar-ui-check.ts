@@ -226,7 +226,7 @@ try {
   console.log('Sidebar geometry:', JSON.stringify(geometry));
   await mkdir(resolve('.local/screenshots'), { recursive: true });
   await page.screenshot({ path: resolve('.local/screenshots/sidebar-rail-initial.png') });
-  assert.equal(geometry.sidebar.width, 252);
+  assert.equal(geometry.sidebar.width, 264);
   assert.ok(geometry.pane.x >= geometry.sidebar.x);
   assert.ok(
     geometry.groups.y < 220,

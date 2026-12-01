@@ -1,8 +1,19 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Brain, ChevronDown, RotateCcw, Sparkles } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Brain, ChevronDown, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ReasoningLevel } from '@dlow-pet/contracts';
 import { FloatingPanel } from './floating-panel';
+import './reasoning-control.css';
+
+const descriptions: Record<ReasoningLevel, string> = {
+  off: 'Direct answers without extended reasoning.',
+  minimal: 'A quick check before answering.',
+  low: 'Light reasoning for everyday tasks.',
+  medium: 'A balance of speed and depth.',
+  high: 'More time for difficult problems.',
+  xhigh: 'Deeper reasoning for complex work.',
+  max: 'The most thorough reasoning available.',
+};
 
 export function ReasoningControl({
   value,
@@ -26,78 +37,126 @@ export function ReasoningControl({
   const choices = levels.length ? levels : [value];
   const lastIndex = Math.max(0, choices.length - 1);
   const selectedIndex = Math.max(0, choices.indexOf(value));
-  const [position, setPosition] = useState(selectedIndex);
+  const [previewIndex, setPreviewIndex] = useState(selectedIndex);
   const anchor = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const position = useRef(selectedIndex);
   const pending = useRef(value);
   const keyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const inFlight = useRef(false);
+  const frame = useRef<number | null>(null);
   const dragging = useRef(false);
-  const committedValue = useRef(value);
-  committedValue.current = value;
+  const inFlight = useRef(false);
+  const committed = useRef(value);
+  committed.current = value;
   const choicesKey = choices.join(',');
-  useEffect(() => {
-    if (dragging.current) return;
+  const preview = choices[Math.min(lastIndex, previewIndex)] ?? value;
+  const cancelFrame = () => {
+    if (frame.current != null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  };
+  const paint = (next: number) => {
+    content.current?.style.setProperty(
+      '--reason-position',
+      String(lastIndex ? next / lastIndex : 0),
+    );
+    content.current
+      ?.querySelectorAll('.reasoning-ticks span')
+      .forEach((node, i) => node.classList.toggle('passed', i <= next));
+  };
+  const setPosition = (next: number) => {
+    const bounded = Math.min(lastIndex, Math.max(0, next));
+    position.current = bounded;
+    if (input.current) input.current.value = String(bounded);
+    paint(bounded);
+    setPreviewIndex(Math.round(bounded));
+  };
+  const restore = () => {
     clearTimeout(keyTimer.current);
-    setPosition(selectedIndex);
-    pending.current = value;
-  }, [value, choicesKey]);
-  useEffect(() => () => clearTimeout(keyTimer.current), []);
+    cancelFrame();
+    dragging.current = false;
+    if (content.current) content.current.dataset.dragging = 'false';
+    pending.current = committed.current;
+    setPosition(Math.max(0, choices.indexOf(committed.current)));
+  };
+  useLayoutEffect(() => {
+    restore();
+  }, [value, choicesKey, open, inline]);
+  useEffect(
+    () => () => {
+      clearTimeout(keyTimer.current);
+      cancelFrame();
+    },
+    [],
+  );
   useEffect(() => {
     if (disabled) {
       setOpen(false);
-      dragging.current = false;
-      clearTimeout(keyTimer.current);
-      pending.current = value;
-      setPosition(selectedIndex);
+      restore();
     }
-  }, [disabled, value]);
-  const index = Math.min(lastIndex, Math.max(0, Math.round(position)));
-  const preview = choices[index];
-  const progress = lastIndex ? Math.min(lastIndex, Math.max(0, position)) / lastIndex : 0;
-  const style = {
-    '--reason-hue': 208 + (lastIndex ? index / lastIndex : 0) * 69,
-    '--reason-position': progress,
-  } as CSSProperties;
+  }, [disabled]);
+
+  const change = (next: number, native = false) => {
+    const bounded = Math.min(lastIndex, Math.max(0, next));
+    position.current = bounded;
+    pending.current = choices[Math.round(bounded)];
+    if (!native && input.current) input.current.value = String(bounded);
+    // Native range movement is immediate. Only the small label changes in React;
+    // continuous fill movement writes one CSS variable per animation frame.
+    setPreviewIndex(Math.round(bounded));
+    if (frame.current == null)
+      frame.current = requestAnimationFrame(() => {
+        frame.current = null;
+        paint(position.current);
+      });
+  };
   const commit = async () => {
     clearTimeout(keyTimer.current);
+    cancelFrame();
     dragging.current = false;
-    setPosition(Math.max(0, choices.indexOf(pending.current)));
-    if (disabled || saving || inFlight.current || pending.current === committedValue.current) return;
+    if (content.current) content.current.dataset.dragging = 'false';
+    const next = pending.current;
+    setPosition(Math.max(0, choices.indexOf(next)));
+    if (disabled || saving || inFlight.current || next === committed.current) return;
     inFlight.current = true;
     try {
-      await onChange(pending.current);
+      await onChange(next);
     } catch {
-      pending.current = committedValue.current;
-      setPosition(Math.max(0, choices.indexOf(committedValue.current)));
+      restore();
     } finally {
       inFlight.current = false;
     }
   };
-  const change = (next: number) => {
-    const bounded = Math.max(0, Math.min(lastIndex, next));
-    setPosition(bounded);
-    pending.current = choices[Math.round(bounded)];
-  };
   const keyPosition = (key: string) => {
+    const index = Math.round(position.current);
     switch (key) {
-      case 'ArrowRight': case 'ArrowUp': return index + 1;
-      case 'ArrowLeft': case 'ArrowDown': return index - 1;
-      case 'Home': return 0;
-      case 'End': return lastIndex;
-      case 'PageUp': return index + Math.max(1, Math.round(lastIndex / 2));
-      case 'PageDown': return index - Math.max(1, Math.round(lastIndex / 2));
-      default: return undefined;
+      case 'ArrowRight':
+      case 'ArrowUp':
+        return index + 1;
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        return index - 1;
+      case 'Home':
+        return 0;
+      case 'End':
+        return lastIndex;
+      case 'PageUp':
+        return index + Math.max(1, Math.round(lastIndex / 2));
+      case 'PageDown':
+        return index - Math.max(1, Math.round(lastIndex / 2));
+      default:
+        return undefined;
     }
   };
   const body = (
-    <div className="reasoning-content" style={style} aria-busy={saving}>
+    <div ref={content} className="reasoning-content" aria-busy={saving}>
       <div className="reasoning-heading">
         <span className="reasoning-symbol">
-          <Sparkles size={17} />
+          <Brain size={17} />
         </span>
         <div>
-          <strong>{t(preview)}</strong>
-          <small>{model ?? t('Reasoning effort')}</small>
+          <strong>{t('Reasoning effort')}</strong>
+          <small title={model}>{model ?? t('Adjust how deeply the model thinks.')}</small>
         </div>
         <button
           type="button"
@@ -105,54 +164,56 @@ export function ReasoningControl({
           aria-label={t('Reset reasoning')}
           title={t('Reset reasoning')}
           disabled={disabled || saving}
+          onPointerDown={(event) => event.preventDefault()}
           onClick={() => {
-            const next = choices.includes('off') ? 'off' : choices[0];
-            pending.current = next;
-            commit();
+            change(Math.max(0, choices.indexOf(choices.includes('off') ? 'off' : choices[0])));
+            void commit();
           }}
         >
           <RotateCcw size={14} />
         </button>
       </div>
+      <div className="reasoning-selection">
+        <span>{t(preview)}</span>
+        <small>{t(descriptions[preview])}</small>
+      </div>
       <div className="reasoning-track">
         <div className="reasoning-spectrum" aria-hidden="true">
           <div className="reasoning-fill">
-            {choices.map((level, i) => (
-              <span
-                key={level}
-                style={{
-                  opacity: i === index ? 1 : 0,
-                  background: `linear-gradient(100deg,#2996fa,hsl(${208 + (lastIndex ? i / lastIndex : 0) * 69} 78% 64%))`,
-                }}
-              />
-            ))}
+            <span />
           </div>
           <div className="reasoning-ticks">
-            {choices.map((level, i) => (
-              <span key={level} className={i <= position ? 'passed' : ''} />
+            {choices.map((level) => (
+              <span key={level} />
             ))}
           </div>
         </div>
         <input
+          ref={input}
           type="range"
           aria-label={t('Reasoning effort')}
           aria-valuetext={t(preview)}
-          aria-valuenow={index}
+          aria-valuenow={Math.min(lastIndex, previewIndex)}
           min={0}
           max={lastIndex}
           step="any"
-          value={Math.min(lastIndex, position)}
+          defaultValue={selectedIndex}
           disabled={disabled || saving || choices.length === 1}
-          onChange={(e) => change(Number(e.target.value))}
-          onPointerDown={() => {
+          onChange={(event) => change(Number(event.target.value), true)}
+          onPointerDown={(event) => {
             clearTimeout(keyTimer.current);
             dragging.current = true;
+            if (content.current) content.current.dataset.dragging = 'true';
+            event.currentTarget.setPointerCapture(event.pointerId);
           }}
-          onPointerUp={commit}
-          onPointerCancel={() => {
-            dragging.current = false;
-            pending.current = value;
-            setPosition(selectedIndex);
+          onPointerUp={(event) => {
+            void commit();
+            if (event.currentTarget.hasPointerCapture(event.pointerId))
+              event.currentTarget.releasePointerCapture(event.pointerId);
+          }}
+          onPointerCancel={restore}
+          onLostPointerCapture={() => {
+            if (dragging.current) restore();
           }}
           onKeyDown={(event) => {
             const next = keyPosition(event.key);
@@ -164,10 +225,12 @@ export function ReasoningControl({
           onKeyUp={(event) => {
             if (keyPosition(event.key) != null) {
               clearTimeout(keyTimer.current);
-              keyTimer.current = setTimeout(commit, 160);
+              keyTimer.current = setTimeout(() => void commit(), 160);
             }
           }}
-          onBlur={() => { if (!dragging.current) commit(); }}
+          onBlur={() => {
+            if (!dragging.current) void commit();
+          }}
         />
       </div>
       <div className="reasoning-caption">
@@ -178,7 +241,7 @@ export function ReasoningControl({
   );
   if (inline) return body;
   return (
-    <div className="reasoning-control" style={style}>
+    <div className="reasoning-control">
       <button
         ref={anchor}
         className="reasoning-trigger"
@@ -187,7 +250,7 @@ export function ReasoningControl({
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen(!open)}
+        onClick={() => setOpen((current) => !current)}
       >
         <Brain size={14} />
         <span>{t(value)}</span>
@@ -196,10 +259,14 @@ export function ReasoningControl({
       <FloatingPanel
         open={open}
         anchor={anchor}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          if (dragging.current) restore();
+          setOpen(false);
+        }}
         label={t('Reasoning effort')}
-        width={278}
+        width={320}
         above
+        className="reasoning-floating"
       >
         <div role="dialog" aria-label={t('Reasoning effort')}>
           {body}

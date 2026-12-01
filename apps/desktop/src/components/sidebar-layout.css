@@ -2,9 +2,9 @@
 .app-shell > .sidebar {
   position: relative;
   display: grid;
-  grid-template: 56px 38px minmax(0, 1fr) 52px / minmax(0, 1fr);
-  flex: 0 0 252px;
-  width: 252px;
+  grid-template: 56px 44px minmax(0, 1fr) 52px / minmax(0, 1fr);
+  flex: 0 0 264px;
+  width: 264px;
   min-height: 0;
   padding: 0 12px;
   border: 0;
@@ -38,22 +38,26 @@
 .rail-primary {
   grid-row: 2;
   display: grid !important;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, 1fr) minmax(0, 1fr);
   gap: 3px !important;
 }
 .rail-primary .rail-button {
   display: flex;
   justify-content: center;
-  gap: 5px;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  line-height: 1.25;
   width: 100%;
   min-width: 0;
-  height: 30px;
-  border-radius: 7px;
-  font-size: 0.8rem;
+  height: 36px;
+  border-radius: 8px;
+  font-size: 0.866667rem;
 }
 .rail-primary .rail-button svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 .rail-label {
   overflow: hidden;
@@ -298,6 +302,7 @@
   border-radius: 8px;
 }
 .session-pane .conversation-row .project-conversation {
+  position: static;
   min-height: 34px;
   padding: 8px 48px 8px 31px;
   font-size: 0.833333rem;
@@ -332,6 +337,20 @@
 }
 .session-pane .conversation-row .conversation-delete {
   right: 25px;
+}
+.session-pane .conversation-running-indicator {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 6px;
+  height: 6px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+.session-pane .conversation-row:is(:hover, :focus-within) .conversation-running-indicator {
+  opacity: 0;
 }
 .sidebar .session-pane .project-empty {
   padding: 7px 10px 7px 31px;
@@ -391,6 +410,9 @@
   }
 }
 @media (hover: none) {
+  .session-pane .conversation-running-indicator {
+    right: 62px;
+  }
   .session-pane .conversation-row :is(.conversation-archive, .conversation-delete) {
     opacity: 1;
   }

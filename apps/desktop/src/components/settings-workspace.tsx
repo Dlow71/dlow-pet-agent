@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Command,
   BookOpen,
-  Home,
   Palette,
   PanelLeft,
   Search,
@@ -130,17 +129,6 @@ export function SettingsWorkspace({
   };
   return (
     <div className={`settings-workspace ${menuOpen ? 'settings-menu-open' : ''}`}>
-      <aside className="settings-rail" aria-label={t('Workbench')}>
-        <button
-          className="settings-return"
-          aria-label={t('Back to workbench')}
-          title={t('Back to workbench')}
-          onClick={onClose}
-        >
-          <Home size={21} />
-        </button>
-        <img src="/brand.png" alt="DLOWAPI" />
-      </aside>
       {menuOpen && (
         <button
           className="settings-menu-backdrop"
@@ -150,6 +138,15 @@ export function SettingsWorkspace({
       )}
       <aside id="settings-navigation" className="settings-navigation">
         <div className="settings-navigation-heading">
+          <button
+            type="button"
+            className="settings-return"
+            aria-label={t('Back to workbench')}
+            title={t('Back to workbench')}
+            onClick={onClose}
+          >
+            <ArrowLeft size={16} />
+          </button>
           <h1>{t('Settings')}</h1>
           <button
             className="icon-button settings-menu-close"
@@ -193,6 +190,7 @@ export function SettingsWorkspace({
           {!matches.length && <p className="settings-search-empty">{t('No matching settings')}</p>}
         </nav>
         <div className="settings-navigation-footer">
+          <img src="/brand.png" alt="" />
           <span>DLOWAPI</span>
           <small>v{host.state?.appVersion ?? '0.3.0'}</small>
         </div>

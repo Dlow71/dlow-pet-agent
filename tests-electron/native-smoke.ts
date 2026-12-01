@@ -206,6 +206,38 @@ try {
   settings.provider.model = 'fixture-model';
   settings.provider.keyStorage = 'local';
   await invoke('save_settings', { settings, apiKey: 'native-fixture-key' });
+  // Exercise the actual packaged Electron renderer, including native range movement.
+  await page.getByRole('button', { name: 'Change model', exact: true }).click();
+  const modelPicker = page.getByRole('dialog', { name: 'Select model', exact: true });
+  await modelPicker.waitFor();
+  const pickerBox = (await modelPicker.boundingBox())!;
+  assert(pickerBox.x >= 0 && pickerBox.y >= 0 && pickerBox.x + pickerBox.width <= await page.evaluate(() => innerWidth));
+  await page.getByRole('combobox', { name: 'Search models', exact: true }).fill('fixture');
+  await modelPicker.getByRole('option').first().waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Change reasoning level', exact: true }).click();
+  const reasoning = page.getByRole('slider', { name: 'Reasoning effort', exact: true });
+  await reasoning.waitFor();
+  const beforeReasoning = (await invoke('get_snapshot')).settings.provider.reasoning;
+  const rangeBox = (await reasoning.boundingBox())!;
+  const thumb = await reasoning.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--reason-thumb-size')));
+  const rangeMax = Number(await reasoning.getAttribute('max'));
+  assert(rangeMax > 0);
+  await page.mouse.move(rangeBox.x + thumb / 2, rangeBox.y + rangeBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rangeBox.x + thumb / 2 + (rangeBox.width - thumb) * 0.64, rangeBox.y + rangeBox.height / 2, { steps: 20 });
+  const continuous = Number(await reasoning.inputValue());
+  assert(Math.abs(continuous - Math.round(continuous)) > 0.01, 'The native thumb moves continuously between levels');
+  assert.equal((await invoke('get_snapshot')).settings.provider.reasoning, beforeReasoning, 'Dragging cannot save before release');
+  await page.mouse.up();
+  const changedReasoning = await waitSnapshot(s => s.settings.provider.reasoning !== beforeReasoning);
+  assert.equal(Number(await reasoning.inputValue()), Math.round(rangeMax * 0.64));
+  await page.keyboard.press('Escape');
+  await invoke('save_settings', {
+    settings: { ...changedReasoning.settings, provider: { ...changedReasoning.settings.provider, reasoning: beforeReasoning } }, apiKey: null,
+  });
+  assert.equal(providerCalls, 0, 'Inspecting controls never calls the model');
+
   const message = {
     sessionId: snapshot.activeSessionId,
     requestId: randomUUID(),
@@ -243,7 +275,15 @@ try {
   );
   await assert.rejects(invoke('save_settings', { settings }), /current task/);
   await assert.rejects(invoke('quit_app'), /current task/);
-  await invoke('cancel_run');
+  const stopAction = page.getByTitle('Stop agent', { exact: true });
+  await stopAction.waitFor();
+  const stopGeometry = await stopAction.evaluate(button => {
+    const outer = button.getBoundingClientRect();
+    const icon = button.querySelector('svg')!.getBoundingClientRect();
+    return { x: Math.abs(outer.x + outer.width / 2 - icon.x - icon.width / 2), y: Math.abs(outer.y + outer.height / 2 - icon.y - icon.height / 2) };
+  });
+  assert(stopGeometry.x < 0.5 && stopGeometry.y < 0.5, 'The actual native Stop icon is centered');
+  await stopAction.click();
   await waitSnapshot((s) => s.run?.status === 'cancelled');
   const cancellationEnd = Date.now() + 10000;
   while (!cancelledStreamClosed && Date.now() < cancellationEnd)
@@ -378,6 +418,7 @@ try {
       packaged: packagedIndex >= 0,
       checks: [
         'real-window',
+        'model-picker-and-continuous-reasoning',
         'sandboxed-preload',
         'IPC-whitelist',
         'durable-reminder',

@@ -17,6 +17,13 @@ export function FloatingPanel({
   label,
   width = 280,
   above = false,
+  align = 'end',
+  className = '',
+  side,
+  additionalInsideRef,
+  gap = 8,
+  closeOnEscape = true,
+  boundary,
 }: {
   open: boolean;
   anchor: RefObject<HTMLElement | null>;
@@ -25,19 +32,31 @@ export function FloatingPanel({
   label: string;
   width?: number;
   above?: boolean;
+  align?: 'start' | 'end';
+  className?: string;
+  side?: 'top' | 'bottom' | 'left' | 'right';
+  additionalInsideRef?: RefObject<HTMLElement | null>;
+  gap?: number;
+  closeOnEscape?: boolean;
+  boundary?: Element | null;
 }) {
   const [present, setPresent] = useState(open);
   const { refs, elements, floatingStyles, placement, isPositioned, update } = useFloating({
     open,
     elements: { reference: anchor.current },
-    placement: above ? 'top-end' : 'bottom-end',
+    placement: `${side ?? (above ? 'top' : 'bottom')}-${align}`,
     strategy: 'fixed',
     middleware: [
-      offset(8),
-      flip({ padding: 12 }),
-      shift({ padding: 12 }),
+      offset(gap),
+      flip({ padding: 12, boundary: boundary ?? undefined }),
+      shift({
+        padding: 12,
+        boundary: boundary ?? undefined,
+        crossAxis: side === 'left' || side === 'right',
+      }),
       size({
         padding: 12,
+        boundary: boundary ?? undefined,
         apply({ availableHeight, elements }) {
           elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
         },
@@ -63,12 +82,13 @@ export function FloatingPanel({
     const dismiss = (event: PointerEvent) => {
       if (
         !refs.floating.current?.contains(event.target as Node) &&
-        !anchor.current?.contains(event.target as Node)
+        !anchor.current?.contains(event.target as Node) &&
+        !additionalInsideRef?.current?.contains(event.target as Node)
       )
         close.current();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && closeOnEscape) {
         event.preventDefault();
         event.stopPropagation();
         close.current();
@@ -81,18 +101,27 @@ export function FloatingPanel({
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('keydown', key, true);
     };
-  }, [open, anchor, refs.floating]);
+  }, [open, anchor, refs.floating, closeOnEscape]);
   if (!open && !present) return null;
   return createPortal(
     <div
       ref={refs.setFloating}
-      className="floating-panel-positioner"
+      className={`floating-panel-positioner ${className}`}
       aria-label={label}
       aria-hidden={!open}
       inert={!open}
-      style={{ ...floatingStyles, width, maxWidth: 'calc(100vw - 24px)', visibility: open && !isPositioned ? 'hidden' : undefined }}
+      style={{
+        ...floatingStyles,
+        width,
+        maxWidth: 'calc(100vw - 24px)',
+        visibility: open && !isPositioned ? 'hidden' : undefined,
+      }}
     >
-      <div className="floating-panel" data-state={open ? 'open' : 'closed'} data-side={placement.split('-')[0]}>
+      <div
+        className="floating-panel"
+        data-state={open ? 'open' : 'closed'}
+        data-side={placement.split('-')[0]}
+      >
         {children}
       </div>
     </div>,

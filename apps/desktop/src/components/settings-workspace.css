@@ -3,20 +3,12 @@
 }
 .settings-workspace {
   display: grid;
-  grid-template-columns: 60px 256px minmax(0, 1fr);
+  grid-template-columns: 264px minmax(0, 1fr);
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-}
-.settings-rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 25px 9px 22px;
-  border-right: 1px solid var(--border);
-  background: var(--bg-panel);
 }
 .settings-return {
   display: grid;
@@ -29,12 +21,6 @@
 }
 .settings-return:hover {
   background: var(--bg-hover);
-}
-.settings-rail > img {
-  width: 27px;
-  height: 27px;
-  object-fit: contain;
-  margin-top: auto;
 }
 .settings-navigation {
   display: flex;
@@ -139,11 +125,20 @@
 .settings-navigation-footer {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
+  gap: 8px;
   padding: 18px 11px 0;
   margin-top: auto;
   color: var(--text-muted);
   font-size: 0.8rem;
+}
+.settings-navigation-footer img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.settings-navigation-footer > span {
+  flex: 1;
 }
 .settings-navigation-footer small {
   font-size: inherit;
@@ -402,9 +397,6 @@
 @media (max-width: 760px) {
   .settings-workspace {
     display: block;
-  }
-  .settings-workspace .settings-rail {
-    display: none;
   }
   .settings-main {
     height: 100%;

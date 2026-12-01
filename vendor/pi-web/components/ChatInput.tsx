@@ -73,6 +73,7 @@ interface Props {
   /** Host-owned read-only status rendered beside the model picker. */
   hostStatus?: React.ReactNode;
   hostReasoningControl?: React.ReactNode;
+  hostModelControl?: React.ReactNode;
   onLoadFileIndex?: (query?: string) => Promise<{ files: string[]; truncated?: boolean }>;
   placeholder?: string;
   ariaLabel?: string;
@@ -788,6 +789,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   hostAttachmentCount = 0,
   hostStatus,
   hostReasoningControl,
+  hostModelControl,
   onLoadFileIndex,
   placeholder,
   ariaLabel,
@@ -3066,7 +3068,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </svg>
             </button>
             {/* Model selector - visible always, busy while a switch is pending; a switch during a run applies from its next request */}
-            {(modelOptions.length > 0 || model || modelError) && onModelChange && (
+            {hostModelControl ?? ((modelOptions.length > 0 || model || modelError) && onModelChange && (
               <ModelSelector
                 options={modelOptions}
                 value={model}
@@ -3079,7 +3081,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 allOptions={allModelList?.map((m) => ({ provider: m.provider, providerName: m.providerName, modelId: m.id, name: m.name }))}
                 onShowAll={onLoadAllModels}
               />
-            )}
+            ))}
           </div>
 
           {/* spacer */}
@@ -3408,7 +3410,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
                   <rect x="1.5" y="1.5" width="7" height="7" rx="1.5" fill="currentColor" />
                 </svg>
-                 {t("chat.stop")}
+                <span className="chat-composer-stop-label">{t("chat.stop")}</span>
               </button>
             )}
 

@@ -260,7 +260,7 @@ export function WorkspaceNavigation({
                       >
                         <span>{session.title || t('New conversation')}</span>
                         {state.run?.sessionId === session.id && busy && (
-                          <span className="status-dot" />
+                          <span className="conversation-running-indicator" aria-hidden="true" />
                         )}
                       </button>
                       <button className="conversation-delete icon-button" aria-label={t('Delete {{name}}', {name:session.title || t('New conversation')})} title={t('Delete conversation')}

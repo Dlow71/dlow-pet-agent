@@ -228,7 +228,7 @@ const verifyUnfilledTail = async () => {
     canvas.width = image.width; canvas.height = image.height;
     const context = canvas.getContext('2d')!;
     context.drawImage(image, 0, 0);
-    const color = [...context.getImageData(Math.floor(image.width * 0.83), Math.floor(image.height / 2 + 6), 1, 1).data];
+    const color = [...context.getImageData(Math.floor(image.width * 0.91), Math.floor(image.height / 2), 1, 1).data];
     const expected = getComputedStyle(document.querySelector('.reasoning-spectrum')!).backgroundColor.match(/[\d.]+/g)!.slice(0, 3).map(Number);
     return { color, expected };
   }, png.toString('base64'));
@@ -383,6 +383,29 @@ try {
   await page.waitForFunction(() => !document.querySelector<HTMLInputElement>('.reasoning-track input')?.disabled);
   assert.equal(state.settings.provider.reasoning, 'low');
   await verifyReasoningGeometry();
+  // Pointer capture must finish a gesture even after it leaves the popover.
+  const beforeOutside = saveRequests;
+  const activeRange = (await slider.boundingBox())!;
+  await page.mouse.move(activeRange.x + activeRange.width / 2, activeRange.y + activeRange.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(activeRange.x + activeRange.width + 100, activeRange.y + activeRange.height / 2, { steps: 12 });
+  await page.waitForTimeout(220);
+  assert.equal(saveRequests, beforeOutside);
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('high'));
+  assert.equal(saveRequests, beforeOutside + 1, 'Outside release still commits exactly once');
+  const beforeCancel = saveRequests;
+  await slider.focus();
+  await page.mouse.move(activeRange.x + activeRange.width - thumbSize / 2, activeRange.y + activeRange.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(activeRange.x + thumbSize / 2, activeRange.y + activeRange.height / 2, { steps: 8 });
+  await slider.dispatchEvent('pointercancel');
+  await page.mouse.up();
+  assert.equal(saveRequests, beforeCancel, 'A cancelled gesture must not save');
+  assert.equal(Number(await slider.inputValue()), Number(await slider.getAttribute('max')));
+  await verifyReasoningGeometry();
+  await slider.focus(); await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('low'));
   await screenshot('reasoning-nodes-dark-middle');
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
   await verifyUnfilledTail();

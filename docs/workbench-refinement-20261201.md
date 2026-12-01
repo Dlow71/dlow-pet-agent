@@ -38,6 +38,8 @@
 
 ## 原生构建产物
 
+以下为首版历史构建记录。同名安装包已在后续控件优化中重新构建，当前产物与校验值见 [控件优化记录](controls-refinement-20261201.md)。
+
 `bun run desktop:preview` 已完成 macOS arm64 DMG／ZIP 生产构建；构建末尾的 `codesign --verify --deep --strict` 通过。`hdiutil verify` 验证 DMG 完整性通过。
 
 已把完整 `.app` 复制到仓库外，运行 `bun scripts/smoke-electron.ts --packaged ...`，所有原生 smoke 检查通过，未依赖仓库的 node_modules。日志为 `.local/release-build.log`、`.local/packaged-smoke.log`、`.local/dmg-verify.log`。
@@ -49,7 +51,7 @@
 - ZIP：`apps/desktop/release/DLOWAPI Electron Preview-0.4.0-mac-arm64.zip`，约 355 MiB。
 - ZIP SHA-256：`3d99086620bc2d7294bca72ca5d78047ac03b89af4d2c4771f8af8f88d36a19f`。
 
-当前已安装并运行的应用仍是原来的版本。查看新版本时先退出旧预览，再打开此 worktree 的 `.app` 或从 DMG 安装。包使用现有 Electron 预览数据目录；本轮未读取或迁移用户模型密钥。
+首次交付时没有替换 `/Applications` 中的旧包。随后已按用户要求从本 worktree 启动预览；后续控件优化继续重建并重启此预览。包沿用现有 Electron 预览数据目录，未读取或迁移用户模型密钥。
 
 ## 平台范围
 

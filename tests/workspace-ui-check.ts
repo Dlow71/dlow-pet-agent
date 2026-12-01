@@ -518,7 +518,9 @@ try {
     () =>
       document.querySelector<HTMLTextAreaElement>('.chat-input-textarea')?.value ===
       'Retry this fixture',
-  );
+  ).catch(async error => {
+    throw new Error(`Rejected fixture draft was ${JSON.stringify(await composer.inputValue())}: ${error.message}`);
+  });
   const failedRequest = submissions.at(-1).requestId;
   await composer.press('Enter');
   await page.getByTitle('Stop agent', { exact: true }).waitFor();

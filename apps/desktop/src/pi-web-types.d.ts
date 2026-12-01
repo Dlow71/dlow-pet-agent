@@ -36,6 +36,7 @@ declare module 'pi-web/components' {
       hostAttachmentCount?: number;
       hostStatus?: ReactNode;
       hostReasoningControl?: ReactNode;
+      hostModelControl?: ReactNode;
       onLoadFileIndex?: (query?: string) => Promise<{ files: string[]; truncated?: boolean }>;
       model?: { provider: string; modelId: string } | null;
       modelList?: { id: string; name: string; provider: string; providerName?: string }[];

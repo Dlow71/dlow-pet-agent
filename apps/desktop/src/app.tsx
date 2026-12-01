@@ -45,6 +45,7 @@ import { ConversationMessages } from './components/conversation-messages';
 import { ComposerOptions } from './components/composer-options';
 import { ComposerAttachments } from './components/composer-attachments';
 import { WorkspaceNavigation, ConversationWorkspace } from './components/workspace-navigation';
+import { ModelControl } from './components/model-control';
 import { ReasoningControl } from './components/reasoning-control';
 import { AccessModeControl } from './components/access-mode-control';
 import { getModelProviders, reasoningLevels, selectProviderModel } from './model-providers';
@@ -1152,16 +1153,23 @@ function Chat({
                 void host.act('cancel_run').catch(() => {});
               }}
               model={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
-              modelList={providerProfiles.filter(p => p.enabled).flatMap(p => {
-                const configured = p.models.map(m => ({ id: m.id, name: m.name || m.id, provider: p.id, providerName: t(p.name) }));
-                return p.id === (state.settings.provider.providerId ?? 'legacy') ? [...configured, ...models.filter(id => !p.models.some(m => m.id === id)).map(id => ({ id, name:id, provider:p.id, providerName:t(p.name) }))] : configured;
-              })}
-              onModelChange={(providerId, modelId) => {
-                const p = providerProfiles.find(p => p.id === providerId);
-                if (!p) return;
-                const m = p.models.find(m => m.id === modelId);
-                void updateProvider(m ? selectProviderModel(p, m) : { model:modelId });
-              }}
+              hostModelControl={<ModelControl
+                providers={providerProfiles.filter(p => p.enabled).map(p => ({ id: p.id, name: t(p.name) }))}
+                value={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
+                options={providerProfiles.filter(p => p.enabled).flatMap(p => {
+                  const configured = p.models.map(m => ({ modelId: m.id, name: m.name || m.id, vision: m.vision, provider: p.id, providerName: t(p.name) }));
+                  return p.id === (state.settings.provider.providerId ?? 'legacy') ? [...configured, ...models.filter(id => !p.models.some(m => m.id === id)).map(id => ({ modelId: id, name: id, provider: p.id, providerName: t(p.name) }))] : configured;
+                })}
+                busy={modelSwitching || reasoningSaving || busy || sending} loading={modelLoading}
+                refreshDisabled={!configured || busy || sending || modelSwitching}
+                onChange={(providerId, modelId) => {
+                  const p = providerProfiles.find(p => p.id === providerId);
+                  if (!p) return;
+                  const m = p.models.find(m => m.id === modelId);
+                  return updateProvider(m ? selectProviderModel(p, m) : { model: modelId });
+                }}
+                onRefresh={() => void loadModels()} onSettings={() => openSettings('model')}
+              />}
               modelSwitching={modelSwitching || busy || sending}
               thinkingLevel={state.settings.provider.reasoning ?? 'off'}
               availableThinkingLevels={reasoningLevels(state.settings.provider)}
