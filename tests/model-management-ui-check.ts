@@ -46,12 +46,22 @@ const state: any = {
 };
 let saves = 0;
 let providerKeys = 0;
+let holdSave = false;
+let finishSave: (() => void) | undefined;
+let saveStarted: (() => void) | undefined;
+let holdConnections = false;
+let connectionStarted: (() => void) | undefined;
+const pendingConnections: { resolve: (result: { models: string[] }) => void }[] = [];
 let service: WorkbenchServer;
 service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args: any) => {
   if (method === 'get_snapshot') return state;
   if (method === 'get_transcript') return [];
   if (method === 'refresh_skills') return { skills: [], diagnostics: [] };
   if (method === 'save_settings') {
+    if (holdSave) await new Promise<void>((resolve) => {
+      finishSave = resolve;
+      saveStarted?.();
+    });
     assert(!JSON.stringify(args.settings).includes('fixture-provider-key'));
     state.settings = structuredClone(args.settings);
     state.settings.modelProviders = getModelProviders(state.settings).map((p) => ({
@@ -71,7 +81,13 @@ service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args:
     service.broadcast('host-changed', {});
     return null;
   }
-  if (method === 'test_connection') return { models: ['fixture-vision', 'fixture-reasoner'] };
+  if (method === 'test_connection') {
+    if (holdConnections) return new Promise((resolve) => {
+      pendingConnections.push({ resolve });
+      connectionStarted?.();
+    });
+    return { models: ['fixture-vision', 'fixture-reasoner'] };
+  }
   if (method === 'create_session') {
     const id =
       state.sessions.find(
@@ -145,6 +161,24 @@ const screenshot = async (name: string) => {
   await mkdir(resolve('.local/screenshots'), { recursive: true });
   await page.screenshot({ path: resolve('.local/screenshots/' + name + '.png') });
 };
+const settleConnection = async (models: string[]) => {
+  const received = page.waitForResponse((response) =>
+    response.request().method() === 'POST' &&
+    response.request().postDataJSON()?.method === 'test_connection',
+  );
+  assert(pendingConnections.length, 'A connection request must actually be pending');
+  pendingConnections.shift()!.resolve({ models });
+  await (await received).finished();
+  await page.evaluate(() => new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  ));
+};
+const startConnection = async (name: string) => {
+  const started = new Promise<void>((resolve) => { connectionStarted = resolve; });
+  await page.getByRole('button', { name, exact: true }).click();
+  await started;
+  connectionStarted = undefined;
+};
 try {
   await page.goto(await service.open(), { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Open settings', exact: true }).click();
@@ -191,7 +225,17 @@ try {
   await dialog.getByRole('checkbox', { name: 'max', exact: true }).uncheck();
   await dialog.getByRole('button', { name: 'Save model', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
+  holdSave = true;
+  const savingStarted = new Promise<void>((resolve) => { saveStarted = resolve; });
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Saving…', exact: true }).waitFor();
+  await savingStarted;
+  assert.equal(await page.getByRole('textbox', { name: 'Provider name', exact: true }).isDisabled(), true,
+    'Settings fields must be locked while an earlier snapshot is being saved');
+  assert.equal(await page.getByRole('combobox', { name: 'API protocol', exact: true }).isDisabled(), true);
+  assert(finishSave, 'The settings request must actually reach the host');
+  holdSave = false;
+  finishSave();
   await page.waitForFunction(() =>
     document.querySelector('.provider-save-bar')?.textContent?.includes('All changes saved'),
   );
@@ -208,10 +252,43 @@ try {
   );
   assert.equal(state.settings.provider.model, 'fixture-reasoner');
   assert.deepEqual(state.settings.provider.reasoningLevels, ['off', 'low', 'high']);
+  holdConnections = true;
+  await startConnection('Fetch models');
+  await page.locator('.provider-item').filter({ hasText: 'Custom provider' }).click();
+  await page.waitForFunction(() =>
+    ![...document.querySelectorAll<HTMLButtonElement>('.provider-models-heading button')]
+      .find((button) => button.textContent?.includes('Fetch models'))?.disabled,
+  );
+  assert.equal(await page.getByRole('button', { name: 'Fetch models', exact: true }).isEnabled(), true);
+  await startConnection('Fetch models');
+  await settleConnection(['old-provider-only']);
+  assert.equal(await page.locator('.discovered-models').count(), 0,
+    'A response from the previous provider must not populate the selected provider');
+  assert.equal(await page.getByRole('button', { name: 'Fetch models', exact: true }).isDisabled(), true,
+    'An old response must not clear the current provider request spinner');
+  await settleConnection(['current-provider-only']);
+  await page.getByRole('button', { name: 'current-provider-only', exact: true }).waitFor();
+  assert.equal(await page.getByText('old-provider-only', { exact: true }).count(), 0);
+  await page.locator('.provider-item').filter({ hasText: 'DLOWAPI fixture' }).click();
   await screenshot('model-management-light');
   await page.evaluate(() => document.documentElement.classList.add('dark'));
   await screenshot('model-management-dark');
   await page.getByRole('button', { name: 'Back to workbench', exact: true }).click();
+  // Two profiles can use the same endpoint with different credentials and model lists.
+  state.settings.modelProviders.find((p: any) => p.id === 'legacy').baseUrl = state.settings.provider.baseUrl;
+  service.broadcast('host-changed', {});
+  await startConnection('Refresh models');
+  await page.locator('.model-selector > button').click();
+  await page.getByRole('listbox').getByText('fixture-renamed', { exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.model-selector > button')?.textContent?.includes('fixture-renamed'));
+  assert.equal(state.settings.provider.providerId, 'legacy');
+  await settleConnection(['stale-chat-model']);
+  await page.locator('.model-selector > button').click();
+  assert.equal(await page.getByText('stale-chat-model', { exact: true }).count(), 0,
+    'Switching profiles at the same endpoint must discard the old model response');
+  await page.getByRole('listbox').getByText('fixture-reasoner', { exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.model-selector > button')?.textContent?.includes('fixture-reasoner'));
+  holdConnections = false;
   const reasoning = page.getByRole('button', { name: 'Change reasoning level', exact: true });
   await reasoning.click();
   const slider = page.getByRole('slider', { name: 'Reasoning effort', exact: true });

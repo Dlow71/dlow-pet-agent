@@ -359,7 +359,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       name: 'load_capability',
       label: 'Load an assistant capability',
       description:
-        'Load tools on demand. office: read selected files, create/edit Word DOCX, Excel XLSX and PowerPoint PPTX, save real outputs. browser: visit pages, read, fill forms and click in the bundled dedicated browser. computer: control real macOS apps and browsers through the separately installed Codex/ChatGPT Computer Use runtime; requires host approval and a vision-capable model. Loading tools does not grant permissions; the host still authorizes access.',
+        'Load tools on demand. office: read selected files, create/edit Word DOCX, Excel XLSX and PowerPoint PPTX, save real outputs. browser: visit pages, read, fill forms and click in the bundled dedicated browser. computer: control real apps and browsers on Windows or macOS through the separately installed Codex/ChatGPT Computer Use runtime; requires host approval and a vision-capable model. Loading tools does not grant permissions; the host still authorizes access.',
       parameters: {
         type: 'object',
         additionalProperties: false,

@@ -20,7 +20,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { ModelConfiguration, ModelProvider, ReasoningLevel } from '@dlow-pet/contracts';
 import type { Host } from '../use-host';
-import { native, webWorkbench } from '../host';
+import { command, native, webWorkbench } from '../host';
 import {
   getModelProviders,
   modelConfiguration,
@@ -65,6 +65,9 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
   const [discovered, setDiscovered] = useState<string[]>([]);
   const [checking, setChecking] = useState(false);
   const [connection, setConnection] = useState('');
+  const connectionRequest = useRef(0);
+  const selectedProvider = useRef(selected);
+  selectedProvider.current = selected;
   const lock = useRef(false);
   const busy = state.run?.status === 'running' || state.run?.status === 'starting';
   const connected = native || webWorkbench;
@@ -80,7 +83,12 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
     });
     setSelected((id) => (latest.some((p) => p.id === id) ? id : latest[0].id));
   }, [state.settings, dirty, saving]);
+  useEffect(() => () => {
+    connectionRequest.current++;
+  }, []);
   useEffect(() => {
+    connectionRequest.current++;
+    setChecking(false);
     setModelIndex(0);
     setDiscovered([]);
     setConnection('');
@@ -88,12 +96,17 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
     setQuery('');
   }, [selected]);
   const patch = (changes: Partial<ModelProvider>) => {
+    connectionRequest.current++;
+    setChecking(false);
     setProviders((current) =>
       current.map((p) => (p.id === provider.id ? { ...p, ...changes } : p)),
     );
     setDirty(true);
     setConnection('');
-    if (changes.baseUrl || changes.api) setDiscovered([]);
+    if (
+      changes.baseUrl !== undefined || changes.api !== undefined || changes.keyStorage !== undefined
+    )
+      setDiscovered([]);
   };
   const patchModel = (changes: Partial<ModelConfiguration>) => {
     if (!model) return;
@@ -201,19 +214,23 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
     setDirty(true);
   };
   const check = async () => {
+    const request = ++connectionRequest.current;
+    host.setError('');
     setChecking(true);
     setConnection('');
     const id = provider.id;
+    const isCurrent = () =>
+      request === connectionRequest.current && id === selectedProvider.current;
     try {
-      const result = await host.act<{ models: string[] }>('test_connection', { providerId: id });
-      if (id === selected) {
+      const result = await command<{ models: string[] }>('test_connection', { providerId: id });
+      if (isCurrent()) {
         setDiscovered(result?.models ?? []);
         setConnection(t('Connection successful'));
       }
     } catch {
-      if (id === selected) setConnection(t('Connection failed. Check the address and key.'));
+      if (isCurrent()) setConnection(t('Connection failed. Check the address and key.'));
     } finally {
-      setChecking(false);
+      if (isCurrent()) setChecking(false);
     }
   };
   return (
@@ -234,12 +251,17 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
         </button>
       </div>
       <form
+        aria-busy={saving}
         onSubmit={(event) => {
           event.preventDefault();
           void persist();
         }}
       >
-        <div className="provider-workspace">
+        <fieldset
+          className="provider-workspace"
+          disabled={saving}
+          style={{ padding: 0, margin: 0, minWidth: 0 }}
+        >
           <aside className="provider-sidebar" aria-label={t('Providers')}>
             <span className="provider-list-title">{t('Your providers')}</span>
             {providers.map((p) => (
@@ -342,6 +364,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                 <AnimatedSelect
                   label={t('API protocol')}
                   value={provider.api}
+                  disabled={saving}
                   onChange={(api) => patch({ api: api as ModelProvider['api'] })}
                   options={[
                     {
@@ -378,6 +401,10 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     )}
                     value={keys[provider.id] ?? ''}
                     onChange={(e) => {
+                      connectionRequest.current++;
+                      setChecking(false);
+                      setDiscovered([]);
+                      setConnection('');
                       setKeys((current) => ({ ...current, [provider.id]: e.target.value }));
                       setDirty(true);
                     }}
@@ -406,6 +433,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                 <AnimatedSelect
                   label={t('API key storage')}
                   value={provider.keyStorage}
+                  disabled={saving}
                   onChange={(keyStorage) => patch({ keyStorage: keyStorage as 'system' | 'local' })}
                   options={[
                     { value: 'system', label: t('System credential store') },
@@ -585,6 +613,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                         <span>{t('Reasoning effort')}</span>
                         <ReasoningControl
                           inline
+                          disabled={saving}
                           value={model.reasoning ?? 'off'}
                           levels={
                             model.reasoningLevels?.length ? model.reasoningLevels : REASONING_LEVELS
@@ -660,7 +689,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
               </>
             )}
           </section>
-        </div>
+        </fieldset>
         <div className="provider-save-bar">
           <span>
             {t(

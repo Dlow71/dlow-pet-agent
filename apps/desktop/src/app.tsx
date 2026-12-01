@@ -41,7 +41,7 @@ import {
 import type { Reminder, Asset, ProviderSettings } from '@dlow-pet/contracts';
 import { FileCards, FilePreview, ApprovalCards } from './components/product-panels';
 import { PetCanvas } from './components/pet-canvas';
-import { native, webWorkbench } from './host';
+import { command, native, webWorkbench } from './host';
 import { WorkspacePanel } from './components/workspace-panel';
 import { SettingsWorkspace } from './components/settings-workspace';
 import type { SettingsCategory } from './components/settings-page';
@@ -817,14 +817,29 @@ function Chat({
   >(undefined);
   const configured = state.settings.provider.hasApiKey && state.settings.provider.enabled !== false;
   const providerProfiles = getModelProviders(state.settings);
+  const modelSource = JSON.stringify([
+    state.settings.provider.providerId ?? 'legacy',
+    state.settings.provider.baseUrl,
+    state.settings.provider.api,
+    state.settings.provider.keyStorage,
+    state.settings.provider.hasApiKey,
+  ]);
+  const currentModelSource = useRef(modelSource);
+  currentModelSource.current = modelSource;
+  const modelRequest = useRef(0);
   useEffect(() => {
     if (prompt?.sessionId !== state.activeSessionId) return;
     input.current?.setText(prompt.text);
     consumePrompt();
   }, [prompt?.id, state.activeSessionId]);
   useEffect(() => {
+    modelRequest.current++;
     setModels([]);
-  }, [state.settings.provider.baseUrl]);
+    setModelLoading(false);
+  }, [modelSource]);
+  useEffect(() => () => {
+    modelRequest.current++;
+  }, []);
   const loadFiles = useCallback(
     async (query?: string) => {
       return (
@@ -855,14 +870,19 @@ function Chat({
   };
   const loadModels = async () => {
     if (modelLoading) return;
+    const request = ++modelRequest.current;
+    const source = modelSource;
+    const isCurrent = () =>
+      request === modelRequest.current && source === currentModelSource.current;
+    host.setError('');
     setModelLoading(true);
     try {
-      const result = await host.act<{ models: string[] }>('test_connection');
-      setModels(result?.models ?? []);
-    } catch {
-      /* Host displays the error. */
+      const result = await command<{ models: string[] }>('test_connection');
+      if (isCurrent()) setModels(result?.models ?? []);
+    } catch (error) {
+      if (isCurrent()) host.setError(String(error));
     } finally {
-      setModelLoading(false);
+      if (isCurrent()) setModelLoading(false);
     }
   };
   const upload = async (files: File[]) => {
