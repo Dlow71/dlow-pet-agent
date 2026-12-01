@@ -108,7 +108,8 @@ impl Runtime {
             self.pending.lock().unwrap().remove(&id);
             return Err(error);
         }
-        let result = tokio::time::timeout(Duration::from_secs(15), rx).await;
+        let seconds = if method.starts_with("ui_browser_") { 45 } else { 15 };
+        let result = tokio::time::timeout(Duration::from_secs(seconds), rx).await;
         self.pending.lock().unwrap().remove(&id);
         match result {
             Ok(Ok(value)) => value,
@@ -267,6 +268,11 @@ impl Runtime {
                         Some("event") => {
                             let event = &message["event"];
                             let event_type = event["type"].as_str().unwrap_or("");
+                            if event_type=="side_chat.finished" {
+                                if let Some((id,running))=state.side_chat.lock().unwrap().as_mut(){
+                                    if Some(id.as_str())==event["payload"]["id"].as_str(){*running=false;}
+                                }
+                            }
                             if matches!(
                                 event_type,
                                 "run.completed" | "run.failed" | "run.cancelled"
@@ -317,6 +323,7 @@ impl Runtime {
                     }
                 };
                 if unexpected {
+                    *state.side_chat.lock().unwrap()=None;
                     if let Some(run) = state.run.lock().unwrap().as_ref() {
                         state.computer.revoke(&run.id);
                         state.end_task_permissions(&run.id);
@@ -347,6 +354,7 @@ impl Runtime {
         if state.is_busy() {
             return Err("Stop the current task before shutting down the runtime".into());
         }
+        *state.side_chat.lock().unwrap()=None;
         state.runtime.status.lock().unwrap().state = "stopped".into();
         if state.runtime.stdin.lock().await.is_some() {
             let _ = state.runtime.request("shutdown", json!({})).await;

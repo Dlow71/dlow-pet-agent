@@ -255,6 +255,9 @@
   color: hsl(var(--reason-hue) 58% 58%);
 }
 .reasoning-content {
+  --reason-control-height: 36px;
+  --reason-track-height: 24px;
+  --reason-thumb-size: 28px;
   padding: 13px 13px 12px;
   border-radius: 10px;
   background: var(--bg-panel);
@@ -295,24 +298,29 @@
   height: 27px;
 }
 .reasoning-track {
-  height: 28px;
+  height: var(--reason-control-height);
   position: relative;
 }
 .reasoning-spectrum {
   position: absolute;
-  inset: 9px 0;
-  border: 1px solid rgb(255 255 255 / 12%);
+  inset: calc((var(--reason-control-height) - var(--reason-track-height)) / 2) 0;
   border-radius: 30px;
-  background: #326fb8;
+  background: var(--border);
   overflow: hidden;
   pointer-events: none;
 }
-.reasoning-spectrum > span {
+.reasoning-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--reason-thumb-size) / 2 + (100% - var(--reason-thumb-size)) * var(--reason-position));
+  overflow: hidden;
+  border-radius: inherit;
+}
+.reasoning-fill > span {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   transition: opacity 160ms linear;
-  will-change: opacity;
 }
 .reasoning-track input[type='range'] {
   appearance: none;
@@ -324,68 +332,71 @@
   margin: 0;
   padding: 0;
   border: 0;
-  height: 28px;
+  height: var(--reason-control-height);
   background: transparent;
   box-shadow: none;
   cursor: pointer;
   border-radius: 30px;
-  touch-action: pan-y;
+  touch-action: none;
 }
 .reasoning-track input::-webkit-slider-runnable-track {
-  height: 28px;
+  height: var(--reason-control-height);
   background: transparent;
 }
 .reasoning-track input::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 4px;
+  width: var(--reason-thumb-size);
+  height: var(--reason-thumb-size);
+  box-sizing: border-box;
+  margin-top: calc((var(--reason-control-height) - var(--reason-thumb-size)) / 2);
   border-radius: 50%;
   background: #fff;
   border: 1px solid rgb(0 0 0 / 5%);
-  box-shadow: 0 1px 5px rgb(0 0 0 / 20%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 18%);
   transition: transform 120ms var(--ease-out);
 }
 .reasoning-track input::-moz-range-track {
-  height: 28px;
+  height: var(--reason-control-height);
   background: transparent;
 }
 .reasoning-track input::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
+  width: var(--reason-thumb-size);
+  height: var(--reason-thumb-size);
   box-sizing: border-box;
   border-radius: 50%;
   background: #fff;
   border: 1px solid rgb(0 0 0 / 5%);
-  box-shadow: 0 1px 5px rgb(0 0 0 / 20%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 18%);
+  transition: transform 120ms var(--ease-out);
 }
 .reasoning-track input:active::-webkit-slider-thumb {
-  transform: scale(1.08);
+  transform: scale(1.04);
+}
+.reasoning-track input:active::-moz-range-thumb {
+  transform: scale(1.04);
 }
 .reasoning-track input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
 .reasoning-ticks {
+  position: absolute;
+  inset: 0 calc((var(--reason-thumb-size) - 4px) / 2);
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  padding: 3px 9px 0;
 }
 .reasoning-ticks span {
-  width: 3px;
-  height: 3px;
+  flex: 0 0 4px;
+  height: 4px;
   border-radius: 50%;
   background: var(--text-dim);
-  opacity: 0.3;
-  transition:
-    opacity 170ms,
-    transform 170ms;
+  opacity: 0.45;
 }
-.reasoning-ticks span.selected {
-  background: hsl(var(--reason-hue) 60% 55%);
-  opacity: 1;
-  transform: scale(1.4);
+.reasoning-ticks span.passed {
+  background: #fff;
+  opacity: 0.55;
 }
 .reasoning-caption {
   display: flex;
@@ -418,10 +429,29 @@ html[data-reduced-motion='true'] *::after {
 }
 @media (forced-colors: active) {
   .reasoning-spectrum {
+    background: Canvas;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  .reasoning-fill {
     background: Highlight;
-    border: 1px solid CanvasText;
+    forced-color-adjust: none;
+  }
+  .reasoning-fill > span {
+    display: none;
+  }
+  .reasoning-ticks span {
+    background: CanvasText;
+    opacity: 1;
+  }
+  .reasoning-ticks span.passed {
+    background: HighlightText;
   }
   .reasoning-track input::-webkit-slider-thumb {
+    background: ButtonText;
+    border: 2px solid Canvas;
+  }
+  .reasoning-track input::-moz-range-thumb {
     background: ButtonText;
     border: 2px solid Canvas;
   }

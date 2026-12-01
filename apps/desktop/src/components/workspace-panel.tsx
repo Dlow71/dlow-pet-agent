@@ -45,6 +45,7 @@ export function WorkspacePanel({
   const id = state.activeSessionId;
   const workspace = state.sessions.find((item) => item.id === id)?.workspace;
   const busy = state.run?.status === 'running' || state.run?.status === 'starting';
+  const fullAccess = state.settings.accessMode === 'full';
   const [path, setPath] = useState('.');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [document, setDocument] = useState<Document>();
@@ -256,20 +257,20 @@ export function WorkspacePanel({
               <X size={15} />
             </button>
           </div>
-          <label className={`workspace-command-toggle ${workspace.commands ? 'enabled' : ''}`}>
+          <label className={`workspace-command-toggle ${fullAccess || workspace.commands ? 'enabled' : ''}`}>
             <Terminal size={18} />
             <span>
               <strong>{t('Allow local commands')}</strong>
               <small>
                 {t(
-                  'Commands run as your OS user, starting in this folder. They can access other files and the network; this is not a sandbox. This setting applies to all conversations in this workspace.',
+                  fullAccess ? 'Enabled by Full access. Your previous setting is restored when you switch back.' : 'Commands run as your OS user, starting in this folder. They can access other files and the network; this is not a sandbox. This setting applies to all conversations in this workspace.',
                 )}
               </small>
             </span>
             <input
               type="checkbox"
-              checked={commandOverride ?? workspace.commands}
-              disabled={busy || commandOverride !== undefined}
+              checked={fullAccess || (commandOverride ?? workspace.commands)}
+              disabled={busy || fullAccess || commandOverride !== undefined}
               onChange={(event) => {
                 const commands = event.target.checked;
                 setCommandOverride(commands);

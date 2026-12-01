@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { ManagedBrowser } from './browser.ts';
 
 let submitted = '';
@@ -71,6 +74,40 @@ try {
   assert.equal(preview?.url, page.url);
   assert.deepEqual([...Buffer.from(preview!.image, 'base64').slice(0, 3)], [255, 216, 255]);
   assert.equal(browserPid, pidBeforePreview, 'Preview must reuse the controlled browser');
+  const directory = await mkdtemp(join(tmpdir(), 'dlow-user-browser-'));
+  const userBrowser = new ManagedBrowser(async () => { throw new Error('Manual browsing must not request agent permissions'); }, {
+    headless:true, resourceDir:resolve('apps/desktop/src-tauri/resources'), registerProcess:async () => {},
+  });
+  let userPid = 0;
+  try {
+    await writeFile(join(directory,'中文 page.html'), '<!doctype html><title>Loading</title><script src="local.js" defer></script><button>Pause</button>');
+    await writeFile(join(directory,'local.js'), 'document.title="Local script ready";document.querySelector("button").onclick=()=>{document.title="Paused"};');
+    const [first, second] = await Promise.all([userBrowser.prepareForUser(),userBrowser.prepareForUser()]);
+    assert.equal(first.pid,second.pid,'Concurrent UI requests reuse one browser');
+    userPid=first.pid;
+    await userBrowser.navigateForUser(pathToFileURL(join(directory,'中文 page.html')).href);
+    assert.equal((await userBrowser.preview())?.title,'Local script ready');
+    // Real page interaction, observed through the public preview result.
+    await userBrowser.interactForUser({action:'resize',width:640,height:480});
+    await userBrowser.interactForUser({action:'click',x:30/640,y:18/480});
+    assert.equal((await userBrowser.preview())?.title,'Paused');
+    assert.equal((await browser.preview())?.title,'Browser fixture','Manual documents never replace the agent page');
+    await assert.rejects(userBrowser.navigateForUser('javascript:alert(1)'),/website address/);
+    await assert.rejects(browser.prepareForUser(),/belongs to the assistant/);
+    await assert.rejects(browser.interactForUser({action:'click',x:0,y:0}),/belongs to the assistant/);
+    await assert.rejects(userBrowser.interactForUser({action:'click',x:2,y:0}),/coordinates/);
+    await userBrowser.navigateForUser(`http://127.0.0.1:${(server.address() as {port:number}).port}`);
+    await userBrowser.interactForUser({action:'click',x:140/640,y:18/480});
+    await userBrowser.interactForUser({action:'text',text:'Inline 中文 input'});
+    await userBrowser.interactForUser({action:'key',key:'Tab'});
+    await userBrowser.interactForUser({action:'key',key:'Enter'});
+    for(let attempt=0;attempt<30 && submitted!=='Inline 中文 input';attempt++) await new Promise(done=>setTimeout(done,50));
+    assert.equal(submitted,'Inline 中文 input','Manual inline input reaches the real page');
+  } finally {
+    await userBrowser.dispose();
+    await rm(directory,{recursive:true,force:true});
+  }
+  assert.throws(()=>process.kill(userPid,0),'The manual browser process exits on disposal');
 } finally {
   await browser.dispose();
   server.closeAllConnections();

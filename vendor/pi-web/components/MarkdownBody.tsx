@@ -23,6 +23,7 @@ interface MarkdownBodyProps {
   isStreaming?: boolean;
   cwd?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
+  onOpenLink?: (href: string, options?: { external: boolean }) => void;
   /** A document reader's own links: relative paths and `#headings` stay in the reader. */
   onNavigateLink?: (href: string) => void;
   /** Text the user typed: every line ending is a line break and raw HTML shows as text, as in pi's TUI. */
@@ -121,7 +122,7 @@ function renderFence(lang: string, code: string, isStreaming: boolean | undefine
   return <CodeBlock code={code} lang={lang} isStreaming={isStreaming} />;
 }
 
-export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile, onNavigateLink, keepLineBreaks, keepTextLayout }: MarkdownBodyProps) {
+export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile, onOpenLink, onNavigateLink, keepLineBreaks, keepTextLayout }: MarkdownBodyProps) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(children), [children]);
   // A streaming reply grows by a few characters per chunk; parsing all of it
   // each time made a long reply quadratic. Its finished blocks keep their
@@ -170,6 +171,18 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
             <a href={href} {...props} onClick={jumpToMarkdownFragment}>
               {children}
             </a>
+          </MarkdownLinkContext.Provider>
+        );
+      }
+      if (onOpenLink && href) {
+        return (
+          <MarkdownLinkContext.Provider value={true}>
+            <a href={href} {...props} onClick={(event) => {
+              event.preventDefault();
+              onOpenLink(href, { external: event.ctrlKey || event.metaKey });
+            }} onAuxClick={(event) => {
+              if (event.button === 1) { event.preventDefault(); onOpenLink(href, { external: true }); }
+            }}>{children}</a>
           </MarkdownLinkContext.Provider>
         );
       }
@@ -227,7 +240,7 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
         </div>
       );
     },
-  }), [cwd, isStreaming, onOpenFile, onNavigateLink]);
+  }), [cwd, isStreaming, onOpenFile, onOpenLink, onNavigateLink]);
 
   return (
     <div className={["markdown-body", className].filter(Boolean).join(" ")}>
@@ -242,7 +255,7 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
           key={index}
           markdown={block}
           remarkPlugins={keepTextLayout ? markdownTextLayoutRemarkPlugins : keepLineBreaks ? markdownUserRemarkPlugins : markdownRemarkPlugins}
-          urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
+          urlTransform={onOpenFile || onOpenLink ? markdownUrlTransform : markdownAppUrlTransform}
           rehypePlugins={onNavigateLink ? markdownDocumentRehypePlugins : markdownRehypePlugins}
           components={components}
         />

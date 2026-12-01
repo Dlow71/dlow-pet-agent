@@ -806,7 +806,9 @@ function rewriteHrefs(rewrite: (href: string) => string): () => (tree: unknown) 
 }
 
 const rehypeProtectBareFileLinks = rewriteHrefs((href) => (
-  BARE_FILE_LINE_HREF.test(href) ? BARE_FILE_LINE_PROTECTED + href : href
+  /^[a-zA-Z]:[\\/]/.test(href)
+    ? `file:///${href.replace(/\\/g, "/")}`
+    : BARE_FILE_LINE_HREF.test(href) ? BARE_FILE_LINE_PROTECTED + href : href
 ));
 
 const rehypeRestoreBareFileLinks = rewriteHrefs((href) => {

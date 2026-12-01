@@ -18,13 +18,25 @@ export class ManagedBrowser {
   private references = new Map<string, ElementHandle>();
   private generation = 0;
   private closing?: Promise<void>;
+  private opening?: Promise<Page>;
 
   constructor(
     private bridge: HostBridge,
-    private options: { headless?: boolean; resourceDir?: string } = {},
+    private options: {
+      headless?: boolean;
+      resourceDir?: string;
+      registerProcess?: (pid: number) => Promise<void>;
+    } = {},
   ) {}
 
   private async ensure(signal?: AbortSignal): Promise<Page> {
+    if (this.opening) return this.opening;
+    this.opening = this.start(signal);
+    try { return await this.opening; }
+    finally { this.opening = undefined; }
+  }
+
+  private async start(signal?: AbortSignal): Promise<Page> {
     signal?.throwIfAborted();
     if (this.closing) await this.closing;
     if (this.page && !this.page.isClosed()) return this.page;
@@ -48,7 +60,9 @@ export class ManagedBrowser {
         port: 0,
         timeout: 20_000,
       });
-      await this.bridge('register_browser_process', { pid: this.server.process().pid }, signal);
+      const pid = this.server.process().pid!;
+      if (this.options.registerProcess) await this.options.registerProcess(pid);
+      else await this.bridge('register_browser_process', { pid }, signal);
       this.browser = await chromium.connect(this.server.wsEndpoint(), { timeout: 10_000 });
       this.context = await this.browser.newContext({
         acceptDownloads: false,
@@ -85,6 +99,78 @@ export class ManagedBrowser {
     for (const handle of this.references.values()) void handle.dispose().catch(() => {});
     this.references.clear();
     this.generation++;
+  }
+
+  /** Host-only UI browser. A separate instance is never exposed as an agent tool. */
+  async prepareForUser(): Promise<{ pid: number }> {
+    if (!this.options.registerProcess) throw new Error('This browser belongs to the assistant');
+    await this.ensure();
+    return { pid: this.server!.process().pid! };
+  }
+
+  async navigateForUser(url: string): Promise<void> {
+    if (!this.options.registerProcess) throw new Error('This browser belongs to the assistant');
+    const target = new URL(url);
+    if (!['http:', 'https:', 'file:'].includes(target.protocol) || target.username || target.password)
+      throw new Error('Use a website address or a local document');
+    const page = this.page;
+    if (!page || page.isClosed()) throw new Error('Open the browser window again');
+    await page.goto(target.href, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+  }
+
+  /** Direct human input, available only on the isolated manual browser instance. */
+  async interactForUser(input: Record<string, unknown>): Promise<void> {
+    if (!this.options.registerProcess) throw new Error('This browser belongs to the assistant');
+    const page = this.page;
+    if (!page || page.isClosed()) throw new Error('No browser page is open');
+    switch (input.action) {
+      case 'resize': {
+        const width = Number(input.width), height = Number(input.height);
+        if (![width,height].every(Number.isInteger) || width<320 || width>1920 || height<240 || height>1600) throw Error('Invalid browser size');
+        await page.setViewportSize({width,height});
+        break;
+      }
+      case 'click': {
+        const x = Number(input.x), y = Number(input.y);
+        if (![x,y].every(value=>Number.isFinite(value) && value>=0 && value<=1)) throw Error('Invalid browser coordinates');
+        const viewport = page.viewportSize()!;
+        await page.mouse.click(x*viewport.width,y*viewport.height);
+        break;
+      }
+      case 'scroll': {
+        const x = Number(input.x), y = Number(input.y);
+        if (![x,y].every(value=>Number.isFinite(value) && Math.abs(value)<=2000)) throw Error('Invalid browser scroll');
+        await page.mouse.wheel(x,y);
+        break;
+      }
+      case 'text': {
+        if (typeof input.text !== 'string' || input.text.length>10000) throw Error('Invalid browser text');
+        await page.keyboard.insertText(input.text);
+        break;
+      }
+      case 'key': {
+        const key = String(input.key);
+        if (!/^(?:(?:Control|Meta|Alt|Shift)\+)*(?:Enter|Tab|Backspace|Delete|Escape|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown|[a-z])$/.test(key)) throw Error('Invalid browser key');
+        await page.keyboard.press(key);
+        break;
+      }
+      case 'back': await page.goBack({waitUntil:'domcontentloaded',timeout:15000}); break;
+      case 'forward': await page.goForward({waitUntil:'domcontentloaded',timeout:15000}); break;
+      case 'reload': await page.reload({waitUntil:'domcontentloaded',timeout:15000}); break;
+      default: throw Error('Unsupported browser action');
+    }
+  }
+
+  async showForUser(): Promise<void> {
+    const page = this.page;
+    if (!page || page.isClosed()) throw new Error('No browser page is open');
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const {windowId, bounds} = await cdp.send('Browser.getWindowForTarget');
+      if (bounds.windowState === 'minimized')
+        await cdp.send('Browser.setWindowBounds', {windowId, bounds: {windowState: 'normal'}});
+    } finally { await cdp.detach(); }
+    await page.bringToFront();
   }
 
   async open(url: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
@@ -281,10 +367,10 @@ export class ManagedBrowser {
   }
 
   /** Observe the existing controlled page without opening another browser or navigating. */
-  async preview(): Promise<{ url:string; title:string; image:string } | null> {
+  async preview(): Promise<{ url:string; title:string; image:string; width:number; height:number } | null> {
     const page=this.page;
     if (!page || page.isClosed()) return null;
-    return {url:page.url(),title:await page.title(),image:Buffer.from(await page.screenshot({type:'jpeg',quality:60,fullPage:false,timeout:5000})).toString('base64')};
+    return {url:page.url(),title:await page.title(),image:Buffer.from(await page.screenshot({type:'jpeg',quality:70,fullPage:false,timeout:5000})).toString('base64'),...page.viewportSize()!};
   }
 
   async dispose(): Promise<void> {

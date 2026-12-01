@@ -58,6 +58,12 @@ let service: WorkbenchServer;
 service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args: any) => {
   if (method === 'get_snapshot') return state;
   if (method === 'get_transcript') return [];
+  if (method === 'browser_preview') return null;
+  if (method === 'open_chat_link') {
+    assert.equal(args.href, 'https://example.test');
+    assert.equal(args.replace, false);
+    return { kind: 'browser' };
+  }
   if (method === 'refresh_skills') return { skills: [], diagnostics: [] };
   if (method === 'save_settings') {
     saveRequests++;
@@ -183,6 +189,52 @@ const startConnection = async (name: string) => {
   await started;
   connectionStarted = undefined;
 };
+const verifyReasoningGeometry = async () => {
+  const geometry = await page.locator('.reasoning-track').evaluate(track => {
+    const input = track.querySelector<HTMLInputElement>('input')!;
+    const range = input.getBoundingClientRect();
+    const spectrum = track.querySelector<HTMLElement>('.reasoning-spectrum')!.getBoundingClientRect();
+    const fill = track.querySelector<HTMLElement>('.reasoning-fill')!.getBoundingClientRect();
+    const thumb = parseFloat(getComputedStyle(input).getPropertyValue('--reason-thumb-size'));
+    const nodes = [...track.querySelectorAll('.reasoning-ticks span')].map(node => {
+      const rect = node.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    });
+    return {
+      fillRight: fill.right,
+      thumbCenter: range.x + thumb / 2 + (range.width - thumb) * (Number(input.max) ? Number(input.value) / Number(input.max) : 0),
+      start: range.x + thumb / 2,
+      travel: range.width - thumb,
+      centerY: spectrum.y + spectrum.height / 2,
+      nodes,
+    };
+  });
+  assert(Math.abs(geometry.fillRight - geometry.thumbCenter) < 0.75,
+    'The colored fill must stop at the thumb center, including between levels');
+  geometry.nodes.forEach((node, index) => {
+    const expected = geometry.start + (geometry.nodes.length > 1 ? geometry.travel * index / (geometry.nodes.length - 1) : 0);
+    assert(Math.abs(node.x - expected) < 0.75, 'Every node must align with its actual native slider position');
+    assert(Math.abs(node.y - geometry.centerY) < 0.75, 'Nodes must sit inside the track');
+  });
+};
+const verifyUnfilledTail = async () => {
+  const spectrum = page.locator('.reasoning-spectrum');
+  const png = await spectrum.screenshot();
+  const pixel = await page.evaluate(async base64 => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + base64;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const color = [...context.getImageData(Math.floor(image.width * 0.83), Math.floor(image.height / 2 + 6), 1, 1).data];
+    const expected = getComputedStyle(document.querySelector('.reasoning-spectrum')!).backgroundColor.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+    return { color, expected };
+  }, png.toString('base64'));
+  pixel.expected.forEach((channel, index) => assert(Math.abs(pixel.color[index] - channel) <= 2,
+    'The actual pixels after the thumb must remain the neutral track color'));
+};
 try {
   await page.goto(await service.open(), { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Open settings', exact: true }).click();
@@ -302,15 +354,20 @@ try {
     'The reasoning popover must not create a scrollbar when its content fits');
   const range = await slider.boundingBox();
   assert(range);
+  const thumbSize = await slider.evaluate(element =>
+    parseFloat(getComputedStyle(element).getPropertyValue('--reason-thumb-size')),
+  );
   const beforeDrag = saveRequests;
   holdSave = true;
   const reasoningSaveStarted = new Promise<void>(resolve => { saveStarted = resolve; });
-  await page.mouse.move(range.x + 10, range.y + range.height / 2);
+  await page.mouse.move(range.x + thumbSize / 2, range.y + range.height / 2);
   await page.mouse.down();
-  await page.mouse.move(range.x + 10 + (range.width - 20) * 0.36, range.y + range.height / 2, { steps: 16 });
+  await page.mouse.move(range.x + thumbSize / 2 + (range.width - thumbSize) * 0.36, range.y + range.height / 2, { steps: 16 });
   const dragValue = Number(await slider.inputValue());
   assert(dragValue > 0 && dragValue < 1 && dragValue !== Math.round(dragValue),
     'The thumb must follow the pointer continuously between supported levels');
+  await verifyReasoningGeometry();
+  await verifyUnfilledTail();
   await page.waitForTimeout(350);
   assert.equal(saveRequests, beforeDrag, 'A pause during dragging must not save or interrupt the gesture');
   assert.equal(await panel.isVisible(), true);
@@ -324,12 +381,19 @@ try {
   finishSave!();
   await page.waitForFunction(() => !document.querySelector<HTMLInputElement>('.reasoning-track input')?.disabled);
   assert.equal(state.settings.provider.reasoning, 'low');
+  await verifyReasoningGeometry();
+  await screenshot('reasoning-nodes-dark-middle');
+  await page.evaluate(() => document.documentElement.classList.remove('dark'));
+  await verifyUnfilledTail();
+  await screenshot('reasoning-nodes-light-middle');
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
   await slider.focus();
   await page.keyboard.press('End');
   await page.waitForFunction(() =>
     document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('high'),
   );
   assert.equal(state.settings.provider.reasoning, 'high');
+  await verifyReasoningGeometry();
   assert.equal(await panel.isVisible(), true);
   await screenshot('reasoning-control-dark');
   failSave = true;
@@ -357,11 +421,20 @@ try {
   await page.keyboard.press('End');
   await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('max'));
   assert.equal(state.settings.provider.reasoning, 'max');
+  await verifyReasoningGeometry();
+  await slider.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('high'));
+  await verifyReasoningGeometry();
+  await verifyUnfilledTail();
+  await screenshot('reasoning-nodes-seven-levels');
   state.settings.provider.reasoningLevels = ['high'];
   state.settings.provider.reasoning = 'high';
   service.broadcast('host-changed', {});
   await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.reasoning-track input')?.max === '0');
   assert.equal(await slider.isDisabled(), true, 'A single supported level must remain a valid disabled slider');
+  await verifyReasoningGeometry();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New conversation', exact: true }).first().click();
   const create = page.getByRole('dialog', { name: 'New conversation', exact: true });
@@ -399,8 +472,31 @@ try {
   await removal.waitFor({ state: 'hidden' });
   assert.equal(state.workspaces.length, 0);
   assert(state.sessions.every((s: any) => !s.workspace));
-  await page.getByRole('button', { name: 'Open side chat', exact: true }).click();
+  const launcher = page.locator('.topbar-right').getByRole('button', { name: 'New side tab', exact: true });
+  assert.equal(await launcher.count(), 1, 'One launcher replaces the three permanent tool buttons');
+  assert.equal(await page.getByRole('button', { name: 'Open side chat', exact: true }).count(), 0);
+  await launcher.click();
+  const startTab = page.getByRole('region', { name: 'New tab', exact: true });
+  await startTab.waitFor();
+  assert.equal(await page.getByRole('menu').count(), 0, 'The launcher opens a full start tab');
+  await screenshot('new-side-tab-dark');
+  await page.getByRole('button', { name: 'Close side panel', exact: true }).click();
+  await page.keyboard.press('Control+Shift+B');
+  await startTab.waitFor();
+  await startTab.getByRole('button', { name: /Terminal Run/ }).click();
+  await page.getByRole('tab', { name: 'Terminal', exact: true }).waitFor();
+  assert.equal(await page.locator('.workbench-side-panel > header [role="tab"]').count(), 1,
+    'Only tools actually opened by the user appear in the tab strip');
+  await launcher.click();
+  await startTab.waitFor();
+  const startAddress = startTab.getByRole('textbox', { name: 'Website or document address', exact: true });
+  await startAddress.fill('https://example.test');
+  await startAddress.press('Enter');
   await page.getByRole('complementary', { name: 'Side panel', exact: true }).waitFor();
+  assert.equal(await page.locator('.workbench-side-panel > header [role="tab"]').count(), 2);
+  await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+  assert.equal(await page.locator('.terminal-panel').isVisible(), true);
+  await page.getByRole('tab', { name: 'Browser', exact: true }).click();
   await page.waitForFunction(() => {
     const r = document.querySelector('.workbench-side-panel')?.getBoundingClientRect();
     return r && r.left >= 0 && r.right <= innerWidth + 1;
@@ -410,30 +506,26 @@ try {
     1,
     'There must be one composer for the active conversation',
   );
-  await screenshot('side-chat-dark');
-  assert(await page.locator('.workbench-side-panel .chat-input-controls').evaluate(element => {
-    const bounds=element.getBoundingClientRect();
-    return [...element.querySelectorAll('button')].filter(button=>button.getBoundingClientRect().width>0).every(button=>{
-      const box=button.getBoundingClientRect();return box.left>=bounds.left-1&&box.right<=bounds.right+1;
-    });
-  }), 'All side chat controls must remain inside the composer');
+  assert.equal(await page.getByRole('tab', { name: 'Chat', exact: true }).count(), 0);
   await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
   await page.getByText('Open the desktop app to use the terminal.', { exact: true }).waitFor();
   await page.getByRole('tab', { name: 'Browser', exact: true }).click();
+  await page.getByRole('heading', { name: 'Open a page', exact: true }).waitFor();
+  await page.getByRole('textbox', { name: 'Website or document address' }).waitFor();
+  await page.getByRole('button', { name: 'Assistant browser', exact: true }).click();
   await page.getByRole('heading', { name: 'Your assistant’s browser', exact: true }).waitFor();
   await screenshot('browser-panel-dark');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  await page.getByRole('tab', { name: 'Chat', exact: true }).click();
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).count(), 1);
-  await screenshot('side-chat-mobile');
-  await page.getByRole('button', { name: 'Expand conversation', exact: true }).last().click();
+  await screenshot('browser-panel-mobile');
+  await page.getByRole('button', { name: 'Close side panel', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await reasoning.click();
   assert.equal(
     await page
-      .locator('.reasoning-spectrum > span')
+      .locator('.reasoning-fill > span')
       .last()
       .evaluate((el) => getComputedStyle(el).transitionDuration),
     '1e-05s',

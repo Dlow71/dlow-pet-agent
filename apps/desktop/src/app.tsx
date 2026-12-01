@@ -31,12 +31,9 @@ import {
   Files,
   UserRound,
   Paperclip,
-  Globe,
   FolderCode,
   PanelLeft,
   RefreshCw,
-  Terminal as TerminalIcon,
-  PanelRight,
 } from 'lucide-react';
 import type { Reminder, Asset, ProviderSettings } from '@dlow-pet/contracts';
 import { FileCards, FilePreview, ApprovalCards } from './components/product-panels';
@@ -51,6 +48,7 @@ import { ToolProgress } from './components/tool-progress';
 import { ComposerAttachments } from './components/composer-attachments';
 import { WorkspaceNavigation, ConversationWorkspace } from './components/workspace-navigation';
 import { ReasoningControl } from './components/reasoning-control';
+import { AccessModeControl } from './components/access-mode-control';
 import { getModelProviders, reasoningLevels, selectProviderModel } from './model-providers';
 import {
   ChatInput,
@@ -63,7 +61,10 @@ import { useHost, type Host } from './use-host';
 import './components/preferences.css';
 import './components/sidebar-layout.css';
 import { TerminalPanel } from './components/terminal-panel';
-import { BrowserPanel } from './components/browser-panel';
+import { EmbeddedBrowserPanel } from './components/embedded-browser-panel';
+import { TemporaryChatPanel } from './components/temporary-chat-panel';
+import { ResizableSidePanel } from './components/resizable-side-panel';
+import { NewSideTab, SidePanelLauncher, sidePanelTools, type SidePanelKind } from './components/side-panel-launcher';
 import './components/side-panel.css';
 
 type Tab =
@@ -207,10 +208,22 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     };
   }, [sidebarOpen]);
   const [reminderOpen, setReminderOpen] = useState(false);
-  const [sidePanel,setSidePanel] = useState<'terminal' | 'chat' | 'browser' | null>(null);
+  const [sidePanel,setSidePanel] = useState<SidePanelKind | null>(null);
+  const [sidePanelTabs, setSidePanelTabs] = useState<SidePanelKind[]>([]);
+  const [browserRevision, setBrowserRevision] = useState(0);
+  const browserOpened = () => { setBrowserRevision(value => value + 1); openSidePanel('browser'); };
   const [terminalStarted,setTerminalStarted] = useState(false);
-  const openSidePanel = (kind:'terminal' | 'chat' | 'browser') => { setSidePanel(kind); if(kind === 'terminal')setTerminalStarted(true); };
-  const closeSidePanel = () => { setSidePanel(null);setTerminalStarted(false); };
+  const [sideChatSession,setSideChatSession] = useState<{id:string;title:string}>();
+  const openSidePanel = (kind: SidePanelKind) => {
+    setSidePanelTabs(tabs => {
+      if (kind === 'start') return tabs.includes('start') ? tabs : [...tabs, 'start'];
+      if (tabs.includes(kind)) return tabs.filter(tab => tab !== 'start');
+      return tabs.includes('start') ? tabs.map(tab => tab === 'start' ? kind : tab) : [...tabs, kind];
+    });
+    setSidePanel(kind);if(kind==='terminal')setTerminalStarted(true);
+    if(kind==='chat'&&!sideChatSession)setSideChatSession({id:state.activeSessionId,title:state.sessions.find(session=>session.id===state.activeSessionId)?.title??''});
+  };
+  const closeSidePanel = () => { setSidePanel(null);setSidePanelTabs([]);setTerminalStarted(false);setSideChatSession(undefined); };
   const [prompt, setPrompt] = useState<{ id: string; text: string; sessionId: string }>();
   const [toast, setToast] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
@@ -229,7 +242,6 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     if (category) setSettingsCategory(category);
     else {
       setTab(next);
-      if(next === 'chat' && sidePanel === 'chat')setSidePanel(terminalStarted ? 'terminal' : null);
       setSettingsCategory(null);
     }
   };
@@ -286,6 +298,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 }}
                 importing={importing}
                 onPreview={setPreviewFile}
+                onBrowserOpened={browserOpened}
               />);
   const startPrompt = (text: string) => {
     setPrompt({ id: crypto.randomUUID(), text: t(text), sessionId: state.activeSessionId });
@@ -422,11 +435,6 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               )}
             </div>
             <div className="topbar-right">
-              {!panel && <>
-                <IconButton label={t('Open terminal')} onClick={()=>openSidePanel('terminal')}><TerminalIcon size={17}/></IconButton>
-                <IconButton label={t('View controlled browser')} onClick={()=>openSidePanel('browser')}><Globe size={17}/></IconButton>
-                <IconButton label={t('Open side chat')} onClick={()=>openSidePanel('chat')}><PanelRight size={17}/></IconButton>
-              </>}
               <span className={`runtime-pill ${state.runtime.state}`}>
                 <span className="status-dot" />
                 {t(runtimeLabels[state.runtime.state])}
@@ -445,6 +453,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   <Settings2 size={17} />
                 </IconButton>
               )}
+              {!panel && <SidePanelLauncher onNew={() => openSidePanel('start')} />}
             </div>
           </header>
           <div className="workbench-body">
@@ -587,8 +596,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 </footer>
               </>
             )}
-            {tab === 'chat' && sidePanel !== 'chat' && chatElement}
-            {tab === 'chat' && sidePanel === 'chat' && <div className="side-chat-placeholder"><MessageCircle size={28}/><h2>{t('Conversation is open in the side panel')}</h2><button className="button" onClick={closeSidePanel}>{t('Expand conversation')}</button></div>}
+            {tab === 'chat' && chatElement}
             {tab === 'files' && (
               <>
                 <div className="page-heading">
@@ -692,18 +700,20 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               />
             </div>
           </main>
-          {sidePanel && <aside className="workbench-side-panel" aria-label={t('Side panel')}>
-            <header role="tablist" aria-label={t('Side panel')}>
-              <button role="tab" aria-selected={sidePanel==='chat'} onClick={()=>openSidePanel('chat')}><MessageCircle size={14}/>{t('Chat')}</button>
-              <button role="tab" aria-selected={sidePanel==='terminal'} onClick={()=>openSidePanel('terminal')}><TerminalIcon size={14}/>{t('Terminal')}</button>
-              <button role="tab" aria-selected={sidePanel==='browser'} onClick={()=>openSidePanel('browser')}><Globe size={14}/>{t('Browser')}</button>
-              <button className="icon-button side-panel-expand" title={t('Expand conversation')} aria-label={t('Expand conversation')} onClick={()=>{closeSidePanel();navigate('chat');}}><Expand size={15}/></button>
+          {sidePanel && <ResizableSidePanel header={<>
+              {sidePanelTabs.map(kind => {
+                const tool = sidePanelTools.find(tool => tool.kind === kind)!;
+                const Icon = tool.icon;
+                return <button key={kind} role="tab" aria-selected={sidePanel===kind} onClick={()=>openSidePanel(kind)}><Icon size={14}/>{t(tool.label)}</button>;
+              })}
+              <button className="icon-button" aria-label={t('New side tab')} title={t('New side tab')} onClick={() => openSidePanel('start')}><Plus size={16}/></button>
               <button className="icon-button" title={t('Close side panel')} aria-label={t('Close side panel')} onClick={closeSidePanel}><X size={16}/></button>
-            </header>
-            {sidePanel==='chat' && chatElement}
-            {sidePanel==='browser' && <BrowserPanel/>}
+            </>}>
+            {sidePanel==='start' && <NewSideTab sessionId={state.activeSessionId} onTool={openSidePanel} onBrowserOpened={browserOpened}/>}
+            <EmbeddedBrowserPanel sessionId={state.activeSessionId} revision={browserRevision} visible={sidePanel==='browser' && !settingsCategory && !reminderOpen && !previewFile} onTool={openSidePanel}/>
+            {sideChatSession && <TemporaryChatPanel sessionId={sideChatSession.id} title={sideChatSession.title} visible={sidePanel==='chat'} onBrowserOpened={browserOpened}/>}
             {terminalStarted && <TerminalPanel sessionId={state.activeSessionId} workspaceName={currentSession?.workspace?.name ?? t('Local workspace')} visible={sidePanel==='terminal'}/>}
-          </aside>}
+          </ResizableSidePanel>}
           </div>
           {panel && (
             <nav className="panel-navigation">
@@ -777,6 +787,7 @@ function Chat({
   selectFiles,
   importing,
   onPreview,
+  onBrowserOpened,
 }: {
   host: Host;
   prompt?: { id: string; text: string; sessionId: string };
@@ -790,11 +801,25 @@ function Chat({
   selectFiles: (sessionId: string, ids: string[]) => void;
   importing: boolean;
   onPreview: (asset: Asset) => void;
+  onBrowserOpened: () => void;
 }) {
   const { t } = useTranslation();
   const state = host.state!;
   const session = state.sessions.find((item) => item.id === state.activeSessionId);
   const workspace = session?.workspace;
+  const [openingLink, setOpeningLink] = useState(false);
+  const linkPending = useRef(false);
+  const openLink = async (href: string, external = false) => {
+    if (linkPending.current) return;
+    linkPending.current = true;
+    setOpeningLink(true);
+    try {
+      const result = await command<{kind: string}>('open_chat_link', { sessionId: state.activeSessionId, href, external });
+      if (result.kind === 'browser') onBrowserOpened();
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('app-error', {detail: String(error instanceof Error ? error.message : error)}));
+    } finally { linkPending.current = false; setOpeningLink(false); }
+  };
   const input = useRef<ChatInputHandle>(null);
   const end = useRef<HTMLDivElement>(null);
   const [sending, setSending] = useState(false);
@@ -1078,6 +1103,7 @@ function Chat({
                       className="desktop-chat-markdown"
                       isStreaming={message.status === 'streaming'}
                       cwd={session?.workspace?.root}
+                      onOpenLink={(href, options) => { void openLink(href, options?.external); }}
                     >
                       {message.text}
                     </MarkdownBody>
@@ -1096,6 +1122,7 @@ function Chat({
         </div>
       )}
       <div className="composer-area">
+        {openingLink && <p role="status" className="fine-print">{t('Opening page…')}</p>}
         <FileCards
           host={host}
           assets={state.assets
@@ -1260,6 +1287,8 @@ function Chat({
           </div>
         </fieldset>
         <div className="composer-footer">
+          <div className="composer-footer-actions">
+          <AccessModeControl host={host} disabled={busy || sending || modelSwitching} above />
           <button
             className="text-button"
             disabled={modelLoading || !configured || busy || sending || modelSwitching}
@@ -1268,6 +1297,7 @@ function Chat({
             <RefreshCw size={13} className={modelLoading ? 'spin' : ''} />
             {t('Refresh models')}
           </button>
+          </div>
           <span>
             {uploading || importing
               ? t('Uploading files…')

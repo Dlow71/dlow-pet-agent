@@ -12,6 +12,7 @@ function initialPreview(): HostSnapshot {
   const id = crypto.randomUUID();
   return {
     settings: {
+      accessMode: 'default',
       provider: { baseUrl: 'https://www.dlowapi.me/v1', model: 'gpt-6.1-sol', hasApiKey: false },
       petSize: 160,
       reducedMotion: false,
@@ -75,6 +76,12 @@ export async function command<T = void>(
   const state = preview();
   let result: unknown;
   switch (name) {
+    case 'set_access_mode': {
+      if (!['default', 'full'].includes(String(args.mode))) throw new Error('Unsupported access mode');
+      if (['running', 'starting'].includes(state.run?.status ?? '')) throw new Error('Wait for the current task before changing access mode');
+      state.settings.accessMode = args.mode as Settings['accessMode'];
+      break;
+    }
     case 'create_reminder': {
       const title = String(args.title).trim();
       const dueAt = Number(args.dueAt);

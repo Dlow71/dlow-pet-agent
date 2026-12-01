@@ -108,6 +108,9 @@ pub fn bindings(store: &Store, settings: &Value, workspace: &Value) -> Result<Va
 }
 
 pub fn commands_allowed(settings: &Value, workspace: &Value) -> bool {
+    if crate::access::full(settings) {
+        return true;
+    }
     if workspace["root"].is_string() {
         workspace["commands"] == true
     } else {

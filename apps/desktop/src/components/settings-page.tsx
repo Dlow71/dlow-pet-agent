@@ -4,6 +4,7 @@ import { Check, LoaderCircle, Power, ShieldCheck } from 'lucide-react';
 import type { ComputerUseStatus, ProviderSettings, Settings } from '@dlow-pet/contracts';
 import { native, webWorkbench } from '../host';
 import { UpdatePanel } from './update-panel';
+import { AccessModeControl } from './access-mode-control';
 import type { Host } from '../use-host';
 
 export type SettingsCategory = 'general' | 'appearance' | 'model' | 'tools' | 'account' | 'skills';
@@ -192,6 +193,10 @@ export function SettingsPage({
         {(category === 'tools' || category === 'all') && (
           <section className="preferences-section capability-settings">
             <h2>{t('Built-in tools')}</h2>
+            <div className="setting-action-row">
+              <div className="field-label">{t('Access mode')}<small>{t('Applies to all conversations. Changes take effect on the next task.')}</small></div>
+              <AccessModeControl host={host} disabled={saving} />
+            </div>
             {(
               [
                 {
@@ -223,16 +228,18 @@ export function SettingsPage({
                 },
               ] as const
             ).map((item) => (
-              <SettingRow key={item.id} label={item.label} detail={t(item.detail)}>
+              <SettingRow key={item.id} label={item.label} detail={t(item.id === 'local' && state.settings.accessMode === 'full' ? 'Enabled by Full access. Your previous setting is restored when you switch back.' : item.detail)}>
                 <input
                   className="setting-switch"
                   type="checkbox"
                   aria-label={t(item.label)}
                   checked={
+                    item.id === 'local' && state.settings.accessMode === 'full' ? true :
                     (item.id === 'local' || item.id === 'subagents')
                       ? settings.capabilities[item.id] !== false
                       : settings.capabilities[item.id] === true
                   }
+                  disabled={item.id === 'local' && state.settings.accessMode === 'full'}
                   onChange={(event) =>
                     setSettings((current) => ({
                       ...current,

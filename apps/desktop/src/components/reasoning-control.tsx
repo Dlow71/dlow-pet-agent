@@ -53,9 +53,10 @@ export function ReasoningControl({
   }, [disabled, value]);
   const index = Math.min(lastIndex, Math.max(0, Math.round(position)));
   const preview = choices[index];
-  const progress = lastIndex ? index / lastIndex : 0;
+  const progress = lastIndex ? Math.min(lastIndex, Math.max(0, position)) / lastIndex : 0;
   const style = {
-    '--reason-hue': 208 + progress * 69,
+    '--reason-hue': 208 + (lastIndex ? index / lastIndex : 0) * 69,
+    '--reason-position': progress,
   } as CSSProperties;
   const commit = async () => {
     clearTimeout(keyTimer.current);
@@ -115,15 +116,22 @@ export function ReasoningControl({
       </div>
       <div className="reasoning-track">
         <div className="reasoning-spectrum" aria-hidden="true">
-          {choices.map((level, i) => (
-            <span
-              key={level}
-              style={{
-                opacity: i === index ? 1 : 0,
-                background: `linear-gradient(105deg,#2469bb,hsl(${208 + (choices.length > 1 ? i / (choices.length - 1) : 0) * 69} 70% 61%) 65%,hsl(${208 + (choices.length > 1 ? i / (choices.length - 1) : 0) * 69} 84% 77%))`,
-              }}
-            />
-          ))}
+          <div className="reasoning-fill">
+            {choices.map((level, i) => (
+              <span
+                key={level}
+                style={{
+                  opacity: i === index ? 1 : 0,
+                  background: `linear-gradient(100deg,#2996fa,hsl(${208 + (lastIndex ? i / lastIndex : 0) * 69} 78% 64%))`,
+                }}
+              />
+            ))}
+          </div>
+          <div className="reasoning-ticks">
+            {choices.map((level, i) => (
+              <span key={level} className={i <= position ? 'passed' : ''} />
+            ))}
+          </div>
         </div>
         <input
           type="range"
@@ -161,11 +169,6 @@ export function ReasoningControl({
           }}
           onBlur={() => { if (!dragging.current) commit(); }}
         />
-      </div>
-      <div className="reasoning-ticks" aria-hidden="true">
-        {choices.map((level, i) => (
-          <span key={level} className={i === index ? 'selected' : ''} title={t(level)} />
-        ))}
       </div>
       <div className="reasoning-caption">
         <span>{t('Faster')}</span>

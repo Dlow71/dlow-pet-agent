@@ -19,6 +19,22 @@
 - 本机短测采集 77 个帧间隔：中位数 16.7ms，P95 为 16.8ms，最大 33.3ms；36 个输入事件的派发延迟 P95 为 0.1ms；未观察到超过 50ms 的主线程长任务。这是本机交互采样，不能代替不同显卡、负载和平台下的性能验收。
 - 验证进程正常退出、调试端口关闭后，使用原有本机数据启动 `F:/dlow-build-tools/motion-preview-20261201/dlow-pet-agent.exe`。macOS 共用源码已更新，本轮尚未在 Mac 实机验收。
 
+## 胶囊轨道视觉调整
+
+用户反馈细轨道过于单薄后，将彩色轨道由 10px 调整为 28px，白色滑块由 20px 调整为 30px，控件高度为 36px。刻度按滑块中心重新对齐，轨道增加静态的轻微高光，按压缩放由 1.08 调整为 1.04。未增加依赖、循环特效或每帧阴影动画，连续拖动、松手保存及键盘提交逻辑均保留。
+
+现有拖动回归改为读取 CSS 中的滑块尺寸，避免继续假设滑块为 20px。补齐 Firefox 滑块的相同比例与按压样式；高对比模式隐藏装饰渐变，使用系统配色。
+
+本次验证：
+
+- 三个 TypeScript 项目检查和 Vite 生产构建通过。当前受限环境未找到可用 Bun，直接使用现有 Node 执行同一 TypeScript 编译器和 Vite 入口，没有安装或变更依赖。
+- `model-management-ui-check.ts` 和 `workspace-ui-check.ts` 均通过，覆盖连续拖动、停顿不保存、松手单次保存、键盘交互、保存失败恢复、不同档位数量及工作台原有行为。
+- 在真实构建的 Chromium UI 中检查了中文、深浅色、390px 窄屏、减少动态效果和高对比模式；实际轨道高度为 28px、滑块尺寸为 30px，无页面错误。额外拖动验收确认松手前 0 次保存、松手后 1 次保存，弹层没有多余滚动条。使用独立宿主夹具，没有调用真实模型或访问真实凭据。
+- Windows 原生 release 编译通过：`cargo build --offline --locked --release --features tauri/custom-protocol --manifest-path apps/desktop/src-tauri/Cargo.toml`，最终编译耗时 2 分 09 秒。启用了 Tauri 的 `custom-protocol`，嵌入本次生产前端；本轮没有重新生成安装器，也没有运行完整 Bun 测试套件。
+- 新版截图及验证记录位于本任务的 `reasoning-capsule-20261201` 本地验证目录。以上旧版帧间隔数据未作为本次版本的性能测试结果；macOS 本轮仍未实机验证。
+
+本轮没有重启正在运行的旧预览，也没有完成新版的原生 WebView2 实机交互验收。进程核验的自动审批请求返回 404，提示 `codex-auto-review` 模型不可用，请求未执行；用户随后选择先交付代码和截图，保留该项验收限制。
+
 ## 参考
 
 - Floating UI：<https://floating-ui.com/docs/autoUpdate>

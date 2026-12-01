@@ -1,0 +1,16 @@
+.composer-footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-width: 0; }
+.access-mode-control { display: inline-flex; min-width: 0; }
+.access-mode-trigger { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 7px; background: transparent; padding: 4px 6px; color: var(--text-muted); font: inherit; cursor: pointer; }
+.access-mode-trigger:hover:not(:disabled), .access-mode-trigger[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
+.access-mode-control[data-mode="full"] .access-mode-trigger { color: var(--text); }
+.access-mode-trigger:disabled { opacity: .5; cursor: default; }
+.access-mode-menu { padding: 6px; }
+.access-mode-heading { padding: 7px 9px; color: var(--text-muted); font-size: 12px; }
+.access-mode-menu > button { width: 100%; display: flex; align-items: flex-start; gap: 11px; border: 0; border-radius: 9px; background: transparent; padding: 11px 9px; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.access-mode-menu > button:hover, .access-mode-menu > button:focus-visible { background: var(--bg-hover); }
+.access-mode-menu > button > svg { flex: 0 0 auto; margin-top: 2px; }
+.access-mode-menu > button > span { flex: 1; min-width: 0; }
+.access-mode-menu strong { display: block; font-size: 13px; font-weight: 550; line-height: 1.5; }
+.access-mode-menu small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.access-mode-menu .access-mode-check { margin-left: auto; }
+.access-mode-error { padding: 4px 9px; color: var(--danger, #c34b4b); font-size: 12px; }

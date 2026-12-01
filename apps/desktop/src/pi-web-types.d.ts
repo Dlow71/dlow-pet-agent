@@ -5,6 +5,7 @@ declare module 'pi-web/components' {
     className?: string;
     isStreaming?: boolean;
     cwd?: string;
+    onOpenLink?: (href: string, options?: { external: boolean }) => void;
   }>;
   export const I18nProvider: ComponentType<{ children: ReactNode }>;
   export function useI18n(): { setLocale: (locale: 'en' | 'zh-CN' | 'zh-TW') => void };

@@ -39,6 +39,7 @@ export function skillUnavailable(skill: SkillEntry, state: HostSnapshot): string
       return 'Enable the browser in Built-in tools first.';
     if (
       requirement === 'commands' &&
+      state.settings.accessMode !== 'full' &&
       !(workspace ? workspace.commands : state.settings.capabilities.local !== false)
     )
       return workspace

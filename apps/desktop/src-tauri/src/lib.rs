@@ -1,4 +1,5 @@
 pub mod account;
+mod access;
 pub mod assets;
 mod capabilities;
 mod computer;
@@ -13,6 +14,8 @@ mod skills;
 pub mod store;
 mod updates;
 mod web;
+mod embedded_browser;
+mod side_chat;
 mod workspace;
 use credentials::ModelCredentials;
 
@@ -70,6 +73,8 @@ pub struct AppState {
     updating: AtomicBool,
     app_version: String,
     runtime: Runtime,
+    browser: embedded_browser::Browser,
+    side_chat: Mutex<Option<(String,bool)>>,
     terminals: Arc<terminal::Terminals>,
     computer: Arc<computer::ComputerService>,
     data_dir: PathBuf,
@@ -94,7 +99,7 @@ impl AppState {
     }
 
     fn is_busy(&self) -> bool {
-        self.run
+        self.side_chat.lock().unwrap().as_ref().is_some_and(|(_,running)|*running) || self.run
             .lock()
             .unwrap()
             .as_ref()
@@ -124,6 +129,7 @@ impl AppState {
             }
         }
         model_providers::migrate(&mut settings);
+        access::normalize(&mut settings, &Value::Null)?;
         Ok(settings)
     }
 
@@ -244,14 +250,16 @@ fn update_reminder(
 }
 
 #[tauri::command]
-fn save_settings(
+async fn save_settings(
     app: AppHandle,
-    state: State<Arc<AppState>>,
+    state: State<'_, Arc<AppState>>,
     mut settings: Value,
     api_key: Option<String>,
     credential_provider_id: Option<String>,
     api_keys: Option<HashMap<String, String>>,
 ) -> Result<(), String> {
+    let _admission = state.admission.lock().await;
+    state.ensure_not_updating()?;
     if state.is_busy() {
         return Err("Wait for the current task before changing model settings".into());
     }
@@ -331,6 +339,7 @@ fn save_settings(
     settings["language"] = json!(language);
     settings["activeSkin"] = json!("dlow.white-bear");
     let previous = state.settings()?;
+    access::preserve_mode(&mut settings, &previous)?;
     model_providers::normalize(&mut settings, &previous)?;
     let active_id = settings["provider"]["providerId"].as_str().unwrap_or("legacy").to_owned();
     let credential_id = credential_provider_id.as_deref().unwrap_or(&active_id);
@@ -370,6 +379,7 @@ fn save_settings(
     state.has_key.store(active["hasApiKey"] == true, Ordering::Relaxed);
     settings["provider"]["hasApiKey"] = json!(state.has_key.load(Ordering::Relaxed));
     let stored = json!({
+        "accessMode":settings["accessMode"],
         "modelProviders":settings["modelProviders"],
         "provider":{"providerId":active_id,"providerName":settings["provider"]["providerName"],"enabled":settings["provider"]["enabled"],"reasoningLevels":settings["provider"]["reasoningLevels"],"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"],"hasApiKey":state.has_key.load(Ordering::Relaxed),"keyStorage":mode,
           "api":settings["provider"]["api"].as_str().unwrap_or("openai-completions"),"maxTokens":max_tokens,"contextWindow":context_window,
@@ -581,7 +591,7 @@ async fn send_message(
     let result=async {
         Runtime::ensure(&state,&app).await?;
         state.runtime.request("submit",json!({"sessionId":session_id,"message":message.trim(),"requestId":request_id,
-            "skills":skill_bindings,"execution":execution,"language":settings["language"],"apiKey":api_key,"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"],"provider":settings["provider"],"workspace":workspace,"capabilities":settings["capabilities"],"attachments":attachments})).await?;
+            "skills":skill_bindings,"execution":execution,"accessMode":settings["accessMode"],"language":settings["language"],"apiKey":api_key,"baseUrl":settings["provider"]["baseUrl"],"model":settings["provider"]["model"],"provider":settings["provider"],"workspace":workspace,"capabilities":settings["capabilities"],"attachments":attachments})).await?;
         Ok::<(),String>(())
     }.await;
     if result.is_err() {
@@ -696,7 +706,7 @@ fn open_window(app: AppHandle, kind: String) -> Result<(), String> {
     if !matches!(kind.as_str(), "panel" | "workbench") {
         return Err("Unknown window".into());
     }
-    if let Some(window) = app.get_webview_window(&kind) {
+    if let Some(window) = app.get_window(&kind) {
         window.show().map_err(|e| e.to_string())?;
         window.set_focus().map_err(|e| e.to_string())?;
         return Ok(());
@@ -820,6 +830,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         app_version: app.package_info().version.to_string(),
         store: Mutex::new(store),
         runtime: Runtime::new(),
+        browser: embedded_browser::Browser::default(),
+        side_chat: Mutex::new(None),
         terminals: Arc::new(terminal::Terminals::default()),
         computer: Arc::new(computer::ComputerService::new()),
         vault: FileVault {
@@ -943,7 +955,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         loop {
             tokio::time::sleep(Duration::from_secs(30)).await;
             let idle = now_ms() - *state.runtime.last_activity.lock().unwrap() > 300_000;
-            if idle && !state.is_busy() && state.runtime.status.lock().unwrap().state == "ready" {
+            if idle && !state.is_busy() && state.side_chat.lock().unwrap().is_none() && state.runtime.status.lock().unwrap().state == "ready" {
                 let _ = Runtime::stop(&state, &handle).await;
             }
         }
@@ -963,6 +975,16 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(setup_app)
         .on_window_event(|window, event| {
+            if window.label() == "workbench" && matches!(event,tauri::WindowEvent::Destroyed) {
+                let app=window.app_handle();
+                app.state::<Arc<AppState>>().browser.close_all(app);
+                let state=Arc::clone(&app.state::<Arc<AppState>>());
+                tauri::async_runtime::spawn(async move {
+                    let _admission=state.admission.lock().await;
+                    let id=state.side_chat.lock().unwrap().take().map(|(id,_)|id);
+                    if let Some(id)=id{let _=state.runtime.request("side_chat_close",json!({"id":id})).await;}
+                });
+            }
             if window.label() == "pet" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -970,7 +992,17 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(|invoke| {
+            if !embedded_browser::trusted(invoke.message.webview_ref().label()) {
+                invoke.resolver.reject("Browser pages cannot call product commands");
+                return true;
+            }
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>)->bool = tauri::generate_handler![
+            embedded_browser::embedded_browser_action,
+            embedded_browser::embedded_browser_layout,
+            side_chat::side_chat_open,
+            side_chat::side_chat_action,
+            access::set_access_mode,
             updates::get_update_status,
             updates::check_update,
             updates::download_update,
@@ -984,6 +1016,9 @@ pub fn run() {
             save_settings,
             create_session,
             web::browser_preview,
+            web::browser_interact,
+            web::open_chat_link,
+            web::show_browser,
             terminal::terminal_open,
             terminal::terminal_write,
             terminal::terminal_resize,
@@ -1018,7 +1053,9 @@ pub fn run() {
             upload_asset,
             export_asset,
             get_transcript
-        ])
+        ];
+            handler(invoke)
+        })
         .build(tauri::generate_context!())
         .expect("Cannot initialize DLOWAPI")
         .run(|app, event| {

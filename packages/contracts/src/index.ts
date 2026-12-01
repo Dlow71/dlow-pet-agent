@@ -71,7 +71,10 @@ export interface ProviderSettings {
   maxTokensField?: 'max_tokens' | 'max_completion_tokens';
 }
 
+export type AccessMode = 'default' | 'full';
+
 export interface Settings {
+  accessMode?: AccessMode;
   provider: ProviderSettings;
   modelProviders?: ModelProvider[];
   petSize: number;
