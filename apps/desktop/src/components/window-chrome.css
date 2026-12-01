@@ -1,0 +1,46 @@
+.native-window-titlebar {
+  display: none;
+}
+[data-native-chrome='mac'] .native-window-titlebar {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  width: 264px;
+  height: 52px;
+  background: var(--bg-panel);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+[data-native-chrome='mac'] .app-shell > .sidebar {
+  padding-top: 56px;
+}
+[data-native-chrome='mac'] .app-shell > .workspace,
+[data-native-chrome='mac'] .settings-main {
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+[data-native-chrome='mac'] .settings-navigation {
+  padding-top: 62px;
+}
+[data-native-chrome='mac'] .topbar {
+  -webkit-app-region: drag;
+}
+[data-native-chrome='mac'] .topbar :is(button, .workspace-picker) {
+  -webkit-app-region: no-drag;
+}
+[data-native-chrome='mac']:has(.sidebar-collapsed, .compact-shell) .native-window-titlebar {
+  width: 100px;
+}
+[data-native-chrome='mac'] :is(.sidebar-collapsed, .compact-shell) .topbar {
+  padding-left: 110px;
+}
+@media (max-width: 1279px) {
+  [data-native-chrome='mac']:has(.has-side-panel) .native-window-titlebar {
+    width: 100px;
+  }
+  [data-native-chrome='mac'] .has-side-panel .topbar {
+    padding-left: 110px;
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
@@ -24,9 +24,11 @@ import { AnimatedSelect } from './animated-select';
 export function WorkspaceNavigation({
   host,
   onConversation,
+  shortcuts,
 }: {
   host: Host;
   onConversation: () => void;
+  shortcuts?: ReactNode;
 }) {
   const { t } = useTranslation();
   const state = host.state!;
@@ -176,6 +178,7 @@ export function WorkspaceNavigation({
         {t('New conversation')}
         <span aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ N' : 'Ctrl N'}</span>
       </button>
+      {shortcuts}
       <label className="session-search"><Search size={14}/><input ref={search} type="search" aria-label={t('Search conversations')}
         placeholder={t('Search conversations')} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query) { setQuery(''); event.stopPropagation(); } }}/>
         {!query && <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>}

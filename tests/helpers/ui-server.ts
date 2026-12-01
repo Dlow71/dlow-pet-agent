@@ -41,6 +41,7 @@ const METHODS = new Set([
   'account_verify',
   'account_connect',
   'account_refresh',
+  'account_setup_agent',
   'account_logout',
   'provider_usage',
 ]);

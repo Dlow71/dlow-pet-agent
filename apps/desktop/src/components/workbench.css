@@ -1042,3 +1042,34 @@
     opacity: 1;
   }
 }
+/* Quiet workbench: task navigation and one centered place to start. */
+.app-shell > .sidebar { grid-template-rows: minmax(0, 1fr) 52px; }
+.session-pane { grid-row: 1; }
+.rail-utilities { grid-row: 2; }
+.activity-rail { display: none; }
+.rail-utilities .rail-brand { display: grid; max-width: none; margin: 0; padding: 0; }
+.sidebar .rail-primary { display: flex !important; flex-direction: column; gap: 2px !important; margin: 0 0 12px; }
+.sidebar .rail-primary .rail-button { justify-content: flex-start; gap: 10px; min-height: 32px; height: 32px; padding: 0 11px; background: transparent; font-size: 0.866667rem; }
+.sidebar .rail-primary .rail-button:hover { background: var(--bg-subtle); }
+.sidebar .rail-primary .rail-button.active { background: var(--bg-subtle); }
+.sidebar .new-chat { box-shadow: none !important; background: var(--bg-selected) !important; border-color: transparent !important; }
+.chat-welcome { align-items: center; text-align: center; }
+.chat-welcome p { display: none; }
+.chat-welcome h1 { font-size: clamp(25px, 2.4vw, 32px); font-weight: 550; }
+.app-shell:has(.chat-layout.is-empty) .topbar strong { display: none; }
+.app-shell:has(.chat-layout.is-empty) .topbar { border-bottom-color: transparent; }
+.desktop-composer-controls > .conversation-workspace { min-height: 50px; margin-bottom: -12px; padding: 7px 13px 19px; border: 0; border-radius: 16px 16px 0 0; background: color-mix(in srgb, var(--bg) 70%, var(--bg-hover)); font-size: 0.8rem; }
+.desktop-composer-controls > .conversation-workspace > small { display: none; }
+.is-empty .composer-area { padding-top: 30px; }
+.is-empty .message-list { padding-top: 50px; }
+.welcome-suggestions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+.welcome-suggestions > button { align-items: center; padding: 9px 12px; border: 1px solid var(--border); background: transparent; }
+.welcome-suggestions small, .welcome-suggestions > button > svg:last-child { display: none; }
+.welcome-suggestions > button > svg:first-child { margin-top: 0; }
+
+.account-agent-connection { padding: 20px; margin-bottom: 24px; border: 1px solid var(--border); border-radius: 12px; }
+.account-agent-connection > strong { display: block; font-size: 1rem; }
+.account-agent-connection p { margin-top: 7px; color: var(--text-muted); font-size: .866667rem; line-height: 1.6; }
+.account-agent-connection .button { margin-top: 14px; }
+
+.account-connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }

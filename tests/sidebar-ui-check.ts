@@ -229,11 +229,11 @@ try {
   assert.equal(geometry.sidebar.width, 264);
   assert.ok(geometry.pane.x >= geometry.sidebar.x);
   assert.ok(
-    geometry.groups.y < 220,
+    geometry.groups.y < 250,
     'Search and navigation should leave projects near the top',
   );
-  assert.ok(geometry.groups.height > 640, 'Projects own most of the sidebar height');
-  assert.equal(await rail.locator('.rail-button').count(), 7);
+  assert.ok(geometry.groups.height > 590, 'Projects own most of the sidebar height');
+  assert.equal(await rail.locator('.rail-button').count(), 8);
   const home = rail.getByRole('button', { name: 'Overview', exact: true });
   assert.equal(await home.isVisible(), true);
   await home.click();

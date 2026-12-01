@@ -342,10 +342,10 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
         {!panel && (
           <aside className="sidebar" id="workbench-sidebar" ref={sidebarElement}>
             <div className="activity-rail">
-              <button className="rail-brand" aria-current={tab === 'overview' ? 'page' : undefined} aria-label={t('Overview')} onClick={() => navigate('overview')}>
-                <img src="/brand.png" alt="DLOWAPI" /><strong>DLOWAPI</strong>
-              </button>
-              <nav className="rail-primary" aria-label={t('Main navigation')}>
+            </div>
+            <div className="session-pane">
+              <WorkspaceNavigation
+                shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
                 {navigation.slice(1, 4).map((item) => (
                   <button
                     key={item.id}
@@ -359,9 +359,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   </button>
                 ))}
               </nav>
-            </div>
-            <div className="session-pane">
-              <WorkspaceNavigation
+</>}
                 host={host}
                 onConversation={() => {
                   setPrompt(undefined);
@@ -370,6 +368,9 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               />
             </div>
             <nav className="rail-utilities" aria-label={t('Tools and settings')}>
+              <button className="rail-brand rail-button" aria-current={tab === 'overview' ? 'page' : undefined} aria-label={t('Overview')} onClick={() => navigate('overview')}>
+                <Home size={17}/>
+              </button>
               {navigation.slice(4).map((item) => (
                 <button
                   key={item.id}
@@ -432,8 +433,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 </>
               ) : tab === 'chat' ? (
                 <>
-                  <ConversationWorkspace host={host} onInspect={() => navigate('workspace')} />
-                  <span className="topbar-slash" aria-hidden="true">/</span>
+
                   <strong title={currentSession?.title}>{currentSession?.title || t('New conversation')}</strong>
                 </>
               ) : (
@@ -770,6 +770,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           category={settingsCategory}
           onCategoryChange={setSettingsCategory}
           onClose={() => setSettingsCategory(null)}
+          onChat={() => navigate('chat')}
           onSaved={() => setToast(t('Settings saved'))}
           onUseSkill={(name) => {
             setPrompt({
@@ -809,7 +810,7 @@ function Chat({
   host: Host;
   prompt?: { id: string; text: string; sessionId: string };
   consumePrompt: () => void;
-  openSettings: (category?: 'general' | 'model' | 'skills') => void;
+  openSettings: (category?: 'general' | 'model' | 'skills' | 'account') => void;
   openWorkspace: () => void;
   active: boolean;
   busy: boolean;
@@ -1050,13 +1051,13 @@ function Chat({
       <div className="message-list" aria-live="polite">
         {!session?.messages.length && (
           <div className="chat-welcome">
-            <div className="welcome-brand"><img src="/brand.png" alt="DLOWAPI" /><span>{t('Your personal workspace')}</span></div>
+
             <h1>{t('What would you like to work on?')}</h1>
             <p>{t('Explore a project, work with documents, or ask a question.')}</p>
             {!configured && (
-              <button className="button" onClick={() => openSettings('model')}>
-                <Settings2 size={15} />
-                {t('Configure model')}
+              <button className="button" onClick={() => openSettings('account')}>
+                <UserRound size={15} />
+                {t('Sign in and connect models')}
               </button>
             )}
           </div>
@@ -1112,6 +1113,7 @@ function Chat({
               ))}
             </div>
           )}
+          <ConversationWorkspace host={host} onInspect={openWorkspace}/>
           <div className="pi-composer-box desktop-composer">
             <ComposerAttachments
               host={host}

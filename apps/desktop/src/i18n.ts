@@ -4,6 +4,17 @@ import { modelUiChinese } from './model-ui-translations';
 
 const zh: Record<string, string> = {
   ...modelUiChinese,
+  'Sign in to connect your available models automatically. Local features stay available without an account.': '登录后自动接入账号可用模型，无需手动填写密钥。无需账号也可使用本地功能。',
+  'Ready to chat': '已接入，可以开始对话',
+  '{{suppliers}} suppliers · {{models}} models': '{{suppliers}} 个供应商 · {{models}} 个模型',
+  'Connect account models': '接入账号模型',
+  'Your available models will appear as suppliers. API keys stay on this device.': '账号可用模型会自动出现在供应商列表中，密钥仅由本机安全存储管理。',
+  'Connect models': '一键接入模型',
+  'Sync models': '同步模型',
+  'Sign in and connect models': '登录并接入模型',
+  'Start chatting': '开始对话',
+  'Could not connect account models. Retry the connection.': '模型接入未完成，请重试同步。',
+
   '1 model': '1 个模型',
   'No models configured': '还没有配置模型',
   'Add models in model settings.': '可以在模型设置中添加。',

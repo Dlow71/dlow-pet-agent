@@ -214,7 +214,7 @@ try {
   await search.fill('no-such-conversation');
   await page.getByText('没有匹配的对话', { exact: true }).waitFor();
   await search.press('Escape');
-  // Workspace selection still reaches the host after moving into the header.
+  // Workspace selection still reaches the host from the composer header.
   await page.getByRole('combobox', { name: '对话工作空间' }).click();
   await page.getByRole('option', { name: 'Website', exact: true }).click();
   assert.equal(state.sessions[0].workspace.id, 'web');

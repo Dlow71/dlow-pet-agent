@@ -99,6 +99,7 @@ export function SettingsWorkspace({
   category,
   onCategoryChange,
   onClose,
+  onChat,
   onSaved,
   onUseSkill,
 }: {
@@ -106,6 +107,7 @@ export function SettingsWorkspace({
   category: SettingsCategory;
   onCategoryChange: (category: SettingsCategory) => void;
   onClose: () => void;
+  onChat: () => void;
   onSaved: () => void;
   onUseSkill: (name: string) => void;
 }) {
@@ -222,7 +224,7 @@ export function SettingsWorkspace({
           {category === 'skills' && <SkillsPanel host={host} onUse={onUseSkill} />}
           {category === 'account' && (
             <div className="preferences-content settings-account">
-              <AccountPanel host={host} />
+              <AccountPanel host={host} onChat={onChat} />
             </div>
           )}
         </main>

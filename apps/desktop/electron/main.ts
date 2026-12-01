@@ -96,6 +96,7 @@ function createWindow(kind: string) {
     minWidth: pet ? 260 : panel ? 360 : 940,
     minHeight: pet ? 420 : 520,
     frame: !pet,
+    ...(!pet && process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 21 } } : {}),
     transparent: pet,
     hasShadow: !pet,
     alwaysOnTop: pet,
@@ -309,6 +310,7 @@ if (!app.requestSingleInstanceLock()) {
       );
       for (const name of ['host-changed', 'domain-event'])
         host.on(name, (payload) => send(name, payload));
+      void host.account.restore(host.settings).then(() => host.changed()).catch(() => {});
       updates = new Updates(
         info.version,
         app.isPackaged && info.updates && !info.preview,
@@ -328,6 +330,12 @@ if (!app.requestSingleInstanceLock()) {
             trustedURL(event.senderFrame.url),
           'Untrusted desktop IPC sender',
         );
+        if (name === 'set_window_surface') {
+          assert(args && typeof args.color === 'string' && /^#[0-9a-f]{6}$/i.test(args.color), 'Invalid window surface');
+          const owner = [...windows.values()].find(w => w.webContents.id === event.sender.id)!;
+          if (owner !== windows.get('pet')) owner.setBackgroundColor(args.color);
+          return;
+        }
         assert(typeof name === 'string' && HOST_COMMANDS.has(name), 'Unknown desktop command');
         assert(
           JSON.stringify(args ?? {}).length <= 12 * 1024 * 1024,

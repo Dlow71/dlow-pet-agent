@@ -11,12 +11,16 @@ import { App } from './app';
 import { initializeAppearance } from './appearance';
 import './components/motion.css';
 import './components/workbench.css';
+import './components/window-chrome.css';
+import { initializeWindowChrome } from './window-chrome';
 
 initializeAppearance();
 document.documentElement.dataset.view =
   new URLSearchParams(location.search).get('view') ?? 'workbench';
+initializeWindowChrome();
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
+    <div className="native-window-titlebar" aria-hidden="true" />
     <I18nProvider>
       <App />
     </I18nProvider>

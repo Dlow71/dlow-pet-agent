@@ -282,7 +282,7 @@ export function ApprovalCards({ host }: { host: Host }) {
   );
 }
 
-export function AccountPanel({ host }: { host: Host }) {
+export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void }) {
   const { t, i18n } = useTranslation();
   const view = host.state!.account;
   const [method, setMethod] = useState<'password' | 'token'>('password');
@@ -340,7 +340,7 @@ export function AccountPanel({ host }: { host: Host }) {
           <h1>{t('Your account, at a glance.')}</h1>
           <p>
             {t(
-              'Sign in optionally to view your wallet and subscriptions. Local features stay available without an account.',
+              'Sign in to connect your available models automatically. Local features stay available without an account.',
             )}
           </p>
         </div>
@@ -353,6 +353,58 @@ export function AccountPanel({ host }: { host: Host }) {
       </div>
       {view.status === 'signed_in' ? (
         <>
+          <section className="account-agent-connection" role="status">
+            {view.agentConnection?.status === 'ready' ? (
+              <>
+                <strong>{t('Ready to chat')}</strong>
+                <p>
+                  {t('{{suppliers}} suppliers · {{models}} models', {
+                    suppliers: view.agentConnection.suppliers,
+                    models: view.agentConnection.models,
+                  })}
+                </p>
+                <p>
+                  {view.agentConnection.supplier} · {view.agentConnection.model}
+                </p>
+              </>
+            ) : (
+              <>
+                <strong>{t('Connect account models')}</strong>
+                <p>
+                  {t(
+                    'Your available models will appear as suppliers. API keys stay on this device.',
+                  )}
+                </p>
+              </>
+            )}
+            {view.agentConnection?.status === 'error' && (
+              <p role="alert">{t(view.agentConnection.error!)}</p>
+            )}
+            <div className="account-connection-actions">
+              {view.agentConnection?.status === 'ready' && (
+                <button type="button" className="button primary" disabled={busy} onClick={onChat}>
+                  {t('Start chatting')} <ArrowUpRight size={15} />
+                </button>
+              )}
+              <button
+                type="button"
+                className={`button ${view.agentConnection?.status === 'ready' ? '' : 'primary'}`}
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await host.act('account_setup_agent');
+                  } catch {
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {busy && <LoaderCircle size={14} className="spin" />}
+                {t(view.agentConnection?.status === 'ready' ? 'Sync models' : 'Connect models')}
+              </button>
+            </div>
+          </section>
           {view.error && (
             <div className="account-service-error" role="alert">
               <strong>{t('Refresh failed. Showing the last saved account data.')}</strong>
@@ -384,6 +436,7 @@ export function AccountPanel({ host }: { host: Host }) {
               <strong>{view.user?.displayName || view.user?.username}</strong>
               <small>ID {view.user?.id}</small>
               <button
+                disabled={busy}
                 onClick={() => {
                   void host.act('account_logout').catch(() => {});
                 }}

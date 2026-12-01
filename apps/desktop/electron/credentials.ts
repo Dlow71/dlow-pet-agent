@@ -80,6 +80,16 @@ export class Credentials {
     } else await this.system.save(`model-provider-${binding}`, key);
     this.cache.set(`${mode}:${binding}`, Promise.resolve(key));
   }
+  async removeProvider(p: Pick<ProviderSettings, 'baseUrl' | 'keyStorage' | 'providerId'>) {
+    const mode = p.keyStorage ?? 'system';
+    const binding = credentialBinding(p.baseUrl, p.providerId);
+    if (mode === 'local') {
+      const keys = this.local();
+      delete keys.providers[binding];
+      atomicWrite(join(this.directory, 'model-keys.json'), JSON.stringify(keys));
+    } else await this.system.remove(`model-provider-${binding}`);
+    this.cache.delete(`${mode}:${binding}`);
+  }
   async load(p: ProviderSettings): Promise<string> {
     const mode = p.keyStorage ?? 'system';
     this.mode(mode);

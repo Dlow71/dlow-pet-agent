@@ -43,6 +43,7 @@ export const HOST_COMMANDS = new Set([
   'account_verify',
   'account_connect',
   'account_refresh',
+  'account_setup_agent',
   'account_logout',
   'provider_usage',
   'preview_asset',
@@ -395,25 +396,61 @@ export class Host extends EventEmitter {
       return;
     }
     if (name.startsWith('account_')) {
-      let result;
-      switch (name) {
-        case 'account_login':
-          result = await this.account.login(args.baseUrl, args.username, args.password);
-          break;
-        case 'account_verify':
-          result = await this.account.verify(args.code);
-          break;
-        case 'account_connect':
-          result = await this.account.connect(args.baseUrl, args.userId, args.accessToken);
-          break;
-        case 'account_refresh':
-          result = await this.account.refresh();
-          break;
-        case 'account_logout':
-          result = await this.account.logout();
-      }
-      this.changed();
-      return result;
+      const configuring = [
+        'account_login',
+        'account_verify',
+        'account_connect',
+        'account_setup_agent',
+        'account_logout',
+      ].includes(name);
+      if (configuring) this.pendingChanges++;
+      return this.serial
+        .run(async () => {
+          assert(!this.closed, 'The application is closing');
+          if (configuring) this.idle();
+          try {
+            let result;
+            switch (name) {
+              case 'account_login':
+                result = await this.account.login(args.baseUrl, args.username, args.password);
+                break;
+              case 'account_verify':
+                result = await this.account.verify(args.code);
+                break;
+              case 'account_connect':
+                result = await this.account.connect(args.baseUrl, args.userId, args.accessToken);
+                break;
+              case 'account_setup_agent':
+                result = await this.account.setupAgent(this.settings);
+                break;
+              case 'account_refresh':
+                result = await this.account.refresh();
+                break;
+              case 'account_logout':
+                result = await this.account.logout(this.settings);
+            }
+            if (
+              ['account_login', 'account_verify', 'account_connect'].includes(name) &&
+              this.account.view.status === 'signed_in'
+            ) {
+              try {
+                result = await this.account.setupAgent(this.settings);
+              } catch {
+                this.account.view.agentConnection = {
+                  status: 'error',
+                  error: 'Could not connect account models. Retry the connection.',
+                };
+              }
+            }
+            this.changed();
+            return result;
+          } finally {
+            this.changed();
+          }
+        })
+        .finally(() => {
+          if (configuring) this.pendingChanges--;
+        });
     }
     // Native dialogs do not hold task admission while a user makes a selection.
     let chosen: string[] | undefined;

@@ -1,6 +1,11 @@
-import type { AccountView, ProviderSettings } from '../../../packages/contracts/src/index';
+import type {
+  AccountView,
+  ProviderSettings,
+  ModelProvider,
+} from '../../../packages/contracts/src/index';
 import { Keychain, type SecretStore, Credentials } from './credentials';
-import { accountBase, assert, Serial, text } from './util';
+import { accountBase, assert, Serial, text, hash } from './util';
+import type { SettingsStore } from './settings';
 type Credential = {
   base_url: string;
   user_id: number;
@@ -239,16 +244,297 @@ export class Account {
         this.credential = JSON.parse(saved);
       }
       try {
-        return (this.view = await this.fetchView(this.credential!));
+        const connection = this.view.agentConnection;
+        this.view = await this.fetchView(this.credential!);
+        this.view.agentConnection = connection;
+        return this.view;
       } catch (e) {
         this.view.error = 'Cannot refresh account usage; check your connection or sign in again';
         throw e;
       }
     });
   }
-  logout() {
+  async restore(settings: SettingsStore) {
+    if (settings.store.get('newapi-session-saved') !== '1') return;
+    const saved = await this.secrets.read('newapi-account');
+    if (!saved) return;
+    await this.refresh();
+    const c = this.credential!;
+    if (settings.store.get('newapi-managed-account') !== hash(`${c.base_url}\n${c.user_id}`))
+      return;
+    const ids: string[] = JSON.parse(settings.store.get('newapi-managed-providers') ?? '[]');
+    const state = settings.get();
+    const suppliers = state.modelProviders!.filter(
+      (p) => ids.includes(p.id) && p.enabled && p.hasApiKey,
+    );
+    if (suppliers.length)
+      this.view.agentConnection = {
+        status: 'ready',
+        suppliers: suppliers.length,
+        models: suppliers.reduce((n, p) => n + p.models.length, 0),
+        model: state.provider.model,
+        supplier: state.provider.providerName,
+      };
+  }
+  private async disconnectModels(settings: SettingsStore) {
+    const ids: string[] = JSON.parse(settings.store.get('newapi-managed-providers') ?? '[]');
+    if (!ids.length) return;
+    const state = settings.get();
+    const managed = state.modelProviders!.filter((p) => ids.includes(p.id));
+    const configured = managed.filter((p) => p.hasApiKey);
+    for (const p of managed) {
+      p.enabled = false;
+      p.hasApiKey = false;
+    }
+    const chosen = state.modelProviders!.find(
+      (p) => p.enabled && p.models.length && !ids.includes(p.id),
+    );
+    if (chosen) {
+      const m = chosen.models[0];
+      state.provider = {
+        ...m,
+        model: m.id,
+        providerId: chosen.id,
+        providerName: chosen.name,
+        baseUrl: chosen.baseUrl,
+        api: chosen.api,
+        keyStorage: chosen.keyStorage,
+        enabled: true,
+        hasApiKey: chosen.hasApiKey,
+      };
+    } else state.provider = { ...state.provider, enabled: false, hasApiKey: false };
+    // Existing validated settings, with credential hints cleared after removal.
+    // save() intentionally preserves hints during ordinary edits.
+    settings.store.set('settings', JSON.stringify(state));
+    for (const p of configured)
+      await settings.credentials.removeProvider({
+        baseUrl: p.baseUrl,
+        keyStorage: p.keyStorage,
+        providerId: p.id,
+      });
+  }
+  setupAgent(settings: SettingsStore) {
+    return this.serial
+      .run(async () => {
+        if (!this.credential) {
+          const saved = await this.secrets.read('newapi-account');
+          assert(saved, 'Sign in to connect your models');
+          this.credential = JSON.parse(saved);
+        }
+        const c = this.credential!;
+        if (this.view.status !== 'signed_in') this.view = await this.fetchView(c);
+        settings.store.set('newapi-session-saved', '1');
+        const identity = hash(`${c.base_url}\n${c.user_id}`);
+        if (settings.store.get('newapi-managed-account') !== identity)
+          await this.disconnectModels(settings);
+        const headers: Record<string, string> = { 'New-Api-User': String(c.user_id) };
+        if (c.cookie) headers.Cookie = c.cookie;
+        if (c.access_token) headers.Authorization = `Bearer ${c.access_token}`;
+        const request = async (path: string, body?: unknown) =>
+          data(
+            await fetchJson(c.base_url + path, {
+              method: body === undefined ? 'GET' : 'POST',
+              headers: { ...headers, 'Content-Type': 'application/json' },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            }),
+          );
+        const groupReply = await fetchJson(c.base_url + '/api/user/self/groups', { headers });
+        const groups = data(groupReply);
+        assert(
+          groups && typeof groups === 'object' && !Array.isArray(groups),
+          'Invalid model supplier catalogue',
+        );
+        const names: string[] = Array.isArray(groupReply.order)
+          ? groupReply.order
+          : Object.keys(groups);
+        const ordered = [...new Set([...names, ...Object.keys(groups)])].filter(
+          (name) =>
+            typeof name === 'string' &&
+            name.trim().toLowerCase() !== 'default' &&
+            Object.hasOwn(groups, name),
+        );
+        assert(ordered.length > 0 && ordered.length <= 45, 'No available model suppliers');
+        const old = settings.get();
+        const imported: ModelProvider[] = [];
+        const keys: Record<string, string> = {};
+        const tokenIds: Record<string, number> = JSON.parse(
+          settings.store.get('newapi-token-ids') ?? '{}',
+        );
+        const pendingKeys: { providerId: string; tokenId: number }[] = [];
+        const tokens: any[] = [];
+        for (let page = 1; page <= 100; page++) {
+          const reply = await request('/api/token/?p=' + page + '&page_size=100');
+          const items = Array.isArray(reply) ? reply : reply?.items;
+          assert(
+            Array.isArray(items) && items.length <= 100,
+            'Cannot discover saved model credentials',
+          );
+          tokens.push(...items);
+          if (items.length < 100 || tokens.length >= reply.total) break;
+          assert(page < 100, 'Too many account credentials to synchronize');
+        }
+        for (const group of ordered) {
+          text(group, 100, 'Supplier');
+          const ids = await request('/api/user/models?group=' + encodeURIComponent(group));
+          assert(
+            Array.isArray(ids) &&
+              ids.length <= 2000 &&
+              ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 200),
+            'Invalid model catalogue',
+          );
+          const digest = hash(`${c.base_url}\n${c.user_id}\n${group}`);
+          const pid = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
+          const tokenName = 'DLOW Agent ' + digest.slice(0, 24);
+          let token = tokens.find(
+            (t: any) =>
+              t.name === tokenName &&
+              t.group === group &&
+              t.status === 1 &&
+              (t.expired_time === -1 || t.expired_time > Date.now() / 1000) &&
+              t.unlimited_quota === true &&
+              !t.model_limits_enabled &&
+              t.fallback_enabled !== true &&
+              t.cross_group_retry !== true,
+          );
+          if (!token) {
+            const created = await request('/api/token/', {
+              name: tokenName,
+              group,
+              expired_time: -1,
+              unlimited_quota: true,
+              remain_quota: 0,
+              model_limits_enabled: false,
+              fallback_enabled: false,
+              cross_group_retry: false,
+              ip_whitelist_mode: 'inherit',
+            });
+            if (created?.id) token = created;
+            else {
+              const again = await request('/api/token/?p=1&page_size=100');
+              token = (Array.isArray(again) ? again : again?.items)?.find(
+                (t: any) => t.name === tokenName && t.group === group && t.status === 1,
+              );
+            }
+          }
+          assert(Number.isInteger(token?.id) && token.id > 0, 'Cannot create model credentials');
+          const prior = old.modelProviders?.find((p) => p.id === pid);
+          if (prior?.hasApiKey && tokenIds[pid] === token.id) {
+            keys[pid] = await settings.credentials.load({
+              ...old.provider,
+              ...prior,
+              providerId: pid,
+            });
+          } else {
+            pendingKeys.push({ providerId: pid, tokenId: token.id });
+          }
+          tokenIds[pid] = token.id;
+          imported.push({
+            id: pid,
+            name: (
+              'DLOWAPI · ' + String(groups[group].display_name || group).replace(/分组$/, '')
+            ).slice(0, 100),
+            enabled: true,
+            baseUrl: c.base_url + '/v1',
+            api: 'openai-completions',
+            keyStorage: 'system',
+            hasApiKey: true,
+            models: [...new Set<string>(ids)].map(
+              (id) =>
+                prior?.models.find((m) => m.id === id) ?? {
+                  id,
+                  name: id,
+                  maxTokens: 8192,
+                  contextWindow: 131072,
+                  reasoning: 'off',
+                  vision: false,
+                  autoCompact: true,
+                  maxTokensField: 'max_tokens',
+                },
+            ),
+          });
+        }
+        if (pendingKeys.length) {
+          const reply = await request('/api/token/batch/keys', {
+            ids: pendingKeys.map((p) => p.tokenId),
+          });
+          for (const p of pendingKeys) {
+            const key = reply?.keys?.[String(p.tokenId)];
+            assert(
+              typeof key === 'string' && key.length > 8 && key.length <= 8192,
+              'Invalid model credential',
+            );
+            keys[p.providerId] = key;
+          }
+        }
+        const usable = imported.filter((p) => p.models.length > 0);
+        assert(usable.length, 'No available models');
+        const current =
+          settings.store.get('newapi-managed-account') === identity
+            ? usable.find(
+                (p) =>
+                  p.id === old.provider.providerId &&
+                  p.models.some((m) => m.id === old.provider.model),
+              )
+            : undefined;
+        const preferred =
+          current ?? usable.find((p) => p.models.some((m) => m.id === 'gpt-6.1-sol')) ?? usable[0];
+        const selectedModel =
+          preferred.models.find((m) => m.id === (current ? old.provider.model : 'gpt-6.1-sol')) ??
+          preferred.models[0];
+        const previousIds: string[] = JSON.parse(
+          settings.store.get('newapi-managed-providers') ?? '[]',
+        );
+        const manual = old.modelProviders!.filter(
+          (p) =>
+            !previousIds.includes(p.id) &&
+            !imported.some((i) => i.id === p.id) &&
+            !(p.id === 'legacy' && !p.hasApiKey),
+        );
+        assert(manual.length + imported.length <= 50, 'Too many configured suppliers');
+        await settings.save(
+          {
+            ...old,
+            modelProviders: [...manual, ...imported],
+            provider: {
+              ...selectedModel,
+              model: selectedModel.id,
+              providerId: preferred.id,
+              providerName: preferred.name,
+              baseUrl: preferred.baseUrl,
+              api: preferred.api,
+              keyStorage: 'system',
+              enabled: true,
+            },
+          },
+          undefined,
+          undefined,
+          keys,
+        );
+        settings.store.set('newapi-managed-providers', JSON.stringify(imported.map((p) => p.id)));
+        settings.store.set('newapi-managed-account', identity);
+        settings.store.set('newapi-token-ids', JSON.stringify(tokenIds));
+        this.view.agentConnection = {
+          status: 'ready',
+          suppliers: imported.length,
+          models: imported.reduce((n, p) => n + p.models.length, 0),
+          model: selectedModel.id,
+          supplier: preferred.name,
+        };
+        return this.view;
+      })
+      .catch((error: unknown) => {
+        this.view.agentConnection = {
+          status: 'error',
+          error: 'Could not connect account models. Retry the connection.',
+        };
+        throw error;
+      });
+  }
+  logout(settings?: SettingsStore) {
     return this.serial.run(async () => {
+      if (settings) await this.disconnectModels(settings);
       await this.secrets.remove('newapi-account');
+      settings?.store.set('newapi-session-saved', '0');
       this.credential = undefined;
       this.pending = undefined;
       this.view = signedOut();

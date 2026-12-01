@@ -185,6 +185,19 @@ try {
       await new Promise((r) => setTimeout(r, 25));
     }
   };
+  await assert.rejects(invoke('set_window_surface', { color: 'url(file:///invalid)' }), /Invalid window surface/);
+  if (process.platform === 'darwin') {
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.nativeChrome), 'mac');
+    for (const dark of [false, true]) {
+      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark);
+      const colors = await page.evaluate(() => ({
+        title: getComputedStyle(document.querySelector('.native-window-titlebar')!).backgroundColor,
+        shell: getComputedStyle(document.querySelector('.sidebar')!).backgroundColor,
+      }));
+      assert.equal(colors.title, colors.shell, 'Native title area and sidebar share one surface in both themes');
+    }
+    await page.evaluate(() => document.documentElement.classList.remove('dark'));
+  }
   const snapshot = await invoke('get_snapshot');
   assert.equal(snapshot.runtime.state, 'stopped');
   assert.equal(snapshot.settings.provider.hasApiKey, false);
@@ -218,6 +231,7 @@ try {
   await page.getByRole('button', { name: 'Change reasoning level', exact: true }).click();
   const reasoning = page.getByRole('slider', { name: 'Reasoning effort', exact: true });
   await reasoning.waitFor();
+  await reasoning.evaluate(el => Promise.all(el.closest('.floating-panel')!.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
   const beforeReasoning = (await invoke('get_snapshot')).settings.provider.reasoning;
   const rangeBox = (await reasoning.boundingBox())!;
   const thumb = await reasoning.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--reason-thumb-size')));

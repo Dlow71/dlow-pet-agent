@@ -105,6 +105,13 @@ for (const name of ['document-workflow', 'web-compare', 'project-review']) {
 }
 const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args) => {
   if (method === 'get_snapshot') return state;
+  if (method === 'account_setup_agent') {
+    // Rendering fixture only; the real account/credential flow has separate host and live checks.
+    state.account = { ...state.account, status: 'signed_in', user: { id: 8, username: 'fixture' },
+      wallet: { remainingQuota: 500000, usedQuota: 0, requestCount: 0 },
+      agentConnection: { status: 'ready', suppliers: 2, models: 4, model: 'gpt-6.1-sol', supplier: 'Fixture supplier' } };
+    return state.account;
+  }
   if (method === 'refresh_skills') return { skills: state.skills, diagnostics: [] };
   // UI fixture only. Real installation and GUI execution are verified separately.
   if (method === 'inspect_computer_use') return { supported: true, available: ++computerChecks > 1, error: computerChecks === 1 ? 'Open the official Codex/ChatGPT app and set up its unified Computer Use runtime.' : null };
@@ -340,8 +347,8 @@ try {
     void dialog.accept();
   });
   await page.goto(url.replace('index.html', 'index.html'), { waitUntil: 'networkidle' });
-  assert.equal(await page.locator('.rail-brand img, .brand img').getAttribute('alt'), 'DLOWAPI');
-  assert.equal(await page.locator('.chat-welcome img').getAttribute('src'), '/brand.png');
+  assert.equal(await page.locator('.rail-brand strong, .rail-brand img').count(), 0, 'Navigation has no dedicated brand heading');
+  assert.equal(await page.locator('.chat-welcome img').count(), 0);
   assert.equal(
     await page.getByRole('textbox', { name: 'Message', exact: true }).getAttribute('placeholder'),
     'Message DLOWAPI…',
@@ -675,6 +682,15 @@ try {
   );
   await settingsCategory('Account');
   await page.getByRole('heading', { name: 'Your account, at a glance.', exact: true }).waitFor();
+  // Restored account rendering exposes one sync action and a direct path back to the draft.
+  state.account.status = 'signed_in';
+  service.broadcast('host-changed', {});
+  await page.getByRole('button', { name: 'Connect models', exact: true }).click();
+  await page.getByText('2 suppliers · 4 models', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Start chatting', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor();
+  assert.equal(await composer.inputValue(), 'Draft preserved while configuring the app');
+  await page.keyboard.press('Control+,');
   await settingsCategory('Model service');
   await page.locator('.provider-storage summary').click();
   await page.getByRole('combobox', { name: /^API key storage/ }).click();

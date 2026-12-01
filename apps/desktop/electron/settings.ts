@@ -145,7 +145,10 @@ export class SettingsStore {
         'Unsupported model API',
       );
       assert(['system', 'local'].includes(keyStorage), 'Unsupported API key storage');
-      assert(Array.isArray(p.models) && p.models.length <= 200, 'At most 200 models per provider');
+      assert(
+        Array.isArray(p.models) && p.models.length <= 2000,
+        'At most 2000 models per provider',
+      );
       const models: ModelConfiguration[] = p.models.map((m: any) =>
         model(pid === active && m.id === c.model ? { ...c, id: c.model, name: m.name } : m),
       );

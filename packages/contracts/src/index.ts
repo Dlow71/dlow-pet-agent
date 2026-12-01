@@ -2,7 +2,11 @@ export const PROTOCOL_VERSION = 1;
 
 export type PetState = 'idle' | 'thinking' | 'working' | 'attention' | 'happy' | 'error';
 export type CapabilityId = 'office' | 'browser' | 'computer';
-export type CapabilitySettings = Record<'office' | 'browser', boolean> & { computer?: boolean; local?: boolean; subagents?: boolean };
+export type CapabilitySettings = Record<'office' | 'browser', boolean> & {
+  computer?: boolean;
+  local?: boolean;
+  subagents?: boolean;
+};
 
 export interface ComputerUseStatus {
   supported: boolean;
@@ -218,6 +222,14 @@ export interface HostSnapshot {
 }
 
 export interface AccountView {
+  agentConnection?: {
+    status: 'ready' | 'error';
+    suppliers?: number;
+    models?: number;
+    model?: string;
+    supplier?: string;
+    error?: string;
+  };
   status: 'signed_out' | 'saved' | 'signed_in' | 'needs_2fa' | 'error';
   baseUrl: string;
   user?: { id: number; username?: string; displayName?: string } | null;
