@@ -80,7 +80,7 @@
 .workspace-picker-menu {
   min-width: 240px;
   background: var(--bg-raised);
-  box-shadow: var(--surface-shadow);
+  box-shadow: none;
 }
 .workspace-picker-menu [role='option'] {
   display: flex;
@@ -361,7 +361,7 @@
   border: 1px solid color-mix(in srgb, var(--border-strong) 32%, var(--border));
   border-radius: 20px;
   background: var(--bg-raised);
-  box-shadow: var(--surface-shadow);
+  box-shadow: none;
   transition:
     border-color 180ms,
     box-shadow 180ms;
@@ -369,8 +369,7 @@
 .desktop-composer:focus-within {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
   box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--accent) 7%, transparent),
-    var(--surface-shadow);
+    0 0 0 2px color-mix(in srgb, var(--accent) 5%, transparent);
 }
 .desktop-composer .chat-input-shell {
   padding: 17px 16px 10px !important;

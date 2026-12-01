@@ -73,8 +73,14 @@
 
 - 应用：`apps/desktop/release/mac-arm64/DLOWAPI Electron Preview.app`。
 - DMG：`apps/desktop/release/DLOWAPI Electron Preview-0.4.0-mac-arm64.dmg`。
-- DMG SHA-256：`64d4f48e54363b4536f3404c9aca4ef88a74a310d84e011f59e4a4c3c7fab7e6`。
+- DMG SHA-256：`d9a8aa4302f7be73efc13e4e673807e38326bdecf8e2e8006824bf4c038b12fb`。
 - ZIP：`apps/desktop/release/DLOWAPI Electron Preview-0.4.0-mac-arm64.zip`。
-- ZIP SHA-256：`96b72043da3f4cbfe05f906e001e3f3c6e7cce0ba66f2c4f62fb7d0e75e3ac1a`。
+- ZIP SHA-256：`6e49e96f03b830aaa808585b4866354e270282536e33eb4891de3d34304b7b28`。
 
 同名安装包已更新；首版构建的历史校验值不适用于此版本。没有发布远程 Release，也没有替换 `/Applications` 中的旧应用。
+
+## 后续纯色色块调整
+
+按新的参考统一模型、供应商和思考浮层的底色，移除重阴影、搜索框灰底、当前模型与当前供应商行的大块灰底，只保留极淡的悬停提示及细分隔线；输入框也移除投影。此次仅调整 CSS 色块与阴影，没有改动选择或执行逻辑。
+
+本次 TypeScript、现有控件 UI 检查（四种配色）及 macOS 原生构建通过，已重启并人工核对浅色实机面板。上方安装包校验值已更新；52 项全量测试及 14 项宿主测试属于上一轮功能验收，本次未重复全量运行。日志为 `.local/flat-colors-*.log`。
