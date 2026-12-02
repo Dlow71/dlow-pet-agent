@@ -369,6 +369,7 @@ test('real Pi loop streams, invokes the host bridge, commits history and dedupli
         'create_reminder',
         'delegate_tasks',
         'list_reminders',
+        'stage_learned_skill',
       ]);
       chunk(response, {
         role: 'assistant',
@@ -686,9 +687,12 @@ test('Pi context compaction keeps the full transcript and projects a durable sum
   expect(summaryCalls).toBeGreaterThanOrEqual(1);
   await submit('Continue using that target.');
   expect(projected).toBe(true);
-  expect(
-    projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8')).agentMessages,
-  ).toHaveLength(before.agentMessages.length + 2);
+  // Pi may append a system revision when the device-time prompt crosses a second.
+  // Assert the durable conversation itself, including an exact preserved prefix.
+  const conversationBefore = before.agentMessages.filter((m: any) => m.role !== 'system');
+  const conversationAfter = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8')).agentMessages.filter((m: any) => m.role !== 'system');
+  expect(conversationAfter).toHaveLength(conversationBefore.length + 2);
+  expect(conversationAfter.slice(0, conversationBefore.length)).toEqual(conversationBefore);
 });
 
 test('context usage follows real provider reports, survives runtime restart and resets after compaction', async () => {

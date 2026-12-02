@@ -18,7 +18,7 @@ export interface AppearancePreferences {
 }
 
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
-  palette: 'monochrome',
+  palette: 'blue',
   font: 'system',
   uiFontSize: 15,
   chatFontSize: 15,
@@ -34,7 +34,7 @@ function normalize(value: unknown): AppearancePreferences {
   const source =
     value && typeof value === 'object' ? (value as Partial<AppearancePreferences>) : {};
   return {
-    palette: source.palette === 'blue' ? 'blue' : 'monochrome',
+    palette: source.palette === 'monochrome' ? 'monochrome' : 'blue',
     font: source.font && Object.hasOwn(FONT_FAMILIES, source.font) ? source.font : 'system',
     uiFontSize: validSize(source.uiFontSize, 13, 18, DEFAULT_APPEARANCE.uiFontSize),
     chatFontSize: validSize(source.chatFontSize, 13, 24, DEFAULT_APPEARANCE.chatFontSize),

@@ -11,6 +11,7 @@ import { App } from './app';
 import { initializeAppearance } from './appearance';
 import './components/motion.css';
 import './components/workbench.css';
+import './components/tide-atelier.css';
 import './components/window-chrome.css';
 import { initializeWindowChrome } from './window-chrome';
 

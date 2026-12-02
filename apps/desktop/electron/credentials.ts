@@ -106,4 +106,9 @@ export class Credentials {
     assert(key, 'Configure your API key in Settings first');
     return key;
   }
+  async redact(value: string) {
+    // Only already-requested credentials; never trigger an unused provider's keychain.
+    for (const promise of this.cache.values()) { const key = await promise.catch(() => null); if (key) value = value.replaceAll(key, '[redacted]'); }
+    return value;
+  }
 }

@@ -874,9 +874,23 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const attachedImagesRef = useRef(attachedImages);
   const attachedReferencesRef = useRef(attachedReferences);
   const pendingImageCountRef = useRef(0);
+  const completionCaret = useRef<string | null>(null);
   valueRef.current = value;
   attachedImagesRef.current = attachedImages;
   attachedReferencesRef.current = attachedReferences;
+
+  // Complete selection in the same commit, before another input can replace
+  // text. A later animation frame can steal that input's selection.
+  useLayoutEffect(() => {
+    const text = completionCaret.current;
+    completionCaret.current = null;
+    const ta = textareaRef.current;
+    if (text === null || text !== value || !ta) return;
+    ta.focus();
+    ta.setSelectionRange(text.length, text.length);
+    autoGrowTextarea(ta);
+    scrollTextareaCaretIntoView(ta);
+  }, [value]);
 
   // A referenced session joins the composer as a chip: its text never enters the
   // textarea, so the draft stays the user's own words and the token is built
@@ -1640,33 +1654,22 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, [historyActiveIndex, historyMenuOpen, extensionUiOpen]);
 
   const applyHistoryInput = useCallback((text: string) => {
+    valueRef.current = text;
+    completionCaret.current = text;
     setValue(text);
     setHistoryMenuOpen(false);
     setHistoryActiveIndex(0);
     setAtQuery(null);
     setHashQuery(null);
-    requestAnimationFrame(() => {
-      const ta = textareaRef.current;
-      if (!ta) return;
-      ta.focus();
-      ta.setSelectionRange(text.length, text.length);
-      autoGrowTextarea(ta);
-      scrollTextareaCaretIntoView(ta);
-    });
   }, []);
 
   const applySlashCommand = useCallback((command: SlashCommandPaletteItem) => {
     const nextValue = `/${command.name} `;
+    valueRef.current = nextValue;
+    completionCaret.current = nextValue;
     setValue(nextValue);
     setSlashMenuOpen(false);
     setSlashActiveIndex(0);
-    requestAnimationFrame(() => {
-      const ta = textareaRef.current;
-      if (!ta) return;
-      ta.focus();
-      ta.setSelectionRange(nextValue.length, nextValue.length);
-      autoGrowTextarea(ta);
-    });
   }, []);
 
   const sendToSideChat = useCallback(() => {

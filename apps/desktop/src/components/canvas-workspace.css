@@ -18,51 +18,121 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--border);
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border-hairline, var(--border));
   color: var(--text-muted);
-  font-size: 0.8rem;
-  min-height: 44px;
+  font-size: 0.833333rem;
+  min-height: 46px;
+  background: var(--bg);
 }
 .canvas-workspace-toolbar .button {
-  padding: 6px 9px;
+  padding: 6px 11px;
   min-height: 28px;
   font-size: 0.8rem;
+  border-radius: 8px;
+}
+.canvas-mode-navigation {
+  display: flex;
+  gap: 20px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.canvas-mode-navigation button {
+  position: relative;
+  background: transparent;
+  padding: 13px 2px;
+  border-radius: 0;
+  font-size: 0.833333rem;
+  font-weight: 450;
+  color: var(--text-dim);
+  transition: color 150ms var(--ease-out);
+}
+.canvas-mode-navigation button:disabled {
+  opacity: 0.6;
+}
+.canvas-mode-navigation button:hover:not(:disabled),
+.canvas-mode-navigation button[aria-current='page'] {
+  background: transparent;
+  color: var(--text);
+}
+.canvas-mode-navigation button[aria-current='page'] {
+  font-weight: 550;
+}
+.canvas-mode-navigation button[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  border-radius: 99px;
+  background: var(--accent);
 }
 .canvas-workspace-surface {
   flex: 1;
   min-height: 0;
   position: relative;
+  overflow: hidden;
 }
 .canvas-workspace-empty {
   height: 100%;
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
   text-align: center;
-  gap: 16px;
-  padding: 32px;
+  gap: 14px;
+  padding: 36px;
   color: var(--text-muted);
+  background:
+    var(--light-sun, transparent),
+    var(--light-sky, transparent),
+    radial-gradient(color-mix(in srgb, var(--border-strong) 22%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+.canvas-workspace-empty > svg {
+  color: var(--accent);
+  padding: 10px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-hairline, var(--border));
+  box-shadow: var(--surface-shadow);
+  margin-bottom: 4px;
 }
 .canvas-workspace-empty h1 {
-  font-size: 1.8rem;
-  font-weight: 550;
+  font-size: clamp(24px, 2.5vw, 31px);
+  font-weight: 400;
+  letter-spacing: -0.022em;
   color: var(--text);
 }
 .canvas-workspace-empty p {
-  max-width: 420px;
-  line-height: 1.8;
+  max-width: 440px;
+  line-height: 1.75;
   display: flex;
   gap: 8px;
   align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+.canvas-workspace-empty .button.primary {
+  margin-top: 8px;
+  padding: 9px 18px;
+  border-radius: 11px;
+  font-size: 0.866667rem;
+  font-weight: 520;
+}
+.canvas-workspace-empty small {
+  color: var(--text-dim);
+  font-size: 0.78rem;
 }
 .canvas-connection-error {
-  padding: 12px 18px;
+  padding: 12px 20px;
   color: var(--danger);
   font-size: 0.866667rem;
+  background: var(--danger-bg);
+  border-bottom: 1px solid var(--danger-border);
 }
-
-.canvas-mode-navigation {display:flex;gap:4px;min-width:0;flex-wrap:wrap;}
-.canvas-mode-navigation button {background:transparent;padding:6px 10px;border-radius:6px;font-size:.8rem;color:var(--text-muted);}
-.canvas-mode-navigation button[aria-current=page],.canvas-mode-navigation button:hover {background:var(--bg-subtle);color:var(--text);}

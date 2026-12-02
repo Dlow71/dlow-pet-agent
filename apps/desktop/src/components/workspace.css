@@ -128,10 +128,11 @@
   grid-template-columns: 260px minmax(0, 1fr);
   min-height: 500px;
   height: calc(100dvh - 380px);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 1px solid var(--border-hairline, var(--border));
+  border-radius: 14px;
   overflow: hidden;
-  background: white;
+  background: var(--bg-raised);
+  box-shadow: var(--surface-shadow);
 }
 .workspace-explorer {
   display: flex;

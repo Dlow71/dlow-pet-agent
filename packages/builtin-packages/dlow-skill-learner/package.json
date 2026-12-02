@@ -1,0 +1,1 @@
+{"name":"dlow-skill-learner","version":"1.0.0","type":"module","description":"Review reusable learning before enabling it / 经验沉淀与先审后用","keywords":["pi-package"],"pi":{"extensions":["./index.js"],"skills":["./skills"]},"peerDependencies":{"@earendil-works/pi-agent-core":"1.6.1","@earendil-works/pi-coding-agent":"1.6.1"}}

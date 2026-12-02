@@ -17,6 +17,7 @@ import type { HostSnapshot, SkillEntry } from '@dlow-pet/contracts';
 import { native, webWorkbench } from '../host';
 import type { Host } from '../use-host';
 import './skills-panel.css';
+import './automations.css';
 
 export function skillUnavailable(skill: SkillEntry, state: HostSnapshot): string | null {
   if (skill.issue)
@@ -59,6 +60,7 @@ export function SkillsPanel({ host, onUse }: { host: Host; onUse: (name: string)
   const [pending, setPending] = useState('');
   const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState<{ skill: SkillEntry; text: string }>();
+  const [viewed, setViewed] = useState<string[]>([]);
   const dialog = useRef<HTMLElement>(null);
   const connected = native || webWorkbench;
   const busy = state.run?.status === 'running' || state.run?.status === 'starting';
@@ -68,6 +70,7 @@ export function SkillsPanel({ host, onUse }: { host: Host; onUse: (name: string)
   const skills = (state.skills ?? []).filter(
     (skill) =>
       !!skill.archived === removed &&
+      !skill.pendingReview &&
       `${skill.name} ${skill.description} ${t(skill.name)}`
         .toLocaleLowerCase()
         .includes(query.toLocaleLowerCase()),
@@ -101,7 +104,7 @@ export function SkillsPanel({ host, onUse }: { host: Host; onUse: (name: string)
         action: kind,
         mode: mode ?? null,
       });
-      if (kind === 'content') setPreview({ skill, text: result?.text ?? '' });
+      if (kind === 'content') { setPreview({ skill, text: result?.text ?? '' }); setViewed(v => [...v, skill.id]); }
       else if (kind !== 'open')
         setNotice(
           t(
@@ -138,6 +141,7 @@ export function SkillsPanel({ host, onUse }: { host: Host; onUse: (name: string)
           <p>{t('Give the assistant reusable workflows, references and templates.')}</p>
         </div>
       </div>
+      {!!state.skills?.some(s => s.pendingReview) && <section className="pending-learned"><h2>{t('Pending Learned Skills')}</h2><p>{t('Review the full text before enabling. Drafts are off and do not affect conversations.')}</p>{state.skills.filter(s => s.pendingReview).map(skill => <article key={skill.id}><strong>{skill.name}</strong><p>{skill.learnedSummary || skill.description}</p><div className="automation-actions"><button className="button" disabled={busy || !!pending} onClick={() => void action(skill, 'content')}>{t('Preview full text')}</button>{(['approve_auto', 'approve_manual', 'discard'] as const).map(decision => <button className="button" disabled={busy || !!pending || decision !== 'discard' && !viewed.includes(skill.id)} key={decision} onClick={async () => { setPending(skill.id); try { await host.act('review_learned_skill', { id: skill.id, decision }); } catch {} finally { setPending(''); } }}>{t(({ approve_auto: 'Approve automatic use', approve_manual: 'Manual use only', discard: 'Discard' })[decision])}</button>)}</div></article>)}</section>}
       <div className="skills-import-row">
         <button
           className="button small"

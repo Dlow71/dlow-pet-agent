@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
-import { listen } from '../desktop-bridge';
-import { Download, LoaderCircle, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, ExternalLink, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { listen } from '../desktop-bridge';
 import { command, native } from '../host';
+import { FloatingPanel } from './floating-panel';
+import './update-badge.css';
 
-interface UpdateStatus {
+export interface UpdateStatus {
   phase:
     | 'idle'
     | 'checking'
@@ -20,19 +22,30 @@ interface UpdateStatus {
   downloaded: number;
   total?: number | null;
   error?: string | null;
+  mode?: 'auto' | 'manual-download' | 'disabled';
+  downloadUrl?: string | null;
+  checkedAt?: number | null;
 }
 
-export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean }) {
-  const { t } = useTranslation();
+function downloadPercent(status?: UpdateStatus): number | null {
+  if (!status?.total || status.total <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((status.downloaded / status.total) * 100)));
+}
+
+export function useAppUpdates() {
   const [status, setStatus] = useState<UpdateStatus>();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+
   useEffect(() => {
     if (!native) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void listen<UpdateStatus>('app-update', ({ payload }) => {
-      if (!disposed) setStatus(payload);
+      if (!disposed) {
+        setError('');
+        setStatus(payload);
+      }
     })
       .then((stop) => {
         if (disposed) stop();
@@ -64,6 +77,191 @@ export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean
       setPending(false);
     }
   };
+
+  return { status, error, pending, act };
+}
+
+export function UpdateBadge({ busy }: { busy: boolean }) {
+  const { t } = useTranslation();
+  const { status, error, pending, act } = useAppUpdates();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  const visible =
+    Boolean(status) &&
+    ['available', 'downloading', 'ready', 'installing'].includes(status!.phase);
+
+  useEffect(() => {
+    if (!visible && open) setOpen(false);
+  }, [visible, open]);
+
+  if (!native || !visible || !status) return null;
+
+  const percent = downloadPercent(status);
+  const manual = status.mode === 'manual-download';
+  const active = pending || ['checking', 'downloading', 'installing'].includes(status.phase);
+  const pillClass =
+    status.phase === 'downloading'
+      ? 'update-pill downloading'
+      : status.phase === 'ready'
+        ? 'update-pill ready'
+        : 'update-pill';
+
+  const pillText =
+    status.phase === 'downloading'
+      ? percent !== null
+        ? `${t('Update')} ${percent}%`
+        : t('Downloading…')
+      : status.phase === 'ready'
+        ? t('Restart to update')
+        : status.phase === 'installing'
+          ? t('Installing…')
+          : t('Update');
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={pillClass}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={t('Application updates')}
+        data-update-phase={status.phase}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {(status.phase === 'downloading' || status.phase === 'installing') && (
+          <LoaderCircle size={12} className="spin" />
+        )}
+        {status.phase === 'ready' && <RefreshCw size={12} />}
+        <span>{pillText}</span>
+      </button>
+      <FloatingPanel
+        open={open}
+        anchor={trigger}
+        onClose={() => setOpen(false)}
+        label={t('Application updates')}
+        width={340}
+        align="start"
+      >
+        <div className="update-popover" role="dialog" aria-label={t('Application updates')}>
+          <div className="update-popover-header">
+            <div className="update-popover-title">
+              <strong>
+                {status.phase === 'ready'
+                  ? t('Update ready to install')
+                  : t('A new version is available')}
+              </strong>
+              <span className="update-version-trail">
+                <span>v{status.currentVersion}</span>
+                <span aria-hidden="true">→</span>
+                <span className="update-version-badge">v{status.version ?? ''}</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('Close')}
+              onClick={() => setOpen(false)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          {status.notes && <p className="update-popover-notes">{status.notes}</p>}
+
+          {status.phase === 'available' && manual && (
+            <p className="update-popover-hint">
+              {t('This platform opens the installer download in your browser. Open the downloaded file to replace the app.')}
+            </p>
+          )}
+
+          {status.phase === 'downloading' && (
+            <div className="update-popover-progress" role="status">
+              <p>
+                {t('Downloading update…')} {(status.downloaded / 1048576).toFixed(1)} MB
+                {status.total ? ` / ${(status.total / 1048576).toFixed(1)} MB` : ''}
+                {percent !== null ? ` (${percent}%)` : ''}
+              </p>
+              <progress
+                aria-label={t('Update download progress')}
+                max={status.total || undefined}
+                value={status.total ? status.downloaded : undefined}
+              />
+            </div>
+          )}
+
+          {status.phase === 'ready' && (
+            <p className="update-popover-hint" role="status">
+              {t('Update downloaded and verified.')}
+            </p>
+          )}
+
+          {status.phase === 'installing' && (
+            <p className="update-popover-hint" role="status">
+              {t('Installing update and restarting…')}
+            </p>
+          )}
+
+          {status.phase === 'ready' && busy && (
+            <p className="update-popover-error">
+              {t('Finish or stop the current task before updating.')}
+            </p>
+          )}
+
+          {(error || status.error) && (
+            <p className="update-popover-error" role="alert">
+              {t(error || status.error!)}
+            </p>
+          )}
+
+          <p className="update-popover-hint">
+            {t('Your conversations, settings and saved keys stay on this computer.')}
+          </p>
+
+          <div className="update-popover-actions">
+            {status.phase !== 'installing' && (
+              <button
+                type="button"
+                className="button small"
+                onClick={() => setOpen(false)}
+              >
+                {t('Later')}
+              </button>
+            )}
+            {status.phase === 'available' && (
+              <button
+                type="button"
+                className="button small primary"
+                disabled={active}
+                onClick={() => void act('download_update')}
+              >
+                {manual ? <ExternalLink size={14} /> : <Download size={14} />}
+                {t(manual ? 'Open download' : 'Download update')}
+              </button>
+            )}
+            {status.phase === 'ready' && (
+              <button
+                type="button"
+                className="button small primary"
+                disabled={active || busy}
+                onClick={() => void act('install_update')}
+              >
+                <RefreshCw size={14} />
+                {t('Restart and update')}
+              </button>
+            )}
+          </div>
+        </div>
+      </FloatingPanel>
+    </>
+  );
+}
+
+export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean }) {
+  const { t } = useTranslation();
+  const { status, error, pending, act } = useAppUpdates();
+  const manual = status?.mode === 'manual-download';
   const active = pending || ['checking', 'downloading', 'installing'].includes(status?.phase ?? '');
   return (
     <section className="preferences-section" aria-labelledby="application-updates">
@@ -115,10 +313,17 @@ export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean
         </div>
       )}
       {status?.phase === 'available' && (
-        <button className="button" disabled={active} onClick={() => void act('download_update')}>
-          <Download size={15} />
-          {t('Download update')}
-        </button>
+        <div>
+          {manual && (
+            <p className="muted">
+              {t('This platform opens the installer download in your browser. Open the downloaded file to replace the app.')}
+            </p>
+          )}
+          <button className="button" disabled={active} onClick={() => void act('download_update')}>
+            {manual ? <ExternalLink size={15} /> : <Download size={15} />}
+            {t(manual ? 'Open download' : 'Download update')}
+          </button>
+        </div>
       )}
       {status?.phase === 'ready' && (
         <div>

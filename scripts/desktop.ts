@@ -20,17 +20,50 @@ function run(
     );
   });
 }
+function parseOption(flag: string): string | undefined {
+  const index = args.indexOf(flag);
+  return index >= 0 ? args[index + 1] : undefined;
+}
+function normalizeBuildFeedUrl(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const parsed = new URL(trimmed);
+  const allowLocal = process.env.DLOW_ALLOW_LOCAL_UPDATE_FEED === '1';
+  const loopback =
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '::1' ||
+    parsed.hostname === '[::1]';
+  if (parsed.protocol !== 'https:' && !(allowLocal && parsed.protocol === 'http:' && loopback)) {
+    throw new Error('DLOW_UPDATE_FEED_URL must use HTTPS');
+  }
+  if (!parsed.pathname.endsWith('/')) parsed.pathname += '/';
+  parsed.search = '';
+  parsed.hash = '';
+  return parsed.href;
+}
 if (!['dev', 'build'].includes(mode)) throw new Error('Use desktop dev or desktop build');
-if (args.includes('--release')) {
-  if (!process.env.CSC_LINK || !process.env.CSC_KEY_PASSWORD)
-    throw new Error(
-      'A signed Electron release requires CSC_LINK and CSC_KEY_PASSWORD. Use --unsigned --preview for local acceptance.',
-    );
-  if (process.platform === 'darwin' && !process.env.APPLE_TEAM_ID)
-    throw new Error('A macOS release requires notarization credentials');
+const isRelease = args.includes('--release');
+const isUnsigned = args.includes('--unsigned');
+const updateFeedUrl = normalizeBuildFeedUrl(
+  parseOption('--feed-url') ?? process.env.DLOW_UPDATE_FEED_URL,
+);
+if (updateFeedUrl) process.env.DLOW_UPDATE_FEED_URL = updateFeedUrl;
+const outputDir = resolve(parseOption('--output-dir') ?? join(desktop, 'release'));
+if (isRelease) {
+  if (!isUnsigned) {
+    if (!process.env.CSC_LINK || !process.env.CSC_KEY_PASSWORD)
+      throw new Error(
+        'A signed Electron release requires CSC_LINK and CSC_KEY_PASSWORD. Use --release --unsigned for an unsigned release build, or --unsigned --preview for local acceptance.',
+      );
+    if (process.platform === 'darwin' && !process.env.APPLE_TEAM_ID)
+      throw new Error('A macOS release requires notarization credentials');
+  }
   process.env.DLOW_ELECTRON_RELEASE = '1';
+  process.env.DLOW_ELECTRON_SIGNED = isUnsigned ? '0' : '1';
 } else {
   process.env.DLOW_ELECTRON_RELEASE = '0';
+  process.env.DLOW_ELECTRON_SIGNED = '0';
 }
 const electronPackage = join(desktop, 'node_modules/electron');
 if (!existsSync(join(electronPackage, 'path.txt')))
@@ -112,12 +145,23 @@ if (mode === 'dev') {
       staging,
     );
     const preview = process.env.DLOW_ELECTRON_RELEASE !== '1';
+    const signed = !preview && process.env.DLOW_ELECTRON_SIGNED === '1';
+    const publish =
+      !preview && updateFeedUrl
+        ? [
+            {
+              provider: 'generic',
+              url: updateFeedUrl,
+              channel: 'electron',
+            },
+          ]
+        : null;
     const configuration = {
       appId: preview ? 'com.dlow.pet-agent.electron-preview' : 'com.dlow.pet-agent',
       productName: preview ? 'DLOWAPI Electron Preview' : 'DLOWAPI',
       electronVersion: source.devDependencies.electron,
       electronDist: resolve(electronPackage, 'dist'),
-      directories: { app: staging, output: join(desktop, 'release') },
+      directories: { app: staging, output: outputDir },
       asar: true,
       npmRebuild: false,
       files: [
@@ -146,13 +190,13 @@ if (mode === 'dev') {
         },
       ],
       artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
-      publish: null,
+      publish,
       win: {
         target: ['nsis'],
         icon: join(desktop, 'src-tauri/icons/icon.ico'),
         signAndEditExecutable: true,
-        signExecutable: !preview,
-        verifyUpdateCodeSignature: true,
+        signExecutable: signed,
+        verifyUpdateCodeSignature: signed,
       },
       nsis: {
         oneClick: false,
@@ -163,9 +207,9 @@ if (mode === 'dev') {
       },
       mac: {
         target: ['dmg', 'zip'],
-        // Fuses modify Electron's signed executable. Local previews still need
+        // Fuses modify Electron's signed executable. Unsigned builds still need
         // a valid ad-hoc signature for macOS bundle validation and Finder launch.
-        ...(preview ? { identity: '-' } : {}),
+        ...(!signed ? { identity: '-' } : {}),
         icon: join(desktop, 'src-tauri/icons/icon.icns'),
         category: 'public.app-category.productivity',
         hardenedRuntime: true,
@@ -173,7 +217,7 @@ if (mode === 'dev') {
         entitlementsInherit: join(desktop, 'electron/entitlements.mac.plist'),
         minimumSystemVersion: '13.0',
       },
-      dmg: { sign: !preview },
+      dmg: { sign: signed },
       electronFuses: {
         runAsNode: false,
         enableNodeOptionsEnvironmentVariable: false,
@@ -185,7 +229,7 @@ if (mode === 'dev') {
     const configFile = join(root, '.local/electron-builder.json');
     await writeFile(configFile, JSON.stringify(configuration, null, 2));
     const builder = join(desktop, 'node_modules/electron-builder/cli.js');
-    const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: preview ? 'false' : 'true' };
+    const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: signed ? 'true' : 'false' };
     const targets = args.includes('--dir')
       ? ['--dir']
       : process.platform === 'win32'
@@ -202,11 +246,11 @@ if (mode === 'dev') {
     const packagedResources =
       process.platform === 'darwin'
         ? join(
-            desktop,
-            `release/mac${process.arch === 'arm64' ? '-arm64' : ''}`,
+            outputDir,
+            `mac${process.arch === 'arm64' ? '-arm64' : ''}`,
             `${configuration.productName}.app/Contents/Resources`,
           )
-        : join(desktop, 'release/win-unpacked/resources');
+        : join(outputDir, 'win-unpacked/resources');
     for (const name of [
       'node-pty', 'playwright-core', '@earendil-works/pi-coding-agent',
       '@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-tui',

@@ -59,12 +59,35 @@ await build({
   target: 'node24',
   external: ['electron'],
 });
+function resolveBuildFeedUrl(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const parsed = new URL(trimmed);
+  const allowLocal = process.env.DLOW_ALLOW_LOCAL_UPDATE_FEED === '1';
+  const loopback =
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '::1' ||
+    parsed.hostname === '[::1]';
+  if (parsed.protocol !== 'https:' && !(allowLocal && parsed.protocol === 'http:' && loopback)) {
+    throw new Error('DLOW_UPDATE_FEED_URL must use HTTPS');
+  }
+  if (!parsed.pathname.endsWith('/')) parsed.pathname += '/';
+  parsed.search = '';
+  parsed.hash = '';
+  return parsed.href;
+}
+const isPreview = process.env.DLOW_ELECTRON_RELEASE !== '1';
+const updateFeedUrl = resolveBuildFeedUrl(process.env.DLOW_UPDATE_FEED_URL);
+const updateSigned = !isPreview && process.env.DLOW_ELECTRON_SIGNED === '1';
 await writeFile(
   resolve(out, 'build-info.json'),
   JSON.stringify({
     version: (await Bun.file(resolve(desktop, 'package.json')).json()).version,
-    preview: process.env.DLOW_ELECTRON_RELEASE !== '1',
-    updates: false,
+    preview: isPreview,
+    updates: !isPreview && Boolean(updateFeedUrl),
+    updateFeedUrl: !isPreview ? updateFeedUrl : null,
+    updateSigned,
   }),
 );
 await cp(resolve(root, 'assets/skills'), resolve(desktop, 'resources/skills'), { recursive: true });

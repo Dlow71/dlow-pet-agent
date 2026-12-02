@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, lstatSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, lstatSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -11,6 +11,7 @@ import type {
 import { Store } from './store';
 import { Worker } from './runtime';
 import { assert, privateDir, atomicWrite, hash, inside, uuid } from './util';
+import { redactDigest } from './automations';
 type RecordEntry = SkillEntry & { editor?: string | null; snapshot: string };
 export const commandsAllowed = (s: Settings, w: Workspace | null) =>
   s.accessMode === 'full' || (w ? w.commands : s.capabilities.local !== false);
@@ -35,6 +36,38 @@ export class Skills {
   catalog() {
     return this.records().map((r) => this.public(r));
   }
+  async stage(args: any, reviewed: boolean, redact: (value: string) => Promise<string>) {
+    assert(Object.keys(args).every(k => ['name', 'description', 'content', 'summary', 'autoEnable'].includes(k)), 'Learned skills may contain only SKILL.md, no scripts or other files');
+    assert(typeof args.name === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(args.name) && args.name.length <= 64, 'Invalid learned skill name');
+    assert(typeof args.description === 'string' && args.description.trim() && args.description.length <= 500 && !/[\r\n]/.test(args.description), 'Invalid learned skill description');
+    assert(typeof args.content === 'string' && Buffer.byteLength(args.content) <= 65536 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(args.content), 'Skill content must be plain UTF-8 within 64 KiB');
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]+)$/.exec(args.content);
+    assert(frontmatter && new RegExp('^name: *' + args.name + ' *$', 'm').test(frontmatter[1]) && /^description: *\S.+$/m.test(frontmatter[1]), 'Valid skill name and description frontmatter required');
+    assert(!/(?:^|\n)\s*(?:scripts|hooks|command|exec|dependencies)\s*:|<script\b|#!\s*\//i.test(args.content), 'Executable script injection is forbidden in learned skills');
+    const allText = [args.description, args.content, String(args.summary ?? '')].join('\n');
+    assert(await redact(allText) === allText && redactDigest(allText) === allText, 'Remove credentials or private tokens before staging a skill');
+    const entries = this.records(); assert(entries.length < 100 && !entries.some(s => s.name === args.name), 'A skill with this name already exists or the catalog is full');
+    const agentDir = join(this.store.dataDir, 'pi-agent'); privateDir(agentDir); inside(this.store.dataDir, agentDir);
+    const base = join(agentDir, 'skills'); privateDir(base); inside(this.store.dataDir, base);
+    const folder = join(base, args.name); assert(!existsSync(folder), 'Skill directory already exists; choose a new versioned name');
+    this.write(folder, [['SKILL.md', Buffer.from(args.content)]]);
+    try {
+      const info = await this.runtime.request('skill_inspect', { root: folder });
+      assert(!info.issue && info.name === args.name && !(info.requirements ?? []).includes('commands'), 'Learned skill must not require executable scripts');
+      const mode = reviewed ? args.autoEnable === true && !info.manualOnly ? 'auto' : 'manual' : 'off';
+      assert(mode !== 'auto' || entries.filter(s => s.mode === 'auto' && !s.archived).length < 20, 'At most 20 automatic skills');
+      const record: RecordEntry = { ...info, id: uuid(), source: 'local', mode, pendingReview: !reviewed, learnedSummary: String(args.summary ?? '').slice(0, 2000), learnedAt: Date.now(), editor: folder, snapshot: folder, discovered: false, archived: false };
+      entries.push(record); this.save(entries); return this.public(record);
+    } catch (error) { rmSync(folder, { recursive: true, force: true }); throw error; }
+  }
+  review(sid: string, decision: string) {
+    const entries = this.records(), s = entries.find(s => s.id === sid); assert(s?.pendingReview, 'No pending learned skill');
+    assert(['approve_auto', 'approve_manual', 'discard'].includes(decision), 'Invalid learned skill decision');
+    if (decision === 'approve_auto') assert(!s.manualOnly && entries.filter(r => r.mode === 'auto' && !r.archived).length < 20, 'This skill cannot be enabled automatically');
+    if (decision === 'discard') { s.archived = true; s.mode = 'off'; }
+    else s.mode = decision === 'approve_auto' ? 'auto' : 'manual';
+    s.pendingReview = false; this.save(entries); return this.public(s);
+  }
   execution(settings: Settings, workspace: Workspace | null) {
     const root = join(this.store.dataDir, 'agent-workspace');
     const installDir = join(root, '.agents/skills');
@@ -47,6 +80,7 @@ export class Skills {
       }
     skillDirs.push(
       installDir,
+      join(this.store.dataDir, 'pi-agent', 'skills'),
       join(homedir(), '.agents/skills'),
       join(homedir(), '.pi/agent/skills'),
     );
@@ -62,6 +96,7 @@ export class Skills {
       .filter(
         (s) =>
           !s.archived &&
+          !s.pendingReview &&
           s.mode !== 'off' &&
           !s.issue &&
           s.requirements.every((r) =>
@@ -297,6 +332,7 @@ export class Skills {
         mode: info.manualOnly && s.mode === 'auto' ? 'manual' : s.mode,
       };
     } else if (action === 'mode') {
+      assert(!s.pendingReview, 'Review this learned skill before enabling it');
       assert(mode && ['auto', 'manual', 'off'].includes(mode), 'Invalid skill mode');
       assert(!s.manualOnly || mode !== 'auto', 'This skill supports manual use only');
       if (mode === 'auto')

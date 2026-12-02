@@ -1,4 +1,5 @@
 import { CanvasWorkspacePanel } from './components/canvas-workspace';
+import { AutomationsPanel } from './components/automations-panel';
 import './components/canvas-workspace.css';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +20,7 @@ import {
   LoaderCircle,
   MessageCircle,
   Minus,
+  Moon,
   Palette,
   Plus,
   Puzzle,
@@ -67,6 +69,7 @@ import { EmbeddedBrowserPanel } from './components/embedded-browser-panel';
 import { TemporaryChatPanel } from './components/temporary-chat-panel';
 import { ResizableSidePanel } from './components/resizable-side-panel';
 import { MarketplacePanel } from './components/marketplace-panel';
+import { UpdateBadge } from './components/update-panel';
 import { NewSideTab, SidePanelLauncher, sidePanelTools, type SidePanelKind } from './components/side-panel-launcher';
 import './components/side-panel.css';
 
@@ -164,7 +167,12 @@ export function App() {
 function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const { t } = useTranslation();
   const { setLocale } = useI18n();
-  useTheme();
+  const { preference: themePreference, setThemePreference } = useTheme();
+  const isDarkTheme =
+    themePreference === 'dark' ||
+    (themePreference === 'auto' &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches);
   const state = host.state!;
   useEffect(() => {
     setLocale(state.settings.language === 'zh' ? 'zh-CN' : 'en');
@@ -222,6 +230,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     };
   }, [sidebarOpen]);
   const [reminderOpen, setReminderOpen] = useState(false);
+  const [reminderTab, setReminderTab] = useState<'reminders' | 'automations'>('reminders');
   const [sidePanel,setSidePanel] = useState<SidePanelKind | null>(null);
   const [sidePanelTabs, setSidePanelTabs] = useState<SidePanelKind[]>([]);
   const [browserRevision, setBrowserRevision] = useState(0);
@@ -319,6 +328,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 consumePrompt={() => setPrompt(undefined)}
                 openSettings={(category = 'general') => setSettingsCategory(category)}
                 openWorkspace={() => navigate('workspace')}
+                openFiles={() => navigate('files')}
+                openCanvas={() => navigate('canvas')}
                 active={settingsCategory === null}
                 busy={busy}
                 selectedFiles={selectedFiles}
@@ -435,6 +446,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   <PanelLeft size={18} />
                 </button>
               )}
+              {!panel && <UpdateBadge busy={busy} />}
               {panel ? (
                 <>
                   <img className="tiny-brand" src="/brand.png" alt="DLOWAPI" />
@@ -464,9 +476,17 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   <Expand size={16} />
                 </IconButton>
               ) : (
-                <IconButton label={t('Open settings')} onClick={() => navigate('settings')}>
-                  <Settings2 size={17} />
-                </IconButton>
+                <>
+                  <IconButton
+                    label={t(isDarkTheme ? 'Switch to light theme' : 'Switch to dark theme')}
+                    onClick={() => setThemePreference(isDarkTheme ? 'light' : 'dark')}
+                  >
+                    {isDarkTheme ? <Sun size={16} strokeWidth={1.65} /> : <Moon size={16} strokeWidth={1.65} />}
+                  </IconButton>
+                  <IconButton label={t('Open settings')} onClick={() => navigate('settings')}>
+                    <Settings2 size={17} strokeWidth={1.65} />
+                  </IconButton>
+                </>
               )}
               {!panel && <SidePanelLauncher onNew={() => openSidePanel('start')} />}
             </div>
@@ -656,6 +676,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             )}
             {tab === 'reminders' && (
               <>
+                <nav className="marketplace-tabs" aria-label={t('Reminder sections')}><button className={`button ${reminderTab === 'reminders' ? 'primary' : ''}`} onClick={() => setReminderTab('reminders')}>{t('Reminders')}</button><button className={`button ${reminderTab === 'automations' ? 'primary' : ''}`} onClick={() => setReminderTab('automations')}>{t('Automations')}</button></nav>
+                {reminderTab === 'automations' ? <AutomationsPanel host={host} onOpen={id => { void host.act('select_session', { id }).then(() => navigate('chat')); }} /> : <>
                 <div className="page-heading">
                   <div>
                     <div className="eyebrow">LITTLE THINGS, REMEMBERED</div>
@@ -699,6 +721,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   <CircleHelp size={14} />
                   {t('The app must be running. Missed reminders appear when you return.')}
                 </p>
+                </>}
               </>
             )}
             <div hidden={tab !== 'workspace'}>
@@ -810,6 +833,8 @@ function Chat({
   consumePrompt,
   openSettings,
   openWorkspace,
+  openFiles,
+  openCanvas,
   active,
   busy,
   selectedFiles,
@@ -824,6 +849,8 @@ function Chat({
   consumePrompt: () => void;
   openSettings: (category?: 'general' | 'model' | 'skills' | 'account' | 'mcp') => void;
   openWorkspace: () => void;
+  openFiles: () => void;
+  openCanvas: () => void;
   active: boolean;
   busy: boolean;
   selectedFiles: string[];
@@ -834,6 +861,7 @@ function Chat({
   onBrowserOpened: () => void;
 }) {
   const { t } = useTranslation();
+  const [welcomeMode, setWelcomeMode] = useState<'chat' | 'code' | 'docs'>('chat');
   const state = host.state!;
   const session = state.sessions.find((item) => item.id === state.activeSessionId);
   const workspace = session?.workspace;
@@ -1075,20 +1103,74 @@ function Chat({
       setSending(false);
     }
   };
+  const welcomeHeadline =
+    welcomeMode === 'code'
+      ? 'Let ideas become runnable code.'
+      : welcomeMode === 'docs'
+        ? 'Work with Office files directly, no extra apps needed.'
+        : 'What would you like to work on?';
+  const welcomeItems =
+    welcomeMode === 'code'
+      ? [
+          { label: 'Review recent changes', detail: 'Find a useful next step', text: 'Check uncommitted Git changes and flag any edge cases.', icon: FolderCode },
+          { label: 'Run checks and tests', detail: 'Find a useful next step', text: 'Run typecheck and tests for this workspace and fix failures.', icon: Command },
+          { label: 'Refactor a component', detail: 'Think it through together', text: 'Help me refactor a component cleanly and review the diff.', icon: Sparkles },
+        ]
+      : welcomeMode === 'docs'
+        ? [
+            { label: 'Create a presentation', detail: 'Give your thoughts a shape', text: 'Help me turn an outline into an editable PPTX presentation.', icon: Files },
+            { label: 'Clean up a spreadsheet', detail: 'Give your thoughts a shape', text: 'Help me inspect an Excel spreadsheet and add a summary sheet.', icon: Files },
+            { label: 'Polish a Word report', detail: 'Give your thoughts a shape', text: 'Help me refine the structure and tone of a Word document.', icon: Sparkles },
+          ]
+        : [
+            { label: 'Explore a project', detail: 'Find a useful next step', text: 'Help me understand this project and suggest a useful next step.', icon: FolderCode },
+            { label: 'Draft a document', detail: 'Give your thoughts a shape', text: 'Help me draft a document. Ask me what it is for first.', icon: Files },
+            { label: 'Work through an idea', detail: 'Think it through together', text: 'Help me think through an idea, one question at a time.', icon: Sparkles },
+          ];
   return (
-    <div className={`chat-layout ${!session?.messages.length ? 'is-empty' : ''}`} data-running={busy || sending} data-activity={state.approvals.length ? 'waiting' : host.activity}>
-
+    <div className={`chat-layout ${!session?.messages.length ? 'is-empty' : ''}`} data-running={busy || sending} data-activity={state.approvals.length ? 'waiting' : host.activity} data-welcome-mode={welcomeMode}>
+      <div className={`morning-light ${session?.messages.length ? 'dimmed' : ''}`} aria-hidden="true">
+        <div className="sun-ray" />
+        <div className="sun-ray-2" />
+        <div className="paper-grain" />
+      </div>
       <ApprovalCards host={host} />
       <ToolProgress host={host} />
       <div className="message-list" aria-live="polite">
         {!session?.messages.length && (
           <div className="chat-welcome">
-
-            <h1>{t('What would you like to work on?')}</h1>
+            <div className="welcome-eyebrow" aria-hidden="true">
+              <Sparkles size={11} />
+              <span>STAY CURIOUS</span>
+            </div>
+            <h1>{t(welcomeHeadline)}</h1>
             <p>{t('Explore a project, work with documents, or ask a question.')}</p>
+            <div className="welcome-mode-dial" role="group" aria-label={t('Work modes')}>
+              {(
+                [
+                  ['chat', 'Chat'],
+                  ['code', 'Coding'],
+                  ['docs', 'Documents'],
+                  ['create', 'Create'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`welcome-mode-tab ${welcomeMode === mode ? 'active' : ''}`}
+                  aria-pressed={welcomeMode === mode}
+                  onClick={() => {
+                    if (mode === 'create') openCanvas();
+                    else setWelcomeMode(mode);
+                  }}
+                >
+                  {t(label)}
+                </button>
+              ))}
+            </div>
             {!configured && (
-              <button className="button" onClick={() => openSettings('account')}>
-                <UserRound size={15} />
+              <button className="button welcome-connect-cta" onClick={() => openSettings('account')}>
+                <UserRound size={14} strokeWidth={1.65} />
                 {t('Sign in and connect models')}
               </button>
             )}
@@ -1283,13 +1365,14 @@ function Chat({
           </span>
         </div>
         {!session?.messages.length && <div className="welcome-suggestions">
-          {[
-            { label: 'Explore a project', detail: 'Find a useful next step', text: 'Help me understand this project and suggest a useful next step.', icon: FolderCode },
-            { label: 'Draft a document', detail: 'Give your thoughts a shape', text: 'Help me draft a document. Ask me what it is for first.', icon: Files },
-            { label: 'Work through an idea', detail: 'Think it through together', text: 'Help me think through an idea, one question at a time.', icon: Sparkles },
-          ].map(item => <button key={item.label} aria-label={t(item.label)} onClick={() => { input.current?.setText(t(item.text)); input.current?.focus(); }}>
-            <item.icon size={18} strokeWidth={1.6}/><span><strong>{t(item.label)}</strong><small>{t(item.detail)}</small></span><ArrowRight size={14}/>
-          </button>)}
+          {welcomeItems.map((item, index) => <span className="welcome-suggestion-wrap" key={item.label}>
+            {index > 0 && <span className="welcome-suggestion-dot" aria-hidden="true">·</span>}
+            <button aria-label={t(item.label)} onClick={() => { input.current?.setText(t(item.text)); input.current?.focus(); }}>
+              <item.icon size={15} strokeWidth={1.55}/><span><strong>{t(item.label)}</strong><small>{t(item.detail)}</small></span><ArrowRight size={13}/>
+            </button>
+          </span>)}
+          {welcomeMode === 'code' && <button type="button" className="welcome-mode-jump" onClick={openWorkspace}>{t('Open project files')} ↗</button>}
+          {welcomeMode === 'docs' && <button type="button" className="welcome-mode-jump" onClick={openFiles}>{t('Open files view')} ↗</button>}
         </div>}
       </div>
     </div>

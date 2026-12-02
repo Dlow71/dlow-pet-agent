@@ -33,6 +33,17 @@ export interface Reminder {
 export type ModelApi = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
 export type ReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
+export interface Automation {
+  id: string; name: string; kind: 'nightly_learn' | 'custom'; prompt: string;
+  scheduleType: 'once' | 'daily'; runAtMs: number | null; dailyTime: string | null; timezone: string;
+  workspaceId: string | null; enabled: boolean; allowCommands: boolean; nextRunAt: number | null;
+  lastRunAt: number | null; lastStatus: string | null; lastSessionId: string | null; lastError: string | null; createdAt: number;
+}
+export interface AutomationRun {
+  id: string; automationId: string | null; sessionId: string | null; status: string; summary: string;
+  stagedSkillsCount: number; startedAt: number; finishedAt: number | null; error: string | null;
+}
+
 export interface ModelConfiguration {
   id: string;
   name?: string;
@@ -133,6 +144,7 @@ export interface Approval {
 }
 
 export interface Session {
+  automationId?: string;
   id: string;
   isDraft?: boolean;
   title: string;
@@ -145,6 +157,9 @@ export interface Session {
 }
 
 export interface SkillEntry {
+  pendingReview?: boolean;
+  learnedSummary?: string;
+  learnedAt?: number;
   id: string;
   name: string;
   description: string;
@@ -207,6 +222,9 @@ export interface RunSnapshot {
 }
 
 export interface HostSnapshot {
+  automations?: Automation[];
+  automationRuns?: AutomationRun[];
+  dueAutomations?: string[];
   engine?: { sdkVersion: string; extensionCount: number; toolCount: number; mcpServerCount: number; mcpToolCount: number };
   modelProxyActive?: boolean;
   marketplaceProgress?: string;

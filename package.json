@@ -15,6 +15,8 @@
     "build": "bun scripts/build-runtime.ts && bun scripts/build-electron.ts && bun run --cwd apps/desktop build",
     "desktop:build": "bun scripts/desktop.ts build",
     "desktop:preview": "bun scripts/desktop.ts build --unsigned --preview",
+    "desktop:release:unsigned": "bun scripts/desktop.ts build --release --unsigned",
+    "release:feed": "bun scripts/prepare-update-feed.ts",
     "typecheck": "bun run --cwd apps/desktop typecheck && tsc -p apps/desktop/electron/tsconfig.json --noEmit && tsc -p packages/agent-adapter/tsconfig.json --noEmit && tsc -p packages/capabilities/tsconfig.json --noEmit",
     "test": "bun test ./packages ./tests",
     "test:electron": "bun scripts/test-electron.ts",

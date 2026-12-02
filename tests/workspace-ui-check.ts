@@ -524,6 +524,7 @@ try {
     .getByRole('alert')
     .getByText('Error: Fixture submission rejected', { exact: true })
     .waitFor();
+  assert.equal(submissions.at(-1).message, 'Retry this fixture');
   await page.waitForFunction(
     () =>
       document.querySelector<HTMLTextAreaElement>('.chat-input-textarea')?.value ===
@@ -539,6 +540,11 @@ try {
   await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
   await composer.fill('/compact');
   await composer.press('Enter');
+  // A previous run's stop control can still be visible during snapshot delivery.
+  // Await this request's actual server receipt before inspecting its payload.
+  const compactDeadline = Date.now() + 5000;
+  while (submissions.at(-1)?.message !== '/compact' && Date.now() < compactDeadline)
+    await new Promise(resolve => setTimeout(resolve, 10));
   await page.getByTitle('Stop agent', { exact: true }).waitFor();
   assert.equal(submissions.at(-1).message, '/compact');
   await page.getByTitle('Stop agent', { exact: true }).click();
@@ -1107,7 +1113,7 @@ try {
   );
   assert.equal(
     await markdown.evaluate((element) => getComputedStyle(element).color),
-    'rgb(32, 32, 32)',
+    'rgb(10, 42, 56)',
   );
   await page.screenshot({
     path: resolve('.local/screenshots/workspace-groups-desktop.png'),
@@ -1152,17 +1158,17 @@ try {
   await markdown.waitFor();
   assert.equal(
     await markdown.evaluate((element) => getComputedStyle(element).color),
-    'rgb(235, 237, 239)',
+    'rgb(234, 244, 250)',
   );
-  assert.equal(
-    await page.locator('.sidebar').evaluate((element) => getComputedStyle(element).backgroundColor),
-    'rgb(21, 22, 24)',
+  assert.match(
+    await page.locator('.app-shell').evaluate((element) => getComputedStyle(element).backgroundImage),
+    /linear-gradient/,
   );
   assert.equal(
     await page
       .locator('.desktop-composer')
       .evaluate((element) => getComputedStyle(element).backgroundColor),
-    'rgb(37, 39, 43)',
+    'rgb(17, 34, 46)',
   );
   assert.equal(
     await page

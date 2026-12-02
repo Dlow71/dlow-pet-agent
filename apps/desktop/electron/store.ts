@@ -23,13 +23,13 @@ export class Store {
     const existed = existsSync(path);
     this.db = new DatabaseSync(path);
     const version = Number(this.one('PRAGMA user_version')!.user_version);
-    if (version > 4) {
+    if (version > 5) {
       this.db.close();
       throw new Error(
         'This database was created by a newer application. Install that version or restore a backup.',
       );
     }
-    if (existed && version < 4)
+    if (existed && version < 5)
       this.backup(join(dataDir, `before-schema-${version}-${uuid()}.sqlite`));
     let migrationBackup: string | undefined;
     if (
@@ -56,8 +56,14 @@ export class Store {
       CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,status TEXT NOT NULL,error TEXT);
       CREATE TABLE IF NOT EXISTS project_trust(root TEXT PRIMARY KEY,decision INTEGER NOT NULL,updated_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS installed_packages(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,metadata TEXT NOT NULL,updated_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS automations(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL,prompt TEXT NOT NULL,schedule_type TEXT NOT NULL,run_at_ms INTEGER,daily_time TEXT,timezone TEXT NOT NULL,workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,enabled INTEGER NOT NULL DEFAULT 1,allow_commands INTEGER NOT NULL DEFAULT 0,next_run_at INTEGER,last_run_at INTEGER,last_status TEXT,last_session_id TEXT,last_error TEXT,created_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS automations_due ON automations(enabled,next_run_at);
+      CREATE TABLE IF NOT EXISTS automation_runs(id TEXT PRIMARY KEY,automation_id TEXT REFERENCES automations(id) ON DELETE SET NULL,session_id TEXT,status TEXT NOT NULL,summary TEXT,staged_skills_count INTEGER NOT NULL DEFAULT 0,started_at INTEGER NOT NULL,finished_at INTEGER,error TEXT);
+      CREATE TABLE IF NOT EXISTS automation_sessions(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,automation_id TEXT);
       UPDATE runs SET status='interrupted' WHERE status IN ('starting','running');
-      PRAGMA user_version=4; COMMIT;`);
+      UPDATE automation_runs SET status='interrupted',error='Application stopped during automation' WHERE status='running';
+      UPDATE automations SET last_status='interrupted',last_error='Application stopped during automation' WHERE last_status='running';
+      PRAGMA user_version=5; COMMIT;`);
     if (this.get('workspace_catalog_version') !== '1')
       this.transaction(() => {
         for (const r of this.all(
@@ -239,6 +245,7 @@ export class Store {
         usedSkills: d?.usedSkills,
         contextUsage: contextUsage(d, provider),
         workspace: this.workspace(r.id),
+        automationId: this.one('SELECT automation_id FROM automation_sessions WHERE session_id=?', r.id)?.automation_id,
       } as Session;
     });
     const d = this.one(

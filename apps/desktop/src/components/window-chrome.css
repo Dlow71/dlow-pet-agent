@@ -9,7 +9,7 @@
   z-index: 50;
   width: 264px;
   height: 52px;
-  background: var(--bg-panel);
+  background: transparent;
   -webkit-app-region: drag;
   user-select: none;
 }

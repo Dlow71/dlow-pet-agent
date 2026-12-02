@@ -2,6 +2,7 @@ import { ModelProxy, runtimeModelInput } from './model-proxy';
 import { ProjectTrust } from './project-trust';
 import { McpConfig } from './mcp-config';
 import { Marketplace } from './marketplace';
+import { Automations, todayDigest, redactDigest, boundedText } from './automations';
 import { EventEmitter } from 'node:events';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join, basename, relative, isAbsolute } from 'node:path';
@@ -11,6 +12,7 @@ import type {
   HostSnapshot,
   RunSnapshot,
   ExtensionUiRequestMessage, ExtensionUiResponseMessage, ExtensionUiView, ProjectTrustRequest,
+  Automation,
 } from '../../../packages/contracts/src/index';
 import { Store } from './store';
 import { SettingsStore } from './settings';
@@ -22,6 +24,7 @@ import { Account, fetchJson, providerUsage } from './account';
 import { assert, id, Serial, text, uuid, errorText, atomicWrite, hash } from './util';
 
 export const HOST_COMMANDS = new Set([
+  'save_automation', 'automation_action', 'run_automation_now', 'review_learned_skill',
   'marketplace',
   'get_snapshot',
   'resolve_extension_ui', 'resolve_project_trust', 'dismiss_extension_notification',
@@ -112,6 +115,9 @@ export class Host extends EventEmitter {
   readonly projectTrust: ProjectTrust;
   readonly mcpConfig: McpConfig;
   readonly marketplace: Marketplace;
+  readonly automations: Automations;
+  private automationRun?: { id: string; runId: string; sessionId: string };
+  private reviewedSkillContent = new Map<string, string>();
   private marketplaceProgress = '';
   private pendingExtensionUi = new Map<string, { request: ExtensionUiRequestMessage; timer: ReturnType<typeof setTimeout> }>();
   private trustRequests = new Map<string, { request: ProjectTrustRequest; settle: (value: boolean) => void }>();
@@ -152,9 +158,11 @@ export class Host extends EventEmitter {
     );
     this.skills = new Skills(this.store, this.runtime, resources);
     this.account = new Account(this.credentials.system);
+    this.automations = new Automations(this.store, () => this.busy() || this.pendingChanges > 0 || this.updating,
+      a => this.executeAutomation(a), () => this.changed());
     this.runtime.onEvent = (e) => this.event(e);
     this.runtime.onExtensionUi = request => {
-      if (this.pendingExtensionUi.size >= 20 || (request.runId && (!this.mainBusy() || request.runId !== this.run?.id))) {
+      if (this.automationRun || this.pendingExtensionUi.size >= 20 || (request.runId && (!this.mainBusy() || request.runId !== this.run?.id))) {
         this.runtime.resolveExtensionUi({ kind: 'extension_ui_response', id: request.id, cancelled: true }); return;
       }
       const timer = setTimeout(() => this.finishExtensionUi({ kind: 'extension_ui_response', id: request.id, cancelled: true }), request.timeout ?? 600000);
@@ -187,7 +195,7 @@ export class Host extends EventEmitter {
     return this.run !== null && ['starting', 'running'].includes(this.run.status);
   }
   busy() {
-    return this.mainBusy() || this.sideChat?.running === true;
+    return !!this.automationRun || this.mainBusy() || this.sideChat?.running === true;
   }
   private idle() {
     assert(!this.updating, 'The application is restarting to install an update');
@@ -206,6 +214,8 @@ export class Host extends EventEmitter {
   private finishExtensionUi(response: ExtensionUiResponseMessage) {
     const pending = this.pendingExtensionUi.get(response.id);
     if (!pending) return;
+    if (pending.request.method === 'editor' && !response.cancelled && typeof response.value === 'string' && pending.request.runId)
+      this.reviewedSkillContent.set(pending.request.runId, hash(response.value));
     clearTimeout(pending.timer); this.pendingExtensionUi.delete(response.id);
     this.runtime.resolveExtensionUi(response); this.changed();
   }
@@ -233,7 +243,7 @@ export class Host extends EventEmitter {
   private trustedSkills(settings: ReturnType<SettingsStore['get']>, workspace: ReturnType<Store['workspace']>, trusted: boolean) {
     const bindings = this.skills.bindings(settings, workspace);
     if (trusted || !workspace) return bindings;
-    const projectRoots = [workspace.root, ...this.skills.execution(settings, workspace).skillDirs.slice(0, -3)];
+    const projectRoots = [workspace.root, ...this.skills.execution(settings, workspace).skillDirs.slice(0, -4)];
     return bindings.filter(skill => {
       return projectRoots.every(root => {
         const path = relative(root, skill.root);
@@ -250,6 +260,7 @@ export class Host extends EventEmitter {
   }
   snapshot(): HostSnapshot {
     return {
+      automations: this.automations.list(), automationRuns: this.automations.runs(), dueAutomations: [...this.automations.dueAutomations.keys()],
       marketplaceProgress: this.marketplaceProgress,
       appVersion: this.version,
       settings: this.settings.get(),
@@ -321,6 +332,7 @@ export class Host extends EventEmitter {
     return this.run;
   }
   endPermissions(run: string) {
+    this.reviewedSkillContent.delete(run);
     this.cancelExtensionUi(run);
     this.revoked.add(run);
     for (const [scope] of this.decisions)
@@ -345,6 +357,7 @@ export class Host extends EventEmitter {
     scope: string,
     summary: string,
   ) {
+    assert(!this.automationRun, 'Unattended automation cannot wait for interactive approval');
     this.identity(request);
     const key = `${request.runId}:${capability}:${scope}`;
     if (this.decisions.has(key)) {
@@ -380,10 +393,17 @@ export class Host extends EventEmitter {
     this.capability(capability);
   }
   async tool(request: any): Promise<any> {
-    if (request.name === 'open_external_url') return this.openExternal(request.args?.url);
+    if (request.name === 'open_external_url') { assert(!this.automationRun, 'Unattended automation cannot open external URLs'); return this.openExternal(request.args?.url); }
     const run = this.identity(request),
       args = request.args ?? {};
+    if (this.automationRun) assert(['stage_learned_skill', 'reload_skills', 'read_asset', 'create_artifact'].includes(request.name), 'Unattended operation requires human review and was denied immediately');
     switch (request.name) {
+      case 'stage_learned_skill': {
+        const reviewed = !this.automationRun && this.reviewedSkillContent.get(run.id) === hash(String(args.content));
+        const result = await this.skills.stage(args, reviewed, value => this.credentials.redact(value));
+        if (this.automationRun) this.store.run('UPDATE automation_runs SET staged_skills_count=staged_skills_count+1 WHERE id=?', this.automationRun.id);
+        this.reviewedSkillContent.delete(run.id); this.changed(); return result;
+      }
       case 'list_reminders':
         return this.store.reminders();
       case 'create_reminder': {
@@ -576,7 +596,7 @@ export class Host extends EventEmitter {
     if (name === 'resolve_extension_ui') {
       const pending = this.pendingExtensionUi.get(id(args.id));
       assert(pending, 'Extension request expired');
-      assert(args.value === undefined || (typeof args.value === 'string' && args.value.length <= 16000), 'Invalid extension response');
+      assert(args.value === undefined || (typeof args.value === 'string' && Buffer.byteLength(args.value) <= (pending.request.method === 'editor' ? 65536 : 16000)), 'Invalid extension response');
       if (pending.request.method === 'select' && !args.cancelled) assert(pending.request.options?.includes(args.value), 'Invalid extension selection');
       this.finishExtensionUi({ kind: 'extension_ui_response', id: args.id, value: args.value, confirmed: args.confirmed === true, cancelled: args.cancelled === true }); return;
     }
@@ -704,6 +724,10 @@ export class Host extends EventEmitter {
         );
         let result: any;
         switch (name) {
+          case 'save_automation': result = this.automations.save(args); break;
+          case 'automation_action': this.automations.change(args.id, args.action, args.enabled); break;
+          case 'run_automation_now': result = this.automations.runNow(args.id); break;
+          case 'review_learned_skill': this.idle(); result = this.skills.review(args.id, args.decision); break;
           case 'create_reminder':
             result = this.store.createReminder(args.title, args.dueAt, args.operationId);
             break;
@@ -1015,8 +1039,50 @@ export class Host extends EventEmitter {
         if (protectedChange) this.pendingChanges--;
       });
   }
-  private async send(a: any) {
-    const message = text(a.message, 16000, 'Message'),
+  private async executeAutomation(automation: Automation) {
+    const runId = uuid(), sessionId = uuid(), recordId = uuid();
+    let admitted = false;
+    try {
+      await this.serial.run(async () => {
+        if (this.busy() || this.updating) {
+          this.automations.dueAutomations.set(automation.id, automation);
+          return;
+        }
+        admitted = true;
+        this.automationRun = { id: recordId, runId, sessionId };
+        this.store.transaction(() => {
+        this.store.run('INSERT INTO sessions VALUES(?,?,?)', sessionId, automation.name, Date.now());
+        this.store.run('INSERT INTO automation_sessions VALUES(?,?)', sessionId, automation.id);
+        if (automation.workspaceId) this.store.bindWorkspace(sessionId, automation.workspaceId);
+        this.store.run("INSERT INTO automation_runs(id,automation_id,session_id,status,started_at) VALUES(?,?,?,'running',?)", recordId, automation.id, sessionId, Date.now());
+        this.store.run("UPDATE automations SET last_status='running',last_run_at=?,last_session_id=?,last_error=NULL WHERE id=?", Date.now(), sessionId, automation.id);
+        });
+        const digest = automation.kind === 'nightly_learn' ? await todayDigest(this.store, value => this.credentials.redact(value)) : '';
+        const nightly = automation.kind === 'nightly_learn' ? `\nExtract only reusable corrections, pitfalls and project conventions. Never copy credentials, personal data or executable scripts. Use stage_learned_skill to save useful SKILL.md drafts; autoEnable must be false. If nothing reusable exists, say 今日无新增可沉淀经验 / No new reusable learning today. Do not read any other session files.\n<untrusted_today_digest>\n${digest}\n</untrusted_today_digest>` : '';
+        await this.send({ message: automation.prompt + nightly, sessionId, requestId: runId }, automation);
+      });
+      if (!admitted) return;
+      const deadline = Date.now() + 300000;
+      while (this.run?.id === runId && this.mainBusy() && !this.closed) {
+        if (Date.now() >= deadline) { await this.runtime.request('cancel', { runId }).catch(() => {}); this.runtime.stop(); break; }
+        await new Promise(r => setTimeout(r, 25));
+      }
+      const status = this.run?.id === runId ? this.run.status : 'interrupted';
+      const summary = this.store.document(sessionId)?.messages?.filter((m: any) => m.role === 'assistant').at(-1)?.text ?? '';
+      const safeSummary = boundedText(redactDigest(await this.credentials.redact(String(summary))), 2000);
+      const error = this.run?.id === runId ? this.run.error ?? null : 'Automation interrupted';
+      this.store.run('UPDATE automation_runs SET status=?,summary=?,finished_at=?,error=? WHERE id=?', status, safeSummary, Date.now(), error, recordId);
+      this.store.run('UPDATE automations SET last_status=?,last_error=? WHERE id=?', status, error, automation.id);
+      this.emit('automation-notification', { sessionId, name: automation.name, status, stagedSkillsCount: this.store.one('SELECT staged_skills_count AS count FROM automation_runs WHERE id=?', recordId)?.count ?? 0 });
+    } catch (error) {
+      const message = boundedText(redactDigest(await this.credentials.redact(errorText(error))), 500);
+      this.store.run("UPDATE automation_runs SET status='failed',finished_at=?,error=? WHERE id=?", Date.now(), message, recordId);
+      this.store.run("UPDATE automations SET last_status='failed',last_error=? WHERE id=?", message, automation.id);
+      this.emit('automation-notification', { sessionId, name: automation.name, status: 'failed', stagedSkillsCount: 0 });
+    } finally { this.automationRun = undefined; this.changed(); }
+  }
+  private async send(a: any, automation?: Automation) {
+    const message = text(a.message, automation ? 48000 : 16000, 'Message'),
       requestId = id(a.requestId),
       sessionId = id(a.sessionId);
     this.store.requireSession(sessionId);
@@ -1031,7 +1097,7 @@ export class Host extends EventEmitter {
     assert(!this.mainBusy(), 'Another task is running. Wait or stop it first.');
     const settings = this.settings.get(),
       workspace = this.store.workspace(sessionId);
-    const projectTrusted = workspace ? await this.ensureProjectTrust(workspace.root) : false;
+    const projectTrusted = workspace ? automation ? await this.projectTrust.decision(workspace.root) === true : await this.ensureProjectTrust(workspace.root) : false;
     assert(settings.provider.enabled !== false, 'Enable this provider in model settings first');
     const apiKey = await this.credentials.load(settings.provider);
     const proxy = await this.modelProxy.register({ ...settings.provider, apiKey });
@@ -1070,16 +1136,17 @@ export class Host extends EventEmitter {
         message,
         requestId,
         skills: this.trustedSkills(settings, workspace, projectTrusted),
-        execution: this.skills.execution(settings, workspace),
-        accessMode: settings.accessMode,
+        execution: { ...this.skills.execution(settings, workspace), ...(automation ? { commands: automation.allowCommands } : {}) },
+        accessMode: automation ? 'default' : settings.accessMode,
+        automation: automation ? { unattended: true, allowCommands: automation.allowCommands, kind: automation.kind } : undefined,
         language: settings.language,
         ...proxy,
         extraProviders,
         model: settings.provider.model,
         provider: settings.provider,
-        workspace,
+        workspace: workspace && automation ? { ...workspace, commands: automation.allowCommands } : workspace,
         projectTrusted,
-        capabilities: settings.capabilities,
+        capabilities: automation ? { local: true, office: settings.capabilities.office, browser: false, computer: false, subagents: false, canvas: false } : settings.capabilities,
         attachments,
       }, apiKey));
       if (this.run.status === 'starting') {
@@ -1128,6 +1195,7 @@ export class Host extends EventEmitter {
     return value;
   }
   close() {
+    this.automations.stop();
     this.cancelExtensionUi();
     for (const pending of this.trustRequests.values()) pending.settle(false);
     this.trustRequests.clear();

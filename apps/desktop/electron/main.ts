@@ -30,6 +30,8 @@ const info = JSON.parse(readFileSync(join(directory, 'build-info.json'), 'utf8')
   preview: boolean;
   updates: boolean;
   version: string;
+  updateFeedUrl?: string | null;
+  updateSigned?: boolean;
 };
 const resources = app.isPackaged
   ? join(process.resourcesPath, 'runtime')
@@ -321,16 +323,35 @@ if (!app.requestSingleInstanceLock()) {
       for (const name of ['host-changed', 'domain-event'])
         host.on(name, (payload) => send(name, payload));
       void host.account.restore(host.settings).then(() => host.changed()).catch(() => {});
-      updates = new Updates(
-        info.version,
-        app.isPackaged && info.updates && !info.preview,
-        (status) => send('app-update', status),
-        () => {
+      const envFeedUrl = process.env.DLOW_UPDATE_FEED_URL?.trim() || null;
+      const updateFeedUrl = envFeedUrl ?? info.updateFeedUrl ?? null;
+      const allowUpdateInRuntime =
+        Boolean(updateFeedUrl) &&
+        (Boolean(envFeedUrl) || (app.isPackaged && info.updates && !info.preview));
+      const updateMode = !allowUpdateInRuntime
+        ? 'disabled'
+        : process.platform === 'win32'
+          ? app.isPackaged
+            ? 'auto'
+            : 'manual-download'
+          : process.platform === 'darwin' && info.updateSigned === true && app.isPackaged
+            ? 'auto'
+            : 'manual-download';
+      updates = new Updates({
+        version: info.version,
+        enabled: allowUpdateInRuntime,
+        feedUrl: updateFeedUrl,
+        mode: updateMode,
+        allowInsecureLocal: Boolean(envFeedUrl),
+        changed: (status) => send('app-update', status),
+        beforeInstall: () => {
           assert(!host.busy(), 'Stop the current task before updating');
           host.store.backup(join(dataDir, `before-update-${Date.now()}.sqlite`));
           host.updating = true;
         },
-      );
+        openExternal: (url) => shell.openExternal(url),
+      });
+      updates.startBackgroundChecks();
       ipcMain.handle('dlow:command', async (event, name, args) => {
         assert(
           [...windows.values()].some(
@@ -372,6 +393,7 @@ if (!app.requestSingleInstanceLock()) {
       createWindow('workbench');
       const deliver = () => {
         try {
+          host.automations.tick();
           const due = host.store.claimDue();
           for (const reminder of due)
             if (Notification.isSupported())
@@ -383,7 +405,16 @@ if (!app.requestSingleInstanceLock()) {
       };
       const reminderTimer = setInterval(deliver, 1000);
       reminderTimer.unref();
-      powerMonitor.on('resume', deliver);
+      powerMonitor.on('resume', () => {
+        deliver();
+        updates.onResume();
+      });
+      host.on('automation-notification', (result) => {
+        if (!Notification.isSupported()) return;
+        const notification = new Notification({ title: 'DLOWAPI · 自动任务 / Automation', body: `${result.name}: ${result.status}${result.stagedSkillsCount ? ` · 待签收技能 / Pending skills: ${result.stagedSkillsCount}` : ''}` });
+        notification.on('click', () => { void host.command('select_session', { id: result.sessionId }); createWindow('workbench'); });
+        notification.show();
+      });
       deliver();
       app.on('activate', () => createWindow('workbench'));
       app.on('before-quit', (event) => {
@@ -396,6 +427,7 @@ if (!app.requestSingleInstanceLock()) {
         }
         quitting = true;
         clearInterval(reminderTimer);
+        updates.dispose();
         browser.close();
         terminals.close();
         host.close();
