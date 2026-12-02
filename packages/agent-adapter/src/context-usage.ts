@@ -2,9 +2,8 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage, Model } from '@earendil-works/pi-ai';
 import type { ContextUsage } from '@dlow-pet/contracts';
 import {
-  estimateContextTokens,
   estimateTokens,
-} from '../node_modules/@earendil-works/pi-coding-agent/dist/core/compaction/compaction.js';
+} from '@earendil-works/pi-coding-agent';
 
 /** Conservative multilingual fallback. Image payload bytes are not text tokens. */
 export function estimateMessageTokens(message: AgentMessage): number {
@@ -42,7 +41,7 @@ export function estimateRequestUsage(
   const validPreviousUsage =
     sameModel && (!compactedAt || (lastAssistant?.timestamp ?? 0) > compactedAt);
   const usedTokens = validPreviousUsage
-    ? Math.max(rawEstimate, estimateContextTokens(messages).tokens)
+    ? Math.max(rawEstimate, (lastAssistant?.role === 'assistant' ? (lastAssistant.usage?.input ?? 0) + (lastAssistant.usage?.output ?? 0) + (lastAssistant.usage?.cacheRead ?? 0) + (lastAssistant.usage?.cacheWrite ?? 0) : 0))
     : rawEstimate;
   const history = messages.filter((message) => message.role !== 'system');
   return {

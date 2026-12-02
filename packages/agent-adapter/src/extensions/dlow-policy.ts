@@ -1,0 +1,43 @@
+import type { ExtensionAPI, InlineExtension, ToolCallEvent, ToolCallEventResult } from '@earendil-works/pi-coding-agent';
+import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import { relative, resolve, isAbsolute, sep } from 'node:path';
+import { workspacePath } from '../workspace';
+
+export interface PolicyState {
+  systemPrompt: string;
+  token: string;
+  beforeToolCall: (event: ToolCallEvent) => Promise<ToolCallEventResult | void>;
+  onContext?: (messages: AgentMessage[]) => void;
+  afterToolResult?: (name: string) => Promise<string | undefined>;
+  scope?: { root: string; unrestricted: boolean; skillRoots: () => string[] };
+}
+export function createDlowPolicyExtension(state: PolicyState): InlineExtension {
+  return { name: 'dlow-policy', factory(pi: ExtensionAPI) {
+    pi.on('before_agent_start', event => {
+      event.systemPromptOptions.customPrompt = state.systemPrompt;
+    });
+    pi.on('tool_call', async event => {
+      const decision = await state.beforeToolCall(event);
+      if (decision?.block) return decision;
+      const args = event.input as Record<string, unknown>;
+      if (['bash', 'powershell'].includes(event.toolName)) args.timeout = Math.min(300, Math.max(1, Number(args.timeout) || 120));
+      const scope = state.scope;
+      if (scope && !scope.unrestricted && ['read', 'write', 'edit', 'ls', 'grep', 'find'].includes(event.toolName)) {
+        const path = resolve(scope.root, String(args.path ?? '.'));
+        const skillRoot = event.toolName === 'read' ? scope.skillRoots().find(root => {
+          const part = relative(root, path);
+          return part !== '..' && !part.startsWith(`..${sep}`) && !isAbsolute(part);
+        }) : undefined;
+        args.path = await workspacePath(skillRoot ?? scope.root, path);
+      }
+    });
+    pi.on('context_with_system', event => { state.onContext?.(event.messages); });
+    pi.on('tool_result', async event => {
+      const catalog = await state.afterToolResult?.(event.toolName);
+      const content = event.content.map(part => part.type === 'text' && state.token
+        ? { ...part, text: part.text.replaceAll(state.token, '[redacted]') } : part);
+      if (catalog) content.push({ type: 'text', text: catalog });
+      return { content };
+    });
+  } };
+}

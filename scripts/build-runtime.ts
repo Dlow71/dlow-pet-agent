@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdir, copyFile, chmod, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, copyFile, chmod, writeFile, readFile, readdir, unlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -28,9 +28,15 @@ if (process.platform === 'darwin' || process.platform === 'win32') {
     await copyFile(resolve(adapterRoot, 'LICENSE'), resolve(output, 'licenses/Codex-Computer-Use-MCP-LICENSE.txt'));
   }
 }
+// Remove only generated entry chunks; obsolete chunks must not ship in later releases.
+for (const file of await readdir(output))
+  if (/^runtime-[A-Z0-9]{8}\.mjs$/.test(file)) await unlink(resolve(output, file));
 await build({
-  entryPoints: [resolve(root, 'packages/agent-adapter/src/server.ts')],
-  outfile: resolve(output, 'runtime.mjs'),
+  entryPoints: { runtime: resolve(root, 'packages/agent-adapter/src/server.ts') },
+  outdir: output,
+  splitting: true,
+  chunkNames: 'runtime-[hash]',
+  outExtension: { '.js': '.mjs' },
   bundle: true,
   platform: 'node',
   format: 'esm',
@@ -41,18 +47,6 @@ await build({
     'playwright-core', '@earendil-works/pi-coding-agent', '@earendil-works/pi-agent-core',
     '@earendil-works/pi-ai', '@earendil-works/pi-ai/*', '@earendil-works/pi-tui',
     'typebox', 'typebox/*', 'jiti',
-  ],
-  plugins: [
-    {
-      // M0 only relocates existing legacy imports. M1 replaces them with SDK exports.
-      name: 'external-pi-legacy-paths',
-      setup(builder) {
-        builder.onResolve({ filter: /node_modules\/@earendil-works\// }, (args) => ({
-          path: `./node_modules/${args.path.split('node_modules/').at(-1)}`,
-          external: true,
-        }));
-      },
-    },
   ],
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",

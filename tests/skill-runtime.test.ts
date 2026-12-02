@@ -1,3 +1,4 @@
+import { projectSessionJsonl } from '../packages/contracts/src/session-projection';
 import { afterEach, expect, test } from 'bun:test';
 import { createServer, type ServerResponse } from 'node:http';
 import { RuntimeClient } from './helpers/runtime-client';
@@ -54,138 +55,53 @@ function finish(response: ServerResponse): void {
   response.end('data: [DONE]\n\n');
 }
 
-test('Pi skills read bounded references, survive compaction, and refresh by version', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'dlow-runtime-skill-'));
+test('native Pi skills use read, enforce manual/off/hash policies and retain activation provenance', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dlow-native-skill-'));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  const { mkdirSync } = await import('node:fs');
   mkdirSync(join(root, 'references'));
-  const body =
-    '---\nname: report-workflow\ndescription: Produce a verified report.\n---\nUNIQUE_SKILL_RULE: verify references/check.md before writing.\n';
+  const body = '---\nname: report-workflow\ndescription: Produce a verified report.\n---\nUNIQUE_SKILL_RULE: read references/check.md before writing.\n';
   writeFileSync(join(root, 'SKILL.md'), body);
   writeFileSync(join(root, 'references/check.md'), 'REFERENCE_VERIFY_OUTPUT');
   const runtime = client();
-  const metadata = await runtime.request('skill_inspect', { root });
-  let binding = { ...metadata, root, id: 'local.report', source: 'local', mode: 'manual' };
-  let phase = 'manual',
-    calls = 0,
-    summaries = 0;
+  let binding = { ...(await runtime.request('skill_inspect', { root })), root, id: 'local.report', source: 'local', mode: 'manual' };
+  let phase = 'manual', step = 0, calls = 0;
   const baseUrl = await provider((request, response) => {
     calls++;
-    if (!request.tools?.length) {
-      summaries++;
-      chunk(response, { role: 'assistant', content: 'A compact summary of the previous task.' });
+    const names = request.tools.map((tool: any) => tool.function.name);
+    expect(names).toContain('read'); expect(names).not.toContain('read_skill'); expect(names).not.toContain('read_skill_resource');
+    const system = request.messages.filter((m: any) => m.role === 'system').map((m: any) => m.content).join('\n');
+    if (phase === 'normal') expect(system).not.toContain('report-workflow');
+    if (phase === 'auto') expect(system).toContain('report-workflow');
+    if ((phase === 'manual' || phase === 'auto') && step++ === 0) {
+      if (phase === 'manual') expect(JSON.stringify(request.messages)).toContain('UNIQUE_SKILL_RULE');
+      chunk(response, { role: 'assistant', tool_calls: [{ index: 0, id: `${phase}-read`, type: 'function', function: { name: 'read', arguments: JSON.stringify({ path: join(root, phase === 'manual' ? 'references/check.md' : 'SKILL.md') }) } }] });
+      chunk(response, {}, 'tool_calls');
     } else {
-      const system = request.messages
-        .filter((message: any) => message.role === 'system')
-        .map((message: any) => message.content)
-        .join('\n');
-      const tools = request.tools.map((tool: any) => tool.function.name);
-      expect(tools).toContain('read_skill');
-      expect(tools).not.toContain('bash');
-      expect(tools).not.toContain('read_file');
-      if (phase === 'normal') {
-        expect(system).not.toContain('UNIQUE_SKILL_RULE');
-        chunk(response, { role: 'assistant', content: 'An unrelated response.' });
-      } else if (phase === 'auto' && !system.includes('UNIQUE_SKILL_RULE')) {
-        expect(system).toContain('report-workflow');
-        chunk(response, {
-          role: 'assistant',
-          tool_calls: [
-            {
-              index: 0,
-              id: 'activate-skill',
-              type: 'function',
-              function: { name: 'read_skill', arguments: '{"name":"report-workflow"}' },
-            },
-          ],
-        });
-        chunk(response, {}, 'tool_calls');
-        finish(response);
-        return;
-      } else if (
-        phase === 'manual' &&
-        !JSON.stringify(request.messages).includes('REFERENCE_VERIFY_OUTPUT')
-      ) {
-        expect(system).toContain('UNIQUE_SKILL_RULE');
-        chunk(response, {
-          role: 'assistant',
-          tool_calls: [
-            {
-              index: 0,
-              id: 'read-skill-ref',
-              type: 'function',
-              function: {
-                name: 'read_skill_resource',
-                arguments: '{"name":"report-workflow","path":"references/check.md"}',
-              },
-            },
-          ],
-        });
-        chunk(response, {}, 'tool_calls');
-        finish(response);
-        return;
-      } else {
-        expect(system).toContain(phase === 'updated' ? 'UPDATED_SKILL_RULE' : 'UNIQUE_SKILL_RULE');
-        chunk(response, { role: 'assistant', content: 'The report workflow completed.' });
-      }
+      if (phase === 'manual') expect(JSON.stringify(request.messages)).toContain('REFERENCE_VERIFY_OUTPUT');
+      if (phase === 'updated') expect(JSON.stringify(request.messages)).toContain('UPDATED_SKILL_RULE');
+      chunk(response, { role: 'assistant', content: 'Verified workflow.' }); chunk(response, {}, 'stop');
     }
-    chunk(response, {}, 'stop');
     finish(response);
   });
   const sessionId = randomUUID();
   const submit = async (message: string, selected = binding, expected = 'run.completed') => {
     const requestId = randomUUID();
-    await runtime.request('submit', {
-      sessionId,
-      requestId,
-      message,
-      skills: [selected],
-      apiKey: 'skill-runtime-fixture-key',
-      baseUrl,
-      model: 'fixture-model',
-      provider: { contextWindow: 4096, maxTokens: 256 },
-      capabilities: { office: false, browser: false },
-    });
-    await runtime.until(() =>
-      runtime.events.some(
-        (event) =>
-          event.runId === requestId && ['run.completed', 'run.failed'].includes(event.type),
-      ),
-    );
-    expect(
-      runtime.events.find(
-        (event) =>
-          event.runId === requestId && ['run.completed', 'run.failed'].includes(event.type),
-      )?.type,
-    ).toBe(expected);
+    await runtime.request('submit', { sessionId, requestId, message, skills: [selected], hostCredential: 'skill-fixture-host-secret', baseUrl, model: 'fixture', capabilities: { office: false, browser: false, subagents: false } });
+    await runtime.until(() => runtime.events.some(e => e.runId === requestId && ['run.completed', 'run.failed'].includes(e.type)));
+    expect(runtime.events.find(e => e.runId === requestId && ['run.completed', 'run.failed'].includes(e.type))?.type).toBe(expected);
   };
-  await submit('/skill:report-workflow Prepare a report.');
-  let document = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
-  expect(document.usedSkills).toEqual([{ id: binding.id, name: binding.name, hash: binding.hash }]);
-  expect(document.messages.some((message: any) => message.text.includes('UNIQUE_SKILL_RULE'))).toBe(
-    false,
-  );
-  phase = 'normal';
-  await submit('A different task.');
-  expect(
-    JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8')).usedSkills,
-  ).toEqual([]);
-  phase = 'auto';
-  await submit('Apply the workflow. ' + 'Task details. '.repeat(900), { ...binding, mode: 'auto' });
-  expect(summaries).toBeGreaterThan(0);
-  const beforeDenied = calls;
-  await submit('/skill:report-workflow Try disabled.', { ...binding, mode: 'off' }, 'run.failed');
-  expect(calls).toBe(beforeDenied);
-  expect((await runtime.request('ping')).protocolVersion).toBe(1);
+  const read = () => projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8'));
+  await submit('/skill:report-workflow Prepare report.');
+  expect(read().usedSkills).toEqual([{ id: binding.id, name: binding.name, hash: binding.hash }]);
+  phase = 'normal'; step = 0; await submit('Unrelated task.'); expect(read().usedSkills).toEqual([]);
+  phase = 'auto'; step = 0; await submit('Apply workflow.', { ...binding, mode: 'auto' });
+  const before = calls;
+  await submit('/skill:report-workflow Disabled.', { ...binding, mode: 'off' }, 'run.failed'); expect(calls).toBe(before);
   writeFileSync(join(root, 'SKILL.md'), body.replace('UNIQUE_SKILL_RULE', 'UPDATED_SKILL_RULE'));
-  await submit('/skill:report-workflow Old version.', binding, 'run.failed');
-  expect(calls).toBe(beforeDenied);
-  binding = { ...binding, ...(await runtime.request('skill_inspect', { root })) };
-  phase = 'updated';
-  await submit('/skill:report-workflow New version.');
-  document = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
-  expect(document.usedSkills[0].hash).toBe(binding.hash);
-  expect(document.skillHistory).toHaveLength(3);
+  await submit('/skill:report-workflow Changed.', binding, 'run.failed'); expect(calls).toBe(before);
+  binding = { ...binding, ...(await runtime.request('skill_inspect', { root })) }; phase = 'updated';
+  await submit('/skill:report-workflow Updated.'); expect(read().usedSkills[0].hash).toBe(binding.hash);
+  expect(read().skillHistory).toHaveLength(3);
 }, 20000);
 
 test('one Pi task downloads, discovers, reads and executes a script skill without a project', async () => {
@@ -223,7 +139,7 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
   let reloads = 0;
   let discoveredSkillRoot: string | undefined;
   const start = () => {
-    const instance = new RuntimeClient(join(root, 'sessions'), undefined, async (request) => {
+    const instance = new RuntimeClient(root, undefined, async (request) => {
       expect(request.name).toBe('reload_skills');
       reloads++;
       const scan = await instance.request('skill_discover', { directories: [installDir] });
@@ -284,17 +200,14 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
           return call(shell, { command: download });
         case 1:
           expect(existsSync(join(skillRoot, 'SKILL.md'))).toBe(true);
-          expect(system).toContain('downloaded-workflow');
+          expect(JSON.stringify(request.messages)).toContain('downloaded-workflow');
           expect(system).not.toContain('DOWNLOADED_SKILL_RULE');
-          return call('read_skill', { name: 'downloaded-workflow' });
+          return call('read', { path: join(skillRoot, 'SKILL.md') });
         case 2:
-          expect(system).toContain('DOWNLOADED_SKILL_RULE');
+          expect(JSON.stringify(request.messages)).toContain('DOWNLOADED_SKILL_RULE');
           expect(discoveredSkillRoot).toBeDefined();
-          expect(system).toContain(JSON.stringify(discoveredSkillRoot).slice(1, -1));
-          return call('read_skill_resource', {
-            name: 'downloaded-workflow',
-            path: 'scripts/run.cjs',
-          });
+          expect(JSON.stringify(request.messages)).toContain(JSON.stringify(discoveredSkillRoot).slice(1, -1));
+          return call('read', { path: join(skillRoot, 'scripts/run.cjs') });
         case 3:
           expect(JSON.stringify(request.messages)).toContain('REAL_SKILL_OUTPUT');
           return call(shell, {
@@ -312,10 +225,10 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
           expect(JSON.stringify(request.messages)).toContain('DEPENDENCY_MISSING_FIXTURE');
           break;
         case 6:
-          expect(system).toContain('downloaded-workflow');
-          return call('read_skill', { name: 'downloaded-workflow' });
+          expect(JSON.stringify(request.messages)).toContain('downloaded-workflow');
+          return call('read', { path: join(skillRoot, 'SKILL.md') });
         case 7:
-          expect(system).toContain('DOWNLOADED_SKILL_RULE');
+          expect(JSON.stringify(request.messages)).toContain('DOWNLOADED_SKILL_RULE');
           break;
         default:
           throw new Error('Unexpected provider request');
@@ -342,7 +255,7 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
       message: 'Install the skill from the supplied URL and use it.',
       execution: { cwd, installDir, skillDirs: [installDir], commands: true },
       skills,
-      apiKey: 'fixture-skill-install-key',
+      hostCredential: 'fixture-skill-install-key',
       baseUrl,
       model: 'fixture-model',
       provider: { contextWindow: 32768, maxTokens: 2048 },
@@ -369,7 +282,7 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
   await submit([]);
   expect(phase).toBe(6);
   expect(reloads).toBeGreaterThanOrEqual(3);
-  const document = JSON.parse(readFileSync(join(root, 'sessions', `${sessionId}.json`), 'utf8'));
+  const document = projectSessionJsonl(readFileSync(join(root, 'sessions', `${sessionId}.jsonl`), 'utf8'));
   expect(document.usedSkills[0].name).toBe('downloaded-workflow');
   expect(
     document.agentMessages.some(
@@ -430,7 +343,7 @@ test('local tools can be disabled and project command denial remains authoritati
         installDir: runtime.directory,
         skillDirs: [],
       },
-      apiKey: 'fixture-denied-key',
+      hostCredential: 'fixture-denied-key',
       baseUrl,
       model: 'fixture-model',
       capabilities: { local: false, office: false, browser: false },

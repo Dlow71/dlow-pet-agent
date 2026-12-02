@@ -51,7 +51,7 @@ test('full access executes real commands without approvals and reverting restore
     for (current = 0; current < cases.length; current++) {
       const entry = cases[current];
       const requestId = randomUUID();
-      await runtime.request('submit', { sessionId, requestId, accessMode:entry.mode, message:`Access check ${current}`, apiKey:'local-protocol-fixture',baseUrl,model:'fixture',capabilities:{local:false,subagents:false},
+      await runtime.request('submit', { sessionId, requestId, accessMode:entry.mode, message:`Access check ${current}`, hostCredential:'local-protocol-fixture',baseUrl,model:'fixture',capabilities:{local:false,subagents:false},
         execution:{cwd:project,commands:false,installDir:join(project,'.agents/skills'),skillDirs:[]},
         ...(entry.project ? {workspace:{root:project,name:'Project',commands:false}} : {}),
       });

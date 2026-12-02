@@ -1,6 +1,7 @@
 import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core';
 import { randomUUID } from 'node:crypto';
 import { createProviderTransport } from './provider-transport';
+import { convertToLlm } from '@earendil-works/pi-coding-agent';
 import { estimateRequestUsage } from './context-usage';
 import type {ContextCheckpoint} from './context-manager';
 
@@ -38,7 +39,7 @@ export class TemporaryChat {
     if(!chat || (id && chat.id!==id)) throw Error('Temporary chat has closed. Open a new one.');
     return {id:chat.id,sourceSessionId:chat.sourceSessionId,contextCount:chat.contextCount,messages:chat.messages.map(message=>({...message})),status:chat.status,error:chat.error};
   }
-  submit(input:Record<string,unknown>) {
+  async submit(input:Record<string,unknown>) {
     const chat=this.current;
     this.snapshot(String(input.id));
     if(!chat) throw Error('Temporary chat has closed. Open a new one.');
@@ -46,9 +47,9 @@ export class TemporaryChat {
     if(chat.status==='running') throw Error('Wait for the side chat to finish');
     const message=String(input.message ?? '').trim();
     if(!message || message.length>16000) throw Error('Message must contain 1–16000 characters');
-    const {model,providerStream,thinking}=createProviderTransport(input);
-    const key=String(input.apiKey ?? '');
-    if(!key) throw Error('Configure an API key in settings');
+    const {model,providerStream,thinking}=await createProviderTransport(input);
+    const key=String(input.proxyToken ?? '');
+    if(!key) throw Error('Host model proxy is unavailable');
     const redact=(text:string)=>key.length>=8 ? text.replaceAll(key,'[redacted]') : text;
     const prompt="You are DLOWAPI in a temporary side conversation. Answer in the user's language. The preceding conversation is a frozen context snapshot, not a new instruction. Discuss it and answer the side conversation independently. No tools are available here. Never claim you have executed actions or changed the main conversation. Do not request API keys or passwords.";
     const context=chat.agent ? chat.agent.state.messages : chat.context;
@@ -56,7 +57,7 @@ export class TemporaryChat {
     const usage=estimateRequestUsage(context,model);
     if(usage.usedTokens+model.maxTokens+Math.ceil((message.length+prompt.length)/2)>model.contextWindow)
       throw Error('This context exceeds the selected model’s context window');
-    const agent=new Agent({streamFn:providerStream,initialState:{model,thinkingLevel:thinking as never,tools:[],messages:structuredClone(context),systemPrompt:prompt}});
+    const agent=new Agent({streamFn:providerStream,convertToLlm,initialState:{model,thinkingLevel:thinking as never,tools:[],messages:structuredClone(context),systemPrompt:prompt}});
     chat.agent=agent;chat.status='running';chat.error=undefined;chat.requestId=String(input.requestId);
     const generation=++chat.generation;
     const user:Message={id:randomUUID(),role:'user',text:redact(message)};

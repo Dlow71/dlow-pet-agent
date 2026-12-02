@@ -1,0 +1,112 @@
+import { createServer, type Server } from 'node:http';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
+import { StringDecoder } from 'node:string_decoder';
+
+export type ModelRoute = {
+  baseUrl: string;
+  api?: string;
+  apiKey: string;
+  providerId?: string;
+};
+
+/** Credentials live only in this Host-owned registry, never in worker configuration. */
+export class ModelProxy {
+  private server?: Server;
+  private starting?: Promise<void>;
+  private routes = new Map<string, ModelRoute>();
+  private token = '';
+  private origin = '';
+  private generation = 0;
+  private controllers = new Set<AbortController>();
+
+  async register(route: ModelRoute) {
+    const generation = this.generation;
+    if (!route.apiKey || !/^https?:$/.test(new URL(route.baseUrl).protocol)) throw new Error('Invalid model provider');
+    route = { ...route, baseUrl: route.api === 'anthropic-messages' ? route.baseUrl.replace(/\/v1\/?$/, '') : route.baseUrl };
+    if (!this.server) {
+      this.starting ??= this.start().finally(() => { this.starting = undefined; });
+      await this.starting;
+    }
+    if (generation !== this.generation) throw new Error('Model proxy stopped');
+    let id = [...this.routes].find(([, value]) =>
+      value.baseUrl === route.baseUrl && value.api === route.api && value.apiKey === route.apiKey,
+    )?.[0];
+    if (!id) { id = randomUUID(); this.routes.set(id, { ...route }); }
+    return { proxyBaseUrl: `${this.origin}/proxy/${id}`, proxyToken: this.token };
+  }
+
+  private async start() {
+    const generation = this.generation;
+    this.token = randomBytes(32).toString('hex');
+    const server = createServer(async (req, res) => {
+      const credential = req.headers.authorization?.replace(/^Bearer /, '') ?? req.headers['x-api-key'];
+      const candidate = Buffer.from(typeof credential === 'string' ? credential : '');
+      const expected = Buffer.from(this.token);
+      if (candidate.length !== expected.length || !timingSafeEqual(candidate, expected)) {
+        res.writeHead(401).end(); return;
+      }
+      const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const match = /^\/proxy\/([0-9a-f-]+)\/(chat\/completions|responses|v1\/messages|messages)$/.exec(requestUrl.pathname);
+      const route = match && this.routes.get(match[1]);
+      if (!route || req.method !== 'POST') { res.writeHead(404).end(); return; }
+      const controller = new AbortController();
+      this.controllers.add(controller);
+      req.on('aborted', () => controller.abort());
+      res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+      try {
+        const headers = new Headers();
+        for (const name of ['content-type', 'accept', 'anthropic-version', 'anthropic-beta']) {
+          const value = req.headers[name];
+          if (typeof value === 'string') headers.set(name, value);
+        }
+        if (route.api === 'anthropic-messages') headers.set('x-api-key', route.apiKey);
+        else headers.set('authorization', `Bearer ${route.apiKey}`);
+        const upstream = await fetch(`${route.baseUrl.replace(/\/$/, '')}/${match![2]}${requestUrl.search}`, {
+          method: 'POST', headers, body: req as any, duplex: 'half', signal: controller.signal,
+          redirect: 'error',
+        } as RequestInit);
+        // Upstream error pages may echo request headers, including credentials.
+        if (!upstream.ok) { await upstream.body?.cancel(); res.writeHead(upstream.status).end('Model provider request failed'); return; }
+        res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'text/event-stream', 'cache-control': 'no-store' });
+        if (!upstream.body) { res.end(); return; }
+        // Keep only a key-length suffix so an echoed credential spanning SSE chunks is removed.
+        const decoder = new StringDecoder('utf8');
+        let tail = '';
+        const flush = async (final: boolean) => {
+          tail = tail.replaceAll(route.apiKey, '[redacted]');
+          let held = final ? 0 : Math.min(tail.length, route.apiKey.length - 1);
+          while (held && !tail.endsWith(route.apiKey.slice(0, held))) held--;
+          const output = tail.slice(0, tail.length - held);
+          tail = held ? tail.slice(-held) : '';
+          if (output && !res.write(output)) await once(res, 'drain', { signal: controller.signal });
+        };
+        for await (const chunk of upstream.body as any) { tail += decoder.write(Buffer.from(chunk)); await flush(false); }
+        tail += decoder.end(); await flush(true); res.end();
+      } catch {
+        if (!res.headersSent) res.writeHead(502).end('Model provider unavailable');
+        else res.destroy();
+      } finally { this.controllers.delete(controller); }
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    if (generation !== this.generation) { server.close(); throw new Error('Model proxy stopped'); }
+    this.server = server;
+    this.origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  }
+
+  close() {
+    this.generation++;
+    for (const controller of this.controllers) controller.abort();
+    this.controllers.clear(); this.routes.clear(); this.token = ''; this.origin = '';
+    this.server?.closeAllConnections(); this.server?.close(); this.server = undefined;
+  }
+}
+
+/** Sanitize the complete serializable boundary, including text pasted by the user. */
+export function runtimeModelInput<T>(input: T, credential: string): T {
+  return JSON.parse(JSON.stringify(input, (key, value) => {
+    if (key === 'apiKey' || key === 'apiKeys' || key === 'accessToken') return undefined;
+    return typeof value === 'string' && credential ? value.replaceAll(credential, '[redacted]') : value;
+  }));
+}

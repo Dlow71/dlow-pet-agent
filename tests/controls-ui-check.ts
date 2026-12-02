@@ -164,6 +164,7 @@ try {
   await shot('navigation-light');
   await picker.press('ArrowDown');
   await popup.waitFor();
+  await page.waitForFunction((element) => element === document.activeElement, await filter.elementHandle());
   assert(await filter.evaluate((el) => el === document.activeElement));
   assert.equal(await popup.getByRole('option').count(), 20);
   assert.equal(await popup.getByText('Hidden model', { exact: true }).count(), 0);

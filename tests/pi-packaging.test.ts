@@ -16,7 +16,7 @@ for (const mode of ['development', 'relocated'] as const) {
       const runtime = mode === 'development' ? resources : join(scratch, 'runtime');
       if (mode === 'relocated') {
         await mkdir(runtime, { recursive: true });
-        for (const name of [executable, 'runtime.mjs', 'node_modules', 'code-tools', 'icon.png', 'licenses'])
+        for (const name of [executable, ...(await readdir(resources)).filter(name => /^runtime.*\.mjs$/.test(name)), 'node_modules', 'code-tools', 'icon.png', 'licenses'])
           await cp(join(resources, name), join(runtime, name), { recursive: true });
       }
       const cwd = join(scratch, 'project');

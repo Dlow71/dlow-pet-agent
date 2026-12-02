@@ -1,3 +1,4 @@
+import { projectSessionJsonl } from '../../../packages/contracts/src/session-projection';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -209,11 +210,13 @@ export class Store {
   }
   document(session: string): Row | null {
     id(session);
-    const path = join(this.dataDir, 'sessions', `${session}.json`);
+    const jsonl = join(this.dataDir, 'sessions', `${session}.jsonl`);
+    const path = existsSync(jsonl) ? jsonl : join(this.dataDir, 'sessions', `${session}.json`);
     if (!existsSync(path)) return null;
     inside(join(this.dataDir, 'sessions'), path);
     try {
-      return JSON.parse(readFileSync(path, 'utf8'));
+      const bytes = readFileSync(path, 'utf8');
+      return path === jsonl ? projectSessionJsonl(bytes) : JSON.parse(bytes);
     } catch {
       throw new Error('A conversation file is damaged; it has been preserved for recovery');
     }
@@ -290,8 +293,10 @@ export class Store {
     const paths = this.all('SELECT id,path FROM assets WHERE session_id=?', session)
       .filter((r) => existsSync(r.path))
       .map((r) => assetPath(r.id));
-    const transcript = join(this.dataDir, 'sessions', `${session}.json`);
-    if (existsSync(transcript)) paths.push(inside(join(this.dataDir, 'sessions'), transcript));
+    for (const extension of ['jsonl', 'json']) {
+      const transcript = join(this.dataDir, 'sessions', `${session}.${extension}`);
+      if (existsSync(transcript)) paths.push(inside(join(this.dataDir, 'sessions'), transcript));
+    }
     const moves: [string, string][] = [];
     try {
       for (const path of paths) {

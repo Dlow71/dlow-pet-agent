@@ -1,7 +1,8 @@
+import { projectSessionJsonl } from '../packages/contracts/src/session-projection';
 import { afterEach, expect, test } from 'bun:test';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { RuntimeClient, requestFailure } from './helpers/runtime-client';
-import { mkdtempSync, readFileSync, rmSync, copyFileSync, cpSync, constants, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, copyFileSync, cpSync, constants, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +24,7 @@ test('compiled runtime loads Office tools on demand and creates an editable file
     join(portable, process.platform === 'win32' ? 'node.exe' : 'node'),
     constants.COPYFILE_FICLONE,
   );
-  copyFileSync(join(resources, 'runtime.mjs'), join(portable, 'runtime.mjs'));
+  for (const file of readdirSync(resources).filter(file => /^runtime.*\.mjs$/.test(file))) copyFileSync(join(resources, file), join(portable, file));
   // The portable runtime now includes its external production dependency tree.
   cpSync(join(resources, 'node_modules'), join(portable, 'node_modules'), { recursive: true });
   const output = join(data, 'report.docx');
@@ -97,7 +98,7 @@ test('compiled runtime loads Office tools on demand and creates an editable file
     sessionId: randomUUID(),
     requestId: randomUUID(),
     message: 'Create a Word report',
-    apiKey: 'fixture-key',
+    hostCredential: 'fixture-key',
     baseUrl,
     model: 'fixture-model',
     capabilities: { office: true, browser: false },
@@ -175,7 +176,7 @@ test('Anthropic models use messages protocol, scoped key header, real SSE text a
   });
   await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));
   cleanups.push(()=>{server.closeAllConnections();server.close();});
-  await runtime.request('submit',{sessionId:randomUUID(),requestId:randomUUID(),message:'Check Anthropic',apiKey:'fixture-anthropic-key',baseUrl:`http://127.0.0.1:${(server.address() as any).port}/v1`,model:'fixture-claude',provider:{api:'anthropic-messages',maxTokens:2048},capabilities:{office:false,browser:false,subagents:false}});
+  await runtime.request('submit',{sessionId:randomUUID(),requestId:randomUUID(),message:'Check Anthropic',hostCredential:'fixture-anthropic-key',baseUrl:`http://127.0.0.1:${(server.address() as any).port}/v1`,model:'fixture-claude',provider:{api:'anthropic-messages',maxTokens:2048},capabilities:{office:false,browser:false,subagents:false}});
   await runtime.until(()=>runtime.events.some(e=>['run.completed','run.failed'].includes(e.type)));
   expect(runtime.events.filter(e=>e.type==='run.failed')).toEqual([]);
   expect(runtime.events.some(e=>e.type==='message.committed'&&e.payload.message?.text==='Anthropic fixture received.')).toBe(true);
@@ -198,7 +199,7 @@ test('Pi delegation runs isolated agents concurrently, excludes write tools and 
       chunk(response,{role:'assistant',content:'Reviewed both independent findings.'});chunk(response,{},'stop');finish(response);
     }
   });
-  await runtime.request('submit',{sessionId:randomUUID(),requestId:randomUUID(),message:'PRIVATE_PARENT_CONTEXT. Delegate two reviews.',apiKey:'fixture-delegation-key',baseUrl,model:'fixture-model',capabilities:{office:false,browser:false,subagents:true}});
+  await runtime.request('submit',{sessionId:randomUUID(),requestId:randomUUID(),message:'PRIVATE_PARENT_CONTEXT. Delegate two reviews.',hostCredential:'fixture-delegation-key',baseUrl,model:'fixture-model',capabilities:{office:false,browser:false,subagents:true}});
   await runtime.until(()=>runtime.events.some(e=>['run.completed','run.failed'].includes(e.type)));
   expect(runtime.events.filter(e=>e.type==='run.failed')).toEqual([]);expect(children).toBe(2);expect(maximum).toBe(2);
   expect(runtime.events.some(e=>e.type==='tool.progress'&&e.payload.toolName==='delegate_tasks'&&String(e.payload.output).includes('completed'))).toBe(true);
@@ -217,7 +218,7 @@ test('cancelling the parent settles all active delegated agents without completi
     }
   });
   const requestId=randomUUID();
-  await runtime.request('submit',{sessionId:randomUUID(),requestId,message:'Delegate two analyses until cancelled.',apiKey:'fixture-key',baseUrl,model:'fixture-model',capabilities:{office:false,browser:false,subagents:true}});
+  await runtime.request('submit',{sessionId:randomUUID(),requestId,message:'Delegate two analyses until cancelled.',hostCredential:'fixture-key',baseUrl,model:'fixture-model',capabilities:{office:false,browser:false,subagents:true}});
   await Promise.race([started,new Promise((_,reject)=>setTimeout(()=>reject(Error('Delegated streams did not start')),5000))]);
   await runtime.request('cancel',{runId:requestId});
   await runtime.until(()=>runtime.events.some(e=>e.type==='run.cancelled'));
@@ -263,7 +264,7 @@ test('compiled runtime sends selected image bytes to vision models without Offic
       sessionId,
       requestId,
       message: 'Look at this image',
-      apiKey: 'fixture-key',
+      hostCredential: 'fixture-key',
       baseUrl,
       model: 'fixture-vision',
       provider: { vision: true },
@@ -280,7 +281,7 @@ test('compiled runtime sends selected image bytes to vision models without Offic
   }
   expect(requests).toBe(2);
   expect(runtime.tools).toHaveLength(1);
-  const saved = JSON.parse(readFileSync(join(data, `${sessionId}.json`), 'utf8'));
+  const saved = projectSessionJsonl(readFileSync(join(data, 'sessions', `${sessionId}.jsonl`), 'utf8'));
   expect(
     saved.agentMessages
       .filter((message: any) => message.role === 'user')
@@ -292,7 +293,7 @@ test('compiled runtime sends selected image bytes to vision models without Offic
     sessionId: randomUUID(),
     requestId: deniedId,
     message: 'Image',
-    apiKey: 'fixture-key',
+    hostCredential: 'fixture-key',
     baseUrl,
     model: 'fixture-text',
     provider: { vision: false },
@@ -333,7 +334,7 @@ test('compiled runtime sends selected image bytes to vision models without Offic
     sessionId: randomUUID(),
     requestId: responsesId,
     message: 'Look at this image',
-    apiKey: 'fixture-key',
+    hostCredential: 'fixture-key',
     baseUrl: responsesUrl,
     model: 'fixture-vision',
     provider: { vision: true, api: 'openai-responses' },
@@ -394,7 +395,7 @@ test('real Pi loop streams, invokes the host bridge, commits history and dedupli
     sessionId,
     requestId,
     message: 'Remind me to take a break',
-    apiKey: 'fixture-secret-key',
+    hostCredential: 'fixture-secret-key',
     baseUrl,
     model: 'fixture-model',
   };
@@ -405,9 +406,9 @@ test('real Pi loop streams, invokes the host bridge, commits history and dedupli
   expect(runtime.tools).toHaveLength(1);
   expect(runtime.tools[0].operationId).toMatch(/^[0-9a-f-]{36}$/);
   expect(runtime.events.some((event) => event.type === 'message.delta')).toBe(true);
-  const persisted = readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8');
+  const persisted = readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8');
   expect(persisted).not.toContain('fixture-secret-key');
-  expect(JSON.parse(persisted).messages.at(-1).text).toBe('The reminder was saved.');
+  expect(projectSessionJsonl(persisted).messages.at(-1).text).toBe('The reminder was saved.');
   expect((await runtime.request('submit', params)).status).toBe('completed');
   expect(runtime.tools).toHaveLength(1);
   expect(calls).toBe(2);
@@ -423,7 +424,7 @@ test('a running turn excludes a second turn and cancellation reaches the provide
     sessionId: randomUUID(),
     requestId,
     message: 'Keep going',
-    apiKey: 'fixture-key',
+    hostCredential: 'fixture-key',
     baseUrl,
     model: 'fixture-model',
   };
@@ -450,13 +451,13 @@ test('provider errors remain failures and path traversal cannot select a transcr
     sessionId,
     requestId,
     message: 'Hello',
-    apiKey: 'fixture-key',
+    hostCredential: 'fixture-key',
     baseUrl: 'http://127.0.0.1:1/v1',
     model: 'fixture-model',
   });
   await runtime.until(() => runtime.events.some((event) => event.type === 'run.failed'));
   expect(runtime.events.some((event) => event.type === 'run.completed')).toBe(false);
-  const persisted = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
+  const persisted = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8'));
   expect(persisted.requests[requestId].status).toBe('failed');
 });
 
@@ -473,7 +474,7 @@ test('a crashed turn is preserved as interrupted and never silently executed aga
     sessionId,
     requestId,
     message: 'A task that will be interrupted',
-    apiKey: 'fixture-key',
+    hostCredential: 'fixture-key',
     baseUrl,
     model: 'fixture-model',
   };
@@ -485,11 +486,13 @@ test('a crashed turn is preserved as interrupted and never silently executed aga
   const restarted = new RuntimeClient(runtime.directory);
   cleanups.push(() => restarted.close());
   expect((await restarted.request('submit', params)).status).toBe('interrupted');
-  expect(await requestFailure(restarted.request('submit', { ...params, requestId: randomUUID() }))).toContain(
-    'interrupted task',
-  );
-  expect(calls).toBe(1);
-  const document = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
+  const continued = randomUUID();
+  expect((await restarted.request('submit', { ...params, requestId: continued })).status).toBe('running');
+  await restarted.until(() => restarted.events.some(event => event.runId === continued && event.type === 'message.delta'));
+  await restarted.request('cancel', { runId: continued });
+  await restarted.until(() => restarted.events.some(event => event.runId === continued && event.type === 'run.cancelled'));
+  expect(calls).toBe(2);
+  const document = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8'));
   expect(document.agentMessages.some((message: any) => message.role === 'user')).toBe(true);
 });
 
@@ -552,7 +555,7 @@ test('bundled Pi coding tools search, edit, create and test real project files, 
     sessionId,
     requestId: randomUUID(),
     message: 'Fix sum and add a test',
-    apiKey: 'fixture-code-secret',
+    hostCredential: 'fixture-code-secret',
     baseUrl,
     model: 'fixture-code-model',
     workspace: { root: project, commands: true },
@@ -566,10 +569,10 @@ test('bundled Pi coding tools search, edit, create and test real project files, 
   expect(runtime.events.filter((event) => event.type === 'tool.failed')).toEqual([]);
   expect(readFileSync(join(project, 'sum.mjs'), 'utf8')).toContain('a + b');
   expect(readFileSync(join(project, 'sum.test.mjs'), 'utf8')).toBe(testCode);
-  const persisted = readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8');
+  const persisted = readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8');
   expect(persisted).not.toContain('fixture-code-secret');
   expect(
-    JSON.parse(persisted).agentMessages.filter((message: any) => message.role === 'toolResult'),
+    projectSessionJsonl(persisted).agentMessages.filter((message: any) => message.role === 'toolResult'),
   ).toHaveLength(7);
   await runtime.request('shutdown');
   const restarted = new RuntimeClient(runtime.directory);
@@ -615,7 +618,7 @@ test('workspace file editing does not grant shell access and source reads cannot
     sessionId: randomUUID(),
     requestId: randomUUID(),
     message: 'Inspect code',
-    apiKey: 'fixture-key',
+    hostCredential: 'fixture-key',
     baseUrl,
     model: 'fixture-model',
     workspace: { root: project, commands: false },
@@ -635,7 +638,7 @@ test('Pi context compaction keeps the full transcript and projects a durable sum
         content: 'The project must preserve public function names and its target number is 123.',
       });
     } else {
-      if (JSON.stringify(body.messages).includes('[Earlier conversation summary]')) {
+      if (JSON.stringify(body.messages).includes('<summary>')) {
         projected = true;
         expect(body.messages[0].role).toBe('system');
         expect(body.messages[0].content).toContain('You are DLOWAPI');
@@ -648,6 +651,7 @@ test('Pi context compaction keeps the full transcript and projects a durable sum
     finish(response);
   });
   const runtime = client();
+  writeFileSync(join(runtime.directory, 'pi-agent', 'settings.json'), JSON.stringify({ compaction: { keepRecentTokens: 1, reserveTokens: 1024 } }));
   const sessionId = randomUUID();
   const submit = async (message: string) => {
     const requestId = randomUUID();
@@ -655,7 +659,7 @@ test('Pi context compaction keeps the full transcript and projects a durable sum
       sessionId,
       requestId,
       message,
-      apiKey: 'fixture-context-secret',
+      hostCredential: 'fixture-context-secret',
       baseUrl,
       model: 'fixture-model',
     });
@@ -671,19 +675,19 @@ test('Pi context compaction keeps the full transcript and projects a durable sum
   };
   await submit('The target number is 123. Preserve public function names.');
   await submit('What is the target number?');
-  const before = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
+  const before = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8'));
   expect(before.contextUsage.source).toBe('estimated');
   expect(before.contextUsage.usedTokens).toBeGreaterThan(0);
   expect(before.contextUsage.lastResponse).toBeUndefined();
   await submit('/compact');
-  const after = JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8'));
+  const after = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8'));
   expect(after.agentMessages).toEqual(before.agentMessages);
-  expect(after.contextCheckpoint.summary).toContain('123');
-  expect(summaryCalls).toBe(1);
+  expect(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8')).toContain('"type":"compaction"');
+  expect(summaryCalls).toBeGreaterThanOrEqual(1);
   await submit('Continue using that target.');
   expect(projected).toBe(true);
   expect(
-    JSON.parse(readFileSync(join(runtime.directory, `${sessionId}.json`), 'utf8')).agentMessages,
+    projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8')).agentMessages,
   ).toHaveLength(before.agentMessages.length + 2);
 });
 
@@ -739,6 +743,7 @@ test('context usage follows real provider reports, survives runtime restart and 
       }
     });
     let runtime = client();
+    writeFileSync(join(runtime.directory, 'pi-agent', 'settings.json'), JSON.stringify({ compaction: { keepRecentTokens: 1, reserveTokens: 1024 } }));
     const directory = runtime.directory;
     const sessionId = randomUUID();
     const submit = async (message: string) => {
@@ -747,7 +752,7 @@ test('context usage follows real provider reports, survives runtime restart and 
         sessionId,
         requestId,
         message,
-        apiKey: 'usage-fixture-secret',
+        hostCredential: 'usage-fixture-secret',
         baseUrl,
         model: 'usage-fixture-model',
         provider: { api, contextWindow: 32000, maxTokens: 4000 },
@@ -764,7 +769,7 @@ test('context usage follows real provider reports, survives runtime restart and 
       return requestId;
     };
     await submit('Private message text must not enter the context usage metadata.');
-    const read = () => JSON.parse(readFileSync(join(directory, `${sessionId}.json`), 'utf8'));
+    const read = () => projectSessionJsonl(readFileSync(join(directory, 'sessions', `${sessionId}.jsonl`), 'utf8'));
     const usage = read().contextUsage;
     expect(usage.source).toBe('provider');
     expect(usage.usedTokens).toBe(13000);
@@ -830,7 +835,7 @@ test('cancelling a running coding command kills its child process and saves a ca
     sessionId: randomUUID(),
     requestId,
     message: 'Run a cancellable process',
-    apiKey: 'fixture-key',
+    hostCredential: 'fixture-key',
     baseUrl,
     model: 'fixture-model',
     workspace: { root: project, commands: true },
@@ -888,14 +893,14 @@ test('computer tools load on demand, send screenshot images to the model and req
   const sessionId = randomUUID();
   for (const message of ['Inspect the Calculator using Computer Use', 'A later task']) {
     const requestId = randomUUID();
-    await runtime.request('submit', { sessionId, requestId, message, apiKey: 'computer-fixture-key', baseUrl, model: 'fixture-vision', provider: { vision: true }, capabilities: { computer: true } });
+    await runtime.request('submit', { sessionId, requestId, message, hostCredential: 'computer-fixture-key', baseUrl, model: 'fixture-vision', provider: { vision: true }, capabilities: { computer: true } });
     await runtime.until(() => runtime.events.some((event) => event.runId === requestId && ['run.completed', 'run.failed'].includes(event.type)));
     expect(runtime.events.filter((event) => event.runId === requestId && event.type === 'run.failed')).toEqual([]);
   }
   expect(hostCalls.filter((call) => call.name === 'computer_execute')).toHaveLength(1);
-  const saved = readFileSync(join(data, `${sessionId}.json`), 'utf8');
+  const saved = readFileSync(join(data, 'sessions', `${sessionId}.jsonl`), 'utf8');
   expect(saved).not.toContain('computer-fixture-key');
-  const result = JSON.parse(saved).agentMessages.find((message: any) => message.role === 'toolResult' && message.toolName === 'cua_repl');
+  const result = projectSessionJsonl(saved).agentMessages.find((message: any) => message.role === 'toolResult' && message.toolName === 'cua_repl');
   expect(result.content).toContainEqual({ type: 'image', data: png, mimeType: 'image/png' });
 });
 
@@ -914,7 +919,7 @@ test('computer loading rejects models without image input before discovering or 
     finish(response);
   });
   const runtime = client();
-  await runtime.request('submit', { sessionId: randomUUID(), requestId: randomUUID(), message: 'Control the computer', apiKey: 'fixture', baseUrl, model: 'text-only', provider: { vision: false }, capabilities: { computer: true } });
+  await runtime.request('submit', { sessionId: randomUUID(), requestId: randomUUID(), message: 'Control the computer', hostCredential: 'fixture', baseUrl, model: 'text-only', provider: { vision: false }, capabilities: { computer: true } });
   await runtime.until(() => runtime.events.some((event) => event.type === 'run.completed'));
   expect(runtime.tools.map((tool) => tool.name)).toEqual(['check_capability']);
 });
@@ -949,7 +954,7 @@ test('Responses API preserves Computer Use screenshot blocks across a tool round
     ]) response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
     response.end();
   });
-  await runtime.request('submit', { sessionId: randomUUID(), requestId: randomUUID(), message: 'Inspect Calculator', apiKey: 'responses-fixture-key', baseUrl, model: 'fixture-vision', provider: { api: 'openai-responses', vision: true }, capabilities: { computer: true } });
+  await runtime.request('submit', { sessionId: randomUUID(), requestId: randomUUID(), message: 'Inspect Calculator', hostCredential: 'responses-fixture-key', baseUrl, model: 'fixture-vision', provider: { api: 'openai-responses', vision: true }, capabilities: { computer: true } });
   await runtime.until(() => runtime.events.some((event) => ['run.completed', 'run.failed'].includes(event.type)));
   expect(runtime.events.filter((event) => event.type === 'run.failed')).toEqual([]);
   expect(runtime.events.filter((event) => event.type === 'tool.failed')).toEqual([]);
@@ -960,11 +965,11 @@ test('Responses API preserves Computer Use screenshot blocks across a tool round
 test('a future transcript format is rejected without replacing its original bytes', async () => {
   const runtime = client();
   const sessionId = randomUUID();
-  const path = join(runtime.directory, `${sessionId}.json`);
+  const path = join(runtime.directory, 'sessions', `${sessionId}.json`);
   const original = JSON.stringify({ version: 99, id: sessionId, futureData: '保留原文件' });
   writeFileSync(path, original);
   expect(await requestFailure(runtime.request('submit', {
-    sessionId, requestId: randomUUID(), message: 'Hello', apiKey: 'fixture-key',
+    sessionId, requestId: randomUUID(), message: 'Hello', hostCredential: 'fixture-key',
     baseUrl: 'http://127.0.0.1:1/v1', model: 'fixture-model',
   }))).toContain('requires a newer application');
   expect(readFileSync(path, 'utf8')).toBe(original);

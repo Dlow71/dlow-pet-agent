@@ -1,6 +1,8 @@
+import { mkdirSync } from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { ModelProxy, runtimeModelInput } from '../../apps/desktop/electron/model-proxy.ts';
 
 export class RuntimeClient {
   readonly process: ChildProcessWithoutNullStreams;
@@ -9,12 +11,16 @@ export class RuntimeClient {
   private pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private observers = new Set<() => void>();
   private closed = false;
+  private modelProxy = new ModelProxy();
+  readonly writes: unknown[] = [];
 
   constructor(
     readonly directory: string,
     resources = resolve('apps/desktop/resources'),
     toolResult?: (message: any) => unknown,
   ) {
+    mkdirSync(resolve(directory, 'sessions'), { recursive: true });
+    mkdirSync(resolve(directory, 'pi-agent'), { recursive: true });
     this.process = spawn(
       resolve(resources, process.platform === 'win32' ? 'node.exe' : 'node'),
       [resolve(resources, 'runtime.mjs'), directory],
@@ -77,10 +83,17 @@ export class RuntimeClient {
   }
 
   write(value: unknown): void {
+    this.writes.push(value);
     this.process.stdin.write(`${JSON.stringify(value)}\n`);
   }
 
-  request(method: string, params: unknown = {}): Promise<any> {
+  async request(method: string, params: any = {}): Promise<any> {
+    // The fixture emulates the Host boundary. Credentials never cross the actual stdin pipe.
+    if (['submit', 'side_chat_submit'].includes(method) && params.hostCredential) {
+      const { hostCredential, baseUrl, ...input } = params;
+      const proxy = await this.modelProxy.register({ baseUrl, apiKey: hostCredential, api: params.provider?.api });
+      params = runtimeModelInput({ ...input, provider: { ...input.provider, baseUrl }, ...proxy }, hostCredential);
+    }
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
@@ -107,6 +120,7 @@ export class RuntimeClient {
   }
 
   async close(): Promise<void> {
+    this.modelProxy.close();
     if (this.closed) return;
     await new Promise<void>((resolve) => {
       this.process.once('close', () => resolve());

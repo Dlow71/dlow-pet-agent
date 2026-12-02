@@ -6,7 +6,7 @@ import { zipSync, strToU8 } from '../packages/capabilities/node_modules/fflate/e
 import {
   inspectSkill,
   unpackSkill,
-  createSkillSupport,
+  loadHostSkills,
   discoverSkills,
 } from '../packages/agent-adapter/src/skills';
 
@@ -29,66 +29,17 @@ async function fixture() {
   return root;
 }
 
-test('skill packages refresh by content, freeze activation resources, and respect manual/off modes', async () => {
+test('native skill metadata follows Host mode filters and content revisions', async () => {
   const root = await fixture();
   const metadata = await inspectSkill(root);
-  const binding = {
-    ...metadata,
-    root,
-    id: 'local.fixture',
-    source: 'local' as const,
-    mode: 'manual' as const,
-  };
-  const activated: string[] = [];
-  const automatic = createSkillSupport([binding], 'Help me', () => {});
-  expect(automatic.catalog).not.toContain('fixture-workflow');
-  await expect(automatic.tools[0].execute('tool', { name: binding.name })).rejects.toThrow(
-    'explicit',
-  );
-  const support = createSkillSupport(
-    [binding],
-    '/skill:fixture-workflow prepare a report',
-    (skill) => activated.push(skill.id),
-  );
-  await support.prepare();
-  expect(support.prompt).toBe('prepare a report');
-  expect(JSON.stringify(support.project([]))).toContain('UNIQUE_SKILL_RULE');
-  await writeFile(join(root, 'references/checklist.md'), 'Edited after activation.');
-  const resource: any = await support.tools[1].execute('tool', {
-    name: binding.name,
-    path: 'references/checklist.md',
-  });
-  expect(resource.content[0].text).toContain('actual output');
-  expect(activated).toEqual(['local.fixture']);
-  await expect(
-    support.tools[1].execute('tool', { name: binding.name, path: '../../secret' }),
-  ).rejects.toThrow('not allowed');
-  const refreshed = await inspectSkill(root);
-  expect(refreshed.hash).not.toBe(metadata.hash);
-  await expect(
-    createSkillSupport([binding], '/skill:fixture-workflow report', () => {}).prepare(),
-  ).rejects.toThrow('refresh');
-  await expect(
-    createSkillSupport(
-      [{ ...binding, mode: 'off' }],
-      '/skill:fixture-workflow report',
-      () => {},
-    ).prepare(),
-  ).rejects.toThrow('unavailable');
-  const renewed = createSkillSupport(
-    [{ ...binding, ...refreshed }],
-    '/skill:fixture-workflow report',
-    () => {},
-  );
-  await renewed.prepare();
-  expect(
-    (
-      (await renewed.tools[1].execute('tool', {
-        name: binding.name,
-        path: 'references/checklist.md',
-      })) as any
-    ).content[0].text,
-  ).toContain('Edited');
+  const binding = { ...metadata, root, id: 'local.fixture', source: 'local' as const, mode: 'manual' as const };
+  const manual = loadHostSkills(root, join(root, 'pi-agent'), [binding]);
+  expect(manual.skills).toHaveLength(1);
+  expect(manual.skills[0].disableModelInvocation).toBe(true);
+  expect(loadHostSkills(root, join(root, 'pi-agent'), [{ ...binding, mode: 'auto' }]).skills[0].disableModelInvocation).toBe(false);
+  expect(loadHostSkills(root, join(root, 'pi-agent'), [{ ...binding, mode: 'off' }]).skills).toEqual([]);
+  await writeFile(join(root, 'references/checklist.md'), 'Edited after inspection.');
+  expect((await inspectSkill(root)).hash).not.toBe(metadata.hash);
 });
 
 test('Skill ZIP decoding rejects traversal, oversized payloads and multiple skill roots', async () => {

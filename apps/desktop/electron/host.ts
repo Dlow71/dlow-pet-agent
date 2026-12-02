@@ -1,3 +1,4 @@
+import { ModelProxy, runtimeModelInput } from './model-proxy';
 import { EventEmitter } from 'node:events';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join, basename } from 'node:path';
@@ -54,6 +55,11 @@ export const HOST_COMMANDS = new Set([
   'upload_asset',
   'export_asset',
   'get_transcript',
+  'steer',
+  'follow_up',
+  'session_tree',
+  'session_fork',
+  'session_navigate',
   'browser_preview',
   'browser_interact',
   'show_browser',
@@ -92,6 +98,7 @@ export class Host extends EventEmitter {
   readonly settings: SettingsStore;
   readonly vault: Vault;
   readonly runtime: Worker;
+  readonly modelProxy = new ModelProxy();
   readonly computer: Worker;
   readonly skills: Skills;
   readonly account: Account;
@@ -117,7 +124,7 @@ export class Host extends EventEmitter {
     this.credentials = credentials ?? new Credentials(dataDir);
     this.settings = new SettingsStore(this.store, this.credentials);
     this.vault = new Vault(this.store);
-    this.runtime = new Worker(resources, join(dataDir, 'sessions'));
+    this.runtime = new Worker(resources, dataDir);
     this.computer = new Worker(
       resources,
       join(dataDir, 'computer-use'),
@@ -130,6 +137,7 @@ export class Host extends EventEmitter {
     this.runtime.onTool = (r) => this.tool(r).finally(() => this.changed());
     this.runtime.onChange = () => this.changed();
     this.runtime.onExit = () => {
+      this.modelProxy.close();
       this.sideChat = undefined;
       if (this.run && this.mainBusy()) {
         this.endPermissions(this.run.id);
@@ -686,6 +694,30 @@ export class Host extends EventEmitter {
             return (this.store.document(args.sessionId)?.agentMessages ?? []).filter(
               (m: any) => m.role !== 'system',
             );
+          case 'steer':
+          case 'follow_up':
+            assert(this.mainBusy() && this.run?.sessionId === args.sessionId && this.run?.id === args.runId, 'No matching active session');
+            return this.runtime.request(name, { sessionId: args.sessionId, runId: args.runId, message: text(args.message, 16000, 'Message') });
+          case 'session_tree':
+          case 'session_fork':
+          case 'session_navigate': {
+            this.idle(); this.store.requireSession(args.sessionId);
+            let proxy = {};
+            if (name === 'session_navigate') {
+              const provider = this.settings.get().provider;
+              const credential = await this.credentials.load(provider);
+              proxy = { ...(await this.modelProxy.register({ ...provider, apiKey: credential })), provider, model: provider.model };
+            }
+            const newSessionId = name === 'session_fork' ? uuid() : undefined;
+            const result = await this.runtime.request(name, { sessionId: args.sessionId, entryId: args.entryId, targetId: args.targetId, newSessionId, ...proxy });
+            if (newSessionId) {
+              this.store.run('INSERT INTO sessions VALUES(?,?,?)', newSessionId, '', Date.now());
+              const workspace = this.store.workspace(args.sessionId);
+              if (workspace) this.store.bindWorkspace(newSessionId, workspace.id);
+              this.store.set('activeSessionId', newSessionId);
+            }
+            this.changed(); return result;
+          }
           case 'test_connection': {
             const s = this.settings.get();
             const p = args.providerId
@@ -845,6 +877,7 @@ export class Host extends EventEmitter {
       workspace = this.store.workspace(sessionId);
     assert(settings.provider.enabled !== false, 'Enable this provider in model settings first');
     const apiKey = await this.credentials.load(settings.provider);
+    const proxy = await this.modelProxy.register({ ...settings.provider, apiKey });
     const ids = a.attachmentIds ?? [];
     assert(Array.isArray(ids) && ids.length <= 4, 'Attach at most four files');
     const attachments = ids.map((asset: string) => this.vault.read(asset, sessionId).asset);
@@ -867,7 +900,7 @@ export class Host extends EventEmitter {
     this.run = { id: requestId, sessionId, status: 'starting' };
     this.changed();
     try {
-      await this.runtime.request('submit', {
+      await this.runtime.request('submit', runtimeModelInput({
         sessionId,
         message,
         requestId,
@@ -875,14 +908,13 @@ export class Host extends EventEmitter {
         execution: this.skills.execution(settings, workspace),
         accessMode: settings.accessMode,
         language: settings.language,
-        apiKey,
-        baseUrl: settings.provider.baseUrl,
+        ...proxy,
         model: settings.provider.model,
         provider: settings.provider,
         workspace,
         capabilities: settings.capabilities,
         attachments,
-      });
+      }, apiKey));
       if (this.run.status === 'starting') {
         this.run.status = 'running';
         this.runtime.status.state = 'busy';
@@ -906,17 +938,17 @@ export class Host extends EventEmitter {
         settings = this.settings.get();
       assert(settings.provider.enabled !== false, 'Enable this provider first');
       const apiKey = await this.credentials.load(settings.provider);
+    const proxy = await this.modelProxy.register({ ...settings.provider, apiKey });
       this.sideChat!.running = true;
       try {
-        return await this.runtime.request('side_chat_submit', {
+        return await this.runtime.request('side_chat_submit', runtimeModelInput({
           id: a.id,
           message,
           requestId,
           provider: settings.provider,
           model: settings.provider.model,
-          baseUrl: settings.provider.baseUrl,
-          apiKey,
-        });
+          ...proxy,
+        }, apiKey));
       } catch (e) {
         this.sideChat!.running = false;
         throw e;

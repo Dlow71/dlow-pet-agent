@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { AssistantMessage } from '../packages/agent-adapter/node_modules/@earendil-works/pi-ai';
-import { AssistantMessageEventStream } from '../packages/agent-adapter/node_modules/@earendil-works/pi-ai/dist/utils/event-stream.js';
+import type { AssistantMessage } from '../packages/agent-adapter/test-support';
+import { AssistantMessageEventStream } from '../packages/agent-adapter/test-support';
 import { createSubagentTool } from '../packages/agent-adapter/src/subagents';
 
 test('delegated Pi agents propagate parent cancellation to every provider signal', async () => {
