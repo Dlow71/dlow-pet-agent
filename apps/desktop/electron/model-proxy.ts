@@ -9,21 +9,29 @@ export type ModelRoute = {
   apiKey: string;
   providerId?: string;
 };
+type LazyModelRoute = Omit<ModelRoute, 'apiKey'> & { resolveApiKey: () => Promise<string> };
+type RegisteredRoute = Omit<ModelRoute, 'apiKey'> & { resolveApiKey: () => Promise<string>; key?: Promise<string> };
 
 /** Credentials live only in this Host-owned registry, never in worker configuration. */
 export class ModelProxy {
   get active() { return !!this.server && this.routes.size > 0; }
   private server?: Server;
   private starting?: Promise<void>;
-  private routes = new Map<string, ModelRoute>();
+  private routes = new Map<string, RegisteredRoute>();
   private token = '';
   private origin = '';
   private generation = 0;
   private controllers = new Set<AbortController>();
 
   async register(route: ModelRoute) {
+    if (!route.apiKey) throw new Error('Invalid model provider');
+    return this.registerLazy({ ...route, resolveApiKey: async () => route.apiKey });
+  }
+
+  async registerLazy(route: LazyModelRoute) {
     const generation = this.generation;
-    if (!route.apiKey || !/^https?:$/.test(new URL(route.baseUrl).protocol)) throw new Error('Invalid model provider');
+    const target = new URL(route.baseUrl);
+    if (target.username || target.password || !/^https?:$/.test(target.protocol)) throw new Error('Invalid model provider');
     route = { ...route, baseUrl: route.api === 'anthropic-messages' ? route.baseUrl.replace(/\/v1\/?$/, '') : route.baseUrl };
     if (!this.server) {
       this.starting ??= this.start().finally(() => { this.starting = undefined; });
@@ -31,9 +39,10 @@ export class ModelProxy {
     }
     if (generation !== this.generation) throw new Error('Model proxy stopped');
     let id = [...this.routes].find(([, value]) =>
-      value.baseUrl === route.baseUrl && value.api === route.api && value.apiKey === route.apiKey,
+      value.baseUrl === route.baseUrl && value.api === route.api && value.providerId === route.providerId,
     )?.[0];
-    if (!id) { id = randomUUID(); this.routes.set(id, { ...route }); }
+    id ??= randomUUID();
+    this.routes.set(id, { baseUrl: route.baseUrl, api: route.api, providerId: route.providerId, resolveApiKey: route.resolveApiKey });
     return { proxyBaseUrl: `${this.origin}/proxy/${id}`, proxyToken: this.token };
   }
 
@@ -56,13 +65,19 @@ export class ModelProxy {
       req.on('aborted', () => controller.abort());
       res.on('close', () => { if (!res.writableFinished) controller.abort(); });
       try {
+        const key = route.key ??= Promise.resolve().then(route.resolveApiKey).then(key => {
+          if (!key) throw new Error('Model credential unavailable');
+          return key;
+        }).catch(error => { route.key = undefined; throw error; });
+        const apiKey = await key;
+        if (controller.signal.aborted || generation !== this.generation) return;
         const headers = new Headers();
         for (const name of ['content-type', 'accept', 'anthropic-version', 'anthropic-beta']) {
           const value = req.headers[name];
           if (typeof value === 'string') headers.set(name, value);
         }
-        if (route.api === 'anthropic-messages') headers.set('x-api-key', route.apiKey);
-        else headers.set('authorization', `Bearer ${route.apiKey}`);
+        if (route.api === 'anthropic-messages') headers.set('x-api-key', apiKey);
+        else headers.set('authorization', `Bearer ${apiKey}`);
         const upstream = await fetch(`${route.baseUrl.replace(/\/$/, '')}/${match![2]}${requestUrl.search}`, {
           method: 'POST', headers, body: req as any, duplex: 'half', signal: controller.signal,
           redirect: 'error',
@@ -76,7 +91,7 @@ export class ModelProxy {
               while (size < 4096) { const part = await reader.read(); if (part.done) break; const chunk = part.value.subarray(0, 4096 - size); chunks.push(chunk); size += chunk.length; }
               const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
               const detail = typeof value?.error?.message === 'string' ? value.error.message : value?.message;
-              if (typeof detail === 'string' && detail.trim()) message = detail.replaceAll(route.apiKey, '[redacted]').slice(0, 300);
+              if (typeof detail === 'string' && detail.trim()) message = detail.replaceAll(apiKey, '[redacted]').slice(0, 300);
             } catch { /* Invalid or truncated JSON retains the generic diagnostic. */ }
             finally { await reader.cancel().catch(() => {}); }
           } else await upstream.body?.cancel();
@@ -89,9 +104,9 @@ export class ModelProxy {
         const decoder = new StringDecoder('utf8');
         let tail = '';
         const flush = async (final: boolean) => {
-          tail = tail.replaceAll(route.apiKey, '[redacted]');
-          let held = final ? 0 : Math.min(tail.length, route.apiKey.length - 1);
-          while (held && !tail.endsWith(route.apiKey.slice(0, held))) held--;
+          tail = tail.replaceAll(apiKey, '[redacted]');
+          let held = final ? 0 : Math.min(tail.length, apiKey.length - 1);
+          while (held && !tail.endsWith(apiKey.slice(0, held))) held--;
           const output = tail.slice(0, tail.length - held);
           tail = held ? tail.slice(-held) : '';
           if (output && !res.write(output)) await once(res, 'drain', { signal: controller.signal });

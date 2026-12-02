@@ -6,6 +6,7 @@ const root = resolve(import.meta.dir, '..'), output = join(root, 'apps/desktop/r
 mkdirSync(join(output, 'packages'), { recursive: true });
 const index = JSON.parse(readFileSync(join(root, 'assets/marketplace/curated.json'), 'utf8'));
 for (const item of index.packages) {
+  if (item.source?.startsWith('npm:')) continue;
   const directory = join(root, 'packages/builtin-packages', item.name), files = new Map<string, Buffer>();
   const visit = (dir: string) => { for (const entry of readdirSync(dir, { withFileTypes: true })) { const path = join(dir, entry.name); if (entry.isDirectory()) visit(path); else files.set(relative(directory, path).split('\\').join('/'), readFileSync(path)); } }; visit(directory);
   const manifest = JSON.parse(files.get('package.json')!.toString()), bytes = createPackageArchive(files);
@@ -13,4 +14,4 @@ for (const item of index.packages) {
   writeFileSync(join(output, item.tarball), bytes);
 }
 writeFileSync(join(output, 'curated.json'), JSON.stringify(index, null, 2));
-console.log(`Bundled ${index.packages.length} checksum-verified offline Pi packages.`);
+console.log(`Bundled ${index.packages.filter((p: any) => p.source.startsWith('curated:')).length} checksum-verified offline Pi packages.`);

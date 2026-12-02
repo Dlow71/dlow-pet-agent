@@ -1,0 +1,1 @@
+{"name":"dlow-expert-panel","version":"1.0.0","type":"module","description":"Three-stage expert council: independent study, blackboard debate and final verdict / 三阶段熟考专家团","keywords":["pi-package"],"pi":{"extensions":["./index.js"]},"peerDependencies":{"@earendil-works/pi-coding-agent":"1.6.1","@earendil-works/pi-agent-core":"1.6.1","typebox":"*"}}

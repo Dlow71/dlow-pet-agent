@@ -1035,6 +1035,14 @@ export class Host extends EventEmitter {
     assert(settings.provider.enabled !== false, 'Enable this provider in model settings first');
     const apiKey = await this.credentials.load(settings.provider);
     const proxy = await this.modelProxy.register({ ...settings.provider, apiKey });
+    const extraProviders = await Promise.all((settings.modelProviders ?? [])
+      .filter(provider => provider.enabled && provider.hasApiKey && provider.models.length)
+      .map(async provider => {
+        const route = provider.id === settings.provider.providerId ? proxy : await this.modelProxy.registerLazy({ ...provider, providerId: provider.id,
+          resolveApiKey: () => this.credentials.load({ ...provider, providerId: provider.id, model: provider.models[0].id }) });
+        return { providerId: provider.id, providerName: provider.name, api: provider.api,
+          proxyBaseUrl: route.proxyBaseUrl, models: provider.models };
+      }));
     const ids = a.attachmentIds ?? [];
     assert(Array.isArray(ids) && ids.length <= 4, 'Attach at most four files');
     const attachments = ids.map((asset: string) => this.vault.read(asset, sessionId).asset);
@@ -1066,6 +1074,7 @@ export class Host extends EventEmitter {
         accessMode: settings.accessMode,
         language: settings.language,
         ...proxy,
+        extraProviders,
         model: settings.provider.model,
         provider: settings.provider,
         workspace,

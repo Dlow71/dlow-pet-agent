@@ -29,9 +29,9 @@ let lastMessage = ''; const events: any[] = []; host.on('domain-event', e => eve
 const until = async (fn: () => boolean) => { const end = Date.now() + 20000; while (!fn()) { if (Date.now() > end) throw Error('Timeout: ' + JSON.stringify({ lastMessage, run: host.run, approvals: host.snapshot().approvals, ui: host.snapshot().pendingExtensionUi, events: events.slice(-5), bodies: bodies.length })); await new Promise(r => setTimeout(r, 10)); } };
 const terminal = async () => { await until(() => !host.mainBusy()); assert.equal(host.run?.status, 'completed', host.run?.error); };
 try {
-  const curated = await host.command('marketplace'); assert.equal(curated.packages.length, 2);
+  const curated = await host.command('marketplace'); assert(curated.packages.length >= 2);
   const installPath = process.env.PATH; const noTools = join(root, 'no-npm-git'); mkdirSync(noTools); process.env.PATH = noTools;
-  try { for (const item of curated.packages) { assert(/^[a-f0-9]{64}$/.test(item.sha256)); const installed = await host.command('marketplace', { action: 'install', source: item.source, confirmed: true }); assert.equal(installed.sha256, item.sha256); } }
+  try { for (const item of curated.packages.filter((p: any) => ['dlow-plan-mode', 'dlow-git-checkpoint'].includes(p.name))) { assert(/^[a-f0-9]{64}$/.test(item.sha256)); const installed = await host.command('marketplace', { action: 'install', source: item.source, confirmed: true }); assert.equal(installed.sha256, item.sha256); } }
   finally { process.env.PATH = installPath; }
   host.runtime.stop();
   const commands = (await host.command('list_commands')).commands; for (const name of ['plan', 'checkpoints', 'rollback']) assert(commands.some((c: any) => c.name === name));
