@@ -7,7 +7,7 @@ import { UpdatePanel } from './update-panel';
 import { AccessModeControl } from './access-mode-control';
 import type { Host } from '../use-host';
 
-export type SettingsCategory = 'general' | 'appearance' | 'model' | 'tools' | 'account' | 'skills';
+export type SettingsCategory = 'general' | 'appearance' | 'model' | 'tools' | 'account' | 'skills' | 'mcp';
 
 const headings = {
   general: ['General', 'Set your language and desktop preferences.'],
@@ -159,7 +159,7 @@ export function SettingsPage({
       setSaving(false);
     }
   };
-  if (category === 'appearance' || category === 'account' || category === 'skills' || category === 'model') return null;
+  if (category === 'appearance' || category === 'account' || category === 'skills' || category === 'model' || category === 'mcp') return null;
   const [title, subtitle] = headings[category];
   return (
     <div className="preferences-content">

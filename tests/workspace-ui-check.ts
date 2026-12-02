@@ -105,6 +105,9 @@ for (const name of ['document-workflow', 'web-compare', 'project-review']) {
 }
 const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args) => {
   if (method === 'get_snapshot') return state;
+  if (method === 'editor_text' || method === 'list_commands') return runtime.request(method, args);
+  if (method === 'mcp_config') return [];
+  if (method === 'mcp_status') return { servers: [], diagnostics: '' };
   if (method === 'account_setup_agent') {
     // Rendering fixture only; the real account/credential flow has separate host and live checks.
     state.account = { ...state.account, status: 'signed_in', user: { id: 8, username: 'fixture' },
@@ -547,7 +550,8 @@ try {
   assert.equal(await page.locator('.settings-navigation').isVisible(), true);
   assert.equal(await page.getByRole('button', { name: 'Conversations', exact: true }).count(), 0);
   const categoryMenu = page.getByRole('navigation', { name: 'Settings categories', exact: true });
-  assert.equal(await categoryMenu.getByRole('button').count(), 6);
+  assert.equal(await categoryMenu.getByRole('button').count(), 7);
+  assert.equal(await categoryMenu.getByRole('button', { name: 'MCP services', exact: true }).count(), 1);
   await settingsCategory('Built-in tools');
   const switchSize = await page
     .getByRole('checkbox', { name: 'Office files', exact: true })

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join, delimiter } from 'node:path';
 import { existsSync } from 'node:fs';
-import type { DomainEvent, RuntimeStatus } from '../../../packages/contracts/src/index';
+import type { DomainEvent, RuntimeStatus, ExtensionUiRequestMessage, ExtensionUiResponseMessage } from '../../../packages/contracts/src/index';
 import { assert, errorText, privateDir, uuid } from './util';
 import { ownProcessTree, unixOwnedGroup, unixProcessIdentity } from './process-tree';
 
@@ -52,6 +52,8 @@ export class Worker {
   private registered = new Map<number, string>();
   lastActivity = Date.now();
   onEvent: (event: DomainEvent) => void = () => {};
+  onExtensionUi: (request: ExtensionUiRequestMessage) => void = () => {};
+  resolveExtensionUi(response: ExtensionUiResponseMessage) { this.write(response); }
   onTool: (request: any) => Promise<unknown> = async () => {
     throw new Error('Tool unavailable');
   };
@@ -163,7 +165,8 @@ export class Worker {
                     new Error(String(message.error ?? 'Runtime request failed').slice(0, 6000)),
                   );
             }
-          } else if (message.kind === 'event' && message.event?.protocolVersion === 1)
+          } else if (message.kind === 'extension_ui_request') this.onExtensionUi(message);
+          else if (message.kind === 'event' && message.event?.protocolVersion === 1)
             this.onEvent(message.event);
           else if (message.kind === 'process' && Number.isInteger(message.pid)) {
             try {

@@ -1,9 +1,11 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { modelUiChinese } from './model-ui-translations';
+import { platformUiChinese } from './platform-ui-translations';
 
 const zh: Record<string, string> = {
   ...modelUiChinese,
+  ...platformUiChinese,
   'Sign in to connect your available models automatically. Local features stay available without an account.': '登录后自动接入账号可用模型，无需手动填写密钥。无需账号也可使用本地功能。',
   'Ready to chat': '已接入，可以开始对话',
   '{{suppliers}} suppliers · {{models}} models': '{{suppliers}} 个供应商 · {{models}} 个模型',

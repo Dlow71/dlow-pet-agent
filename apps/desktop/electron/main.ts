@@ -225,6 +225,7 @@ const native: NativeActions = {
       case 'embedded_browser_layout':
         browser.layout(a.bounds, a.visible);
         return;
+      case 'open_external_url': await shell.openExternal(a.url); return;
       case 'open_chat_link': {
         const root = host.store.workspace(a.sessionId)?.root ?? join(dataDir, 'agent-workspace');
         privateDir(root);

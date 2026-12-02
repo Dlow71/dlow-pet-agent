@@ -202,6 +202,10 @@ export interface RunSnapshot {
 }
 
 export interface HostSnapshot {
+  pendingExtensionUi?: ExtensionUiRequestMessage[];
+  projectTrustRequests?: ProjectTrustRequest[];
+  extensionUi?: ExtensionUiView;
+  runtimeCommands?: RuntimeCommandView[];
   appVersion?: string;
   skills?: SkillEntry[];
   settings: Settings;
@@ -220,6 +224,44 @@ export interface HostSnapshot {
   assets: Asset[];
   approvals: Approval[];
   account: AccountView;
+}
+
+export interface ExtensionUiRequestMessage {
+  kind: 'extension_ui_request';
+  id: string;
+  sessionId?: string;
+  runId?: string;
+  method: 'select' | 'confirm' | 'input' | 'editor';
+  title: string;
+  message?: string;
+  options?: string[];
+  placeholder?: string;
+  prefill?: string;
+  timeout?: number;
+  createdAt?: number;
+}
+export interface ExtensionUiResponseMessage {
+  kind: 'extension_ui_response';
+  id: string;
+  value?: string;
+  confirmed?: boolean;
+  cancelled?: boolean;
+}
+export interface ExtensionUiView {
+  sessionId?: string;
+  statuses: Record<string, string>;
+  widgets: Record<string, { lines: string[]; placement: 'aboveEditor' | 'belowEditor' }>;
+  notifications: { id: string; message: string; notifyType: string; createdAt: number }[];
+  diagnostics: { message: string; code?: string }[];
+  editor?: { text: string; revision: number };
+  title?: string;
+  queue?: { steering: string[]; followUp: string[] };
+}
+export interface ProjectTrustRequest { id: string; root: string; resources: string[] }
+export interface RuntimeCommandView { name: string; description: string; source: 'extension' | 'prompt' | 'skill' }
+export interface McpServerStatusView {
+  name: string; state: string; exposure: 'direct' | 'deferred' | 'codemode' | 'hidden';
+  toolCount: number; tools: string[]; error?: string; scope?: string;
 }
 
 export interface AccountView {

@@ -58,6 +58,7 @@ import {
   type ChatInputHandle,
 } from 'pi-web/components';
 import { useHost, type Host } from './use-host';
+import { ExtensionDialogs, ExtensionWidgets, ExtensionStatusBar, ExtensionToasts } from './components/extension-ui';
 import './components/preferences.css';
 import './components/sidebar-layout.css';
 import { TerminalPanel } from './components/terminal-panel';
@@ -139,6 +140,8 @@ export function App() {
   return (
     <>
       {view === 'pet' ? <Pet host={host} /> : <Workbench host={host} panel={view === 'panel'} />}
+      <ExtensionDialogs host={host} />
+      <ExtensionToasts host={host} />
       {host.error && (
         <div className="error-toast" role="alert">
           <CircleHelp size={19} />
@@ -814,7 +817,7 @@ function Chat({
   host: Host;
   prompt?: { id: string; text: string; sessionId: string };
   consumePrompt: () => void;
-  openSettings: (category?: 'general' | 'model' | 'skills' | 'account') => void;
+  openSettings: (category?: 'general' | 'model' | 'skills' | 'account' | 'mcp') => void;
   openWorkspace: () => void;
   active: boolean;
   busy: boolean;
@@ -843,6 +846,26 @@ function Chat({
     } finally { linkPending.current = false; setOpeningLink(false); }
   };
   const input = useRef<ChatInputHandle>(null);
+  const editorSync = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(editorSync.current), []);
+  const [commands, setCommands] = useState<import('@dlow-pet/contracts').RuntimeCommandView[]>([]);
+  const loadCommands = async () => {
+    const result = await command<{ commands: import('@dlow-pet/contracts').RuntimeCommandView[] }>('list_commands');
+    setCommands(result?.commands ?? []); return result?.commands ?? [];
+  };
+  const editorRevision = useRef('');
+  useEffect(() => {
+    const ui = state.extensionUi;
+    const key = `${ui?.sessionId}:${ui?.editor?.revision}`;
+    if (ui?.editor && (!ui.sessionId || ui.sessionId === state.activeSessionId) && editorRevision.current !== key) {
+      editorRevision.current = key; input.current?.setText(ui.editor.text); input.current?.focus();
+    }
+  }, [state.extensionUi?.editor?.revision, state.extensionUi?.sessionId, state.activeSessionId]);
+  const queueMessage = (method: 'steer' | 'follow_up', message: string) => {
+    const sessionId = state.activeSessionId;
+    if (selectedFiles.length) { input.current?.restoreSubmission(message, undefined, `dlow-${sessionId}`); host.setError(t('Send queued messages without attachments.')); return; }
+    void host.act(method, { sessionId, runId: state.run?.id, message }).catch(() => input.current?.restoreSubmission(message, undefined, `dlow-${sessionId}`));
+  };
   const end = useRef<HTMLDivElement>(null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -1118,7 +1141,12 @@ function Chat({
             </div>
           )}
           <ConversationWorkspace host={host} onInspect={openWorkspace}/>
-          <div className="pi-composer-box desktop-composer">
+          <div className="pi-composer-box desktop-composer" onInput={event => {
+            if (!(event.target instanceof HTMLTextAreaElement) || !['ready', 'busy'].includes(state.runtime.state)) return;
+            const text = event.target.value; clearTimeout(editorSync.current);
+            editorSync.current = setTimeout(() => { void command('editor_text', { text }).catch(() => {}); }, 120);
+          }}>
+            <ExtensionWidgets host={host} placement="aboveEditor" />
             <ComposerAttachments
               host={host}
               assets={selectedFiles.flatMap((id) => {
@@ -1155,6 +1183,8 @@ function Chat({
               onSend={(text) => {
                 void send(text);
               }}
+              onSteer={text => queueMessage('steer', text)}
+              onFollowUp={text => queueMessage('follow_up', text)}
               onAbort={() => {
                 void host.act('cancel_run').catch(() => {});
               }}
@@ -1202,6 +1232,7 @@ function Chat({
                   openWorkspace();
                   return { handled: true };
                 }
+                if (name === '/mcp') { openSettings('mcp'); return { handled: true }; }
                 if (name === '/new') {
                   await host.act('create_session', { workspaceId: workspace?.id ?? null });
                   return { handled: true };
@@ -1220,7 +1251,8 @@ function Chat({
               onAttachFiles={(files) => {
                 void upload(files);
               }}
-              slashCommands={(state.skills ?? [])
+              onLoadSlashCommands={() => loadCommands().catch(() => [])}
+              slashCommands={[...new Map([...(state.runtimeCommands ?? commands), ...(state.skills ?? [])
                 .filter(
                   (skill) =>
                     !skill.archived && skill.mode !== 'off' && !skillUnavailable(skill, state),
@@ -1229,8 +1261,10 @@ function Chat({
                   name: `skill:${skill.name}`,
                   description: t(skill.description),
                   source: 'skill' as const,
-                }))}
+                }))].map(c => [c.name, c] as const)).values()]}
             />
+            <ExtensionWidgets host={host} placement="belowEditor" />
+            <ExtensionStatusBar host={host} />
           </div>
         </fieldset>
         <div className="composer-footer" data-uploading={uploading || importing}>

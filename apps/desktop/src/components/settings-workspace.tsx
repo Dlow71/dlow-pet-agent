@@ -19,8 +19,10 @@ import { SettingsPage, type SettingsCategory } from './settings-page';
 import './settings-workspace.css';
 import { SkillsPanel } from './skills-panel';
 import { ModelManagement } from './model-management';
+import { McpPanel } from './mcp-panel';
 
 const categories = [
+  { id: 'mcp', label: 'MCP services', group: 'Services', icon: Command, keywords: ['MCP', 'Codemode', 'Tool Search', 'OAuth'] },
   {
     id: 'skills',
     label: 'Skills',
@@ -222,6 +224,7 @@ export function SettingsWorkspace({
           <div hidden={category !== 'model'}><ModelManagement host={host} onSaved={onSaved}/></div>
           {category === 'appearance' && <AppearancePanel host={host} />}
           {category === 'skills' && <SkillsPanel host={host} onUse={onUseSkill} />}
+          {category === 'mcp' && <McpPanel host={host} />}
           {category === 'account' && (
             <div className="preferences-content settings-account">
               <AccountPanel host={host} onChat={onChat} />

@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { resolve } from 'node:path';
+import { resolve, join, delimiter } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ModelProxy, runtimeModelInput } from '../../apps/desktop/electron/model-proxy.ts';
 
@@ -13,6 +13,7 @@ export class RuntimeClient {
   private closed = false;
   private modelProxy = new ModelProxy();
   readonly writes: unknown[] = [];
+  diagnostic = '';
 
   constructor(
     readonly directory: string,
@@ -25,13 +26,15 @@ export class RuntimeClient {
       resolve(resources, process.platform === 'win32' ? 'node.exe' : 'node'),
       [resolve(resources, 'runtime.mjs'), directory],
       { stdio: 'pipe', env: {
-        ...Object.fromEntries(['SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PATH', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'ProgramFiles', 'ProgramFiles(x86)'].flatMap((name) => process.env[name] ? [[name, process.env[name]!]] : [])),
-        DLOW_PET_RESOURCE_DIR: resources,
+        ...Object.fromEntries(['SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'ProgramFiles', 'ProgramFiles(x86)'].flatMap(name => process.env[name] ? [[name, process.env[name]!]] : [])),
+        PATH: [join(resources, 'code-tools'), resources, process.env.PATH ?? ''].join(delimiter),
+        DLOW_PET_RESOURCE_DIR: resources, PI_OFFLINE: '1',
       } },
     );
     let diagnostic = '';
     this.process.stderr.on('data', (chunk) => {
       diagnostic = (diagnostic + chunk.toString()).slice(-4000);
+      this.diagnostic = diagnostic;
     });
     this.process.once('exit', (code) => {
       for (const pending of this.pending.values())

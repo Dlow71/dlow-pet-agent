@@ -1,12 +1,15 @@
 import { ModelProxy, runtimeModelInput } from './model-proxy';
+import { ProjectTrust } from './project-trust';
+import { McpConfig } from './mcp-config';
 import { EventEmitter } from 'node:events';
 import { readFileSync, realpathSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, relative, isAbsolute } from 'node:path';
 import type {
   Approval,
   DomainEvent,
   HostSnapshot,
   RunSnapshot,
+  ExtensionUiRequestMessage, ExtensionUiResponseMessage, ExtensionUiView, ProjectTrustRequest,
 } from '../../../packages/contracts/src/index';
 import { Store } from './store';
 import { SettingsStore } from './settings';
@@ -19,6 +22,8 @@ import { assert, id, Serial, text, uuid, errorText, atomicWrite, hash } from './
 
 export const HOST_COMMANDS = new Set([
   'get_snapshot',
+  'resolve_extension_ui', 'resolve_project_trust', 'dismiss_extension_notification',
+  'list_commands', 'reload_resources', 'mcp_status', 'mcp_action', 'mcp_config', 'check_project_trust', 'open_external_url', 'editor_text',
   'create_reminder',
   'update_reminder',
   'save_settings',
@@ -102,6 +107,12 @@ export class Host extends EventEmitter {
   readonly computer: Worker;
   readonly skills: Skills;
   readonly account: Account;
+  readonly projectTrust: ProjectTrust;
+  readonly mcpConfig: McpConfig;
+  private pendingExtensionUi = new Map<string, { request: ExtensionUiRequestMessage; timer: ReturnType<typeof setTimeout> }>();
+  private trustRequests = new Map<string, { request: ProjectTrustRequest; settle: (value: boolean) => void }>();
+  private extensionUi: ExtensionUiView = { statuses: {}, widgets: {}, notifications: [], diagnostics: [] };
+  private runtimeCommands: HostSnapshot['runtimeCommands'] = [];
   run: RunSnapshot | null = null;
   sideChat?: { id: string; running: boolean };
   updating = false;
@@ -121,6 +132,8 @@ export class Host extends EventEmitter {
   ) {
     super();
     this.store = new Store(dataDir);
+    this.projectTrust = new ProjectTrust(this.store, resources);
+    this.mcpConfig = new McpConfig(dataDir);
     this.credentials = credentials ?? new Credentials(dataDir);
     this.settings = new SettingsStore(this.store, this.credentials);
     this.vault = new Vault(this.store);
@@ -134,10 +147,19 @@ export class Host extends EventEmitter {
     this.skills = new Skills(this.store, this.runtime, resources);
     this.account = new Account(this.credentials.system);
     this.runtime.onEvent = (e) => this.event(e);
+    this.runtime.onExtensionUi = request => {
+      if (this.pendingExtensionUi.size >= 20 || (request.runId && (!this.mainBusy() || request.runId !== this.run?.id))) {
+        this.runtime.resolveExtensionUi({ kind: 'extension_ui_response', id: request.id, cancelled: true }); return;
+      }
+      const timer = setTimeout(() => this.finishExtensionUi({ kind: 'extension_ui_response', id: request.id, cancelled: true }), request.timeout ?? 600000);
+      this.pendingExtensionUi.set(request.id, { request: { ...request, createdAt: Date.now() }, timer }); this.changed();
+    };
     this.runtime.onTool = (r) => this.tool(r).finally(() => this.changed());
     this.runtime.onChange = () => this.changed();
     this.runtime.onExit = () => {
       this.modelProxy.close();
+      this.cancelExtensionUi();
+      this.extensionUi = { statuses: {}, widgets: {}, notifications: [], diagnostics: [] };
       this.sideChat = undefined;
       if (this.run && this.mainBusy()) {
         this.endPermissions(this.run.id);
@@ -175,6 +197,51 @@ export class Host extends EventEmitter {
         r.id,
       );
   }
+  private finishExtensionUi(response: ExtensionUiResponseMessage) {
+    const pending = this.pendingExtensionUi.get(response.id);
+    if (!pending) return;
+    clearTimeout(pending.timer); this.pendingExtensionUi.delete(response.id);
+    this.runtime.resolveExtensionUi(response); this.changed();
+  }
+  private cancelExtensionUi(runId?: string) {
+    for (const [id, pending] of [...this.pendingExtensionUi])
+      if (!runId || pending.request.runId === runId) this.finishExtensionUi({ kind: 'extension_ui_response', id, cancelled: true });
+  }
+  private async openExternal(value: unknown) {
+    const url = new URL(text(value, 4096, 'External URL'));
+    assert(!url.username && !url.password && (url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname))), 'External URL is not allowed');
+    return this.native.dispatch('open_external_url', { url: url.href });
+  }
+  private async ensureProjectTrust(root: string): Promise<boolean> {
+    const { required } = await this.runtime.request('check_project_trust', { root });
+    const saved = await this.projectTrust.decision(root);
+    if (!required) return saved ?? true;
+    if (saved !== null) return saved;
+    const request: ProjectTrustRequest = { id: uuid(), root, resources: this.projectTrust.resourcesAt(root) };
+    const decision = await new Promise<boolean>(resolve => {
+      const timer = setTimeout(() => { this.trustRequests.delete(request.id); resolve(false); this.changed(); }, 120000);
+      this.trustRequests.set(request.id, { request, settle: value => { clearTimeout(timer); resolve(value); } }); this.changed();
+    });
+    await this.projectTrust.set(root, decision); return decision;
+  }
+  private trustedSkills(settings: ReturnType<SettingsStore['get']>, workspace: ReturnType<Store['workspace']>, trusted: boolean) {
+    const bindings = this.skills.bindings(settings, workspace);
+    if (trusted || !workspace) return bindings;
+    const projectRoots = [workspace.root, ...this.skills.execution(settings, workspace).skillDirs.slice(0, -3)];
+    return bindings.filter(skill => {
+      return projectRoots.every(root => {
+        const path = relative(root, skill.root);
+        return path === '..' || path.startsWith('..\\') || path.startsWith('../') || isAbsolute(path);
+      });
+    });
+  }
+  private async resourceParams() {
+    const settings = this.settings.get();
+    const workspace = this.store.workspace(this.store.get('activeSessionId')!);
+    const projectTrusted = workspace ? await this.ensureProjectTrust(workspace.root) : false;
+    return { cwd: workspace?.root ?? this.skills.execution(settings, null)?.cwd ?? this.dataDir, projectTrusted,
+      skills: this.trustedSkills(settings, workspace, projectTrusted) };
+  }
   snapshot(): HostSnapshot {
     return {
       appVersion: this.version,
@@ -190,9 +257,31 @@ export class Host extends EventEmitter {
       assets: this.vault.list(),
       approvals: [...this.approvals.values()].map((a) => a.public),
       account: this.account.view,
+      pendingExtensionUi: [...this.pendingExtensionUi.values()].map(p => p.request),
+      projectTrustRequests: [...this.trustRequests.values()].map(p => p.request),
+      extensionUi: this.extensionUi,
+      runtimeCommands: this.runtimeCommands,
     };
   }
   private event(e: DomainEvent) {
+    if (e.type === 'resources.commands' && Array.isArray(e.payload.commands)) this.runtimeCommands = e.payload.commands as HostSnapshot['runtimeCommands'];
+    const ui = this.extensionUi;
+    if (e.type.startsWith('extension.') || e.type === 'queue.updated') {
+      if (e.sessionId && ui.sessionId !== e.sessionId) {
+        ui.sessionId = e.sessionId; ui.statuses = {}; ui.widgets = {}; ui.editor = undefined; ui.queue = undefined;
+      }
+      const p = e.payload;
+      if (e.type === 'extension.ui_closed') {
+        const pending = this.pendingExtensionUi.get(String(p.id)); clearTimeout(pending?.timer); this.pendingExtensionUi.delete(String(p.id));
+      }
+      if (e.type === 'extension.status') { if (p.text === undefined) delete ui.statuses[String(p.key)]; else ui.statuses[String(p.key)] = String(p.text).slice(0, 4000); }
+      if (e.type === 'extension.widget') { if (!Array.isArray(p.lines)) delete ui.widgets[String(p.key)]; else ui.widgets[String(p.key)] = { lines: p.lines.slice(0, 100).map(String), placement: p.placement === 'belowEditor' ? 'belowEditor' : 'aboveEditor' }; }
+      if (e.type === 'extension.notify') ui.notifications = [...ui.notifications, { id: uuid(), message: String(p.message).slice(0, 6000), notifyType: String(p.notifyType), createdAt: Date.now() }].slice(-20);
+      if (e.type === 'extension.title') ui.title = String(p.title).slice(0, 200);
+      if (e.type === 'extension.editor_text') ui.editor = { text: String(p.text).slice(0, 16000), revision: (ui.editor?.revision ?? 0) + 1 };
+      if (e.type === 'extension.diagnostic') ui.diagnostics = [...ui.diagnostics, { message: String(p.message), code: typeof p.code === 'string' ? p.code : undefined }].slice(-50);
+      if (e.type === 'queue.updated') ui.queue = { steering: Array.isArray(p.steering) ? p.steering.map(String) : [], followUp: Array.isArray(p.followUp) ? p.followUp.map(String) : [] };
+    }
     if (e.type === 'side_chat.finished' && this.sideChat?.id === e.payload.id)
       this.sideChat!.running = false;
     if (
@@ -200,6 +289,7 @@ export class Host extends EventEmitter {
       e.runId === this.run?.id
     ) {
       this.endPermissions(e.runId!);
+      this.extensionUi.queue = undefined;
       this.computer.stop();
       this.run!.status = e.type.slice(4) as RunSnapshot['status'];
       this.run!.error = typeof e.payload.error === 'string' ? e.payload.error : undefined;
@@ -221,6 +311,7 @@ export class Host extends EventEmitter {
     return this.run;
   }
   endPermissions(run: string) {
+    this.cancelExtensionUi(run);
     this.revoked.add(run);
     for (const [scope] of this.decisions)
       if (scope.startsWith(`${run}:`)) this.decisions.delete(scope);
@@ -279,6 +370,7 @@ export class Host extends EventEmitter {
     this.capability(capability);
   }
   async tool(request: any): Promise<any> {
+    if (request.name === 'open_external_url') return this.openExternal(request.args?.url);
     const run = this.identity(request),
       args = request.args ?? {};
     switch (request.name) {
@@ -313,7 +405,8 @@ export class Host extends EventEmitter {
           this.store.workspace(run.sessionId),
         );
         this.identity(request);
-        return result;
+        const workspace = this.store.workspace(run.sessionId);
+        return { ...result, skills: this.trustedSkills(this.settings.get(), workspace, workspace ? await this.projectTrust.decision(workspace.root) === true : false) };
       }
       case 'canvas_tool': {
         this.capability('canvas');
@@ -469,6 +562,26 @@ export class Host extends EventEmitter {
     assert(HOST_COMMANDS.has(name), 'Unknown desktop command');
     assert(args && typeof args === 'object' && !Array.isArray(args), 'Invalid command arguments');
     if (name === 'get_snapshot') return this.snapshot();
+    // Responses must bypass the admission queue: the command holding it may await this UI.
+    if (name === 'resolve_extension_ui') {
+      const pending = this.pendingExtensionUi.get(id(args.id));
+      assert(pending, 'Extension request expired');
+      assert(args.value === undefined || (typeof args.value === 'string' && args.value.length <= 16000), 'Invalid extension response');
+      if (pending.request.method === 'select' && !args.cancelled) assert(pending.request.options?.includes(args.value), 'Invalid extension selection');
+      this.finishExtensionUi({ kind: 'extension_ui_response', id: args.id, value: args.value, confirmed: args.confirmed === true, cancelled: args.cancelled === true }); return;
+    }
+    if (name === 'resolve_project_trust') {
+      const pending = this.trustRequests.get(id(args.id)); assert(pending, 'Project trust request expired');
+      assert(typeof args.trusted === 'boolean', 'Invalid trust decision');
+      this.trustRequests.delete(args.id); pending.settle(args.trusted); this.changed(); return;
+    }
+    if (name === 'dismiss_extension_notification') { this.extensionUi.notifications = this.extensionUi.notifications.filter(n => n.id !== args.id); this.changed(); return; }
+    if (name === 'cancel_run') {
+      assert(this.mainBusy(), 'No active task'); const run = this.run!;
+      this.revoked.add(run.id); this.computer.stop();
+      try { return await this.runtime.request('cancel', { runId: run.id }); }
+      finally { this.endPermissions(run.id); }
+    }
     if (name === 'resolve_approval') {
       const p = this.approvals.get(id(args.id));
       assert(p, 'Permission request expired');
@@ -601,10 +714,12 @@ export class Host extends EventEmitter {
             this.settings.setMode(args.mode);
             break;
           case 'create_session':
+            if (args.workspaceId) await this.ensureProjectTrust(this.store.workspaces().find(w => w.id === args.workspaceId)!.root);
             result = this.store.beginDraft(args.workspaceId ?? null);
             break;
           case 'select_session':
             this.store.requireSession(args.id);
+            if (this.store.workspace(args.id)) await this.ensureProjectTrust(this.store.workspace(args.id)!.root);
             this.store.set('activeSessionId', args.id);
             break;
           case 'set_session_archived':
@@ -627,6 +742,7 @@ export class Host extends EventEmitter {
             break;
           case 'select_workspace':
             this.idle();
+            if (args.workspaceId) await this.ensureProjectTrust(this.store.workspaces().find(w => w.id === args.workspaceId)!.root);
             this.store.bindWorkspace(args.sessionId, args.workspaceId ?? null);
             break;
           case 'configure_workspace': {
@@ -652,6 +768,7 @@ export class Host extends EventEmitter {
               root: realpathSync(chosen[0]),
             });
             result = this.store.registerWorkspace(inspected.root, inspected.name);
+            await this.ensureProjectTrust(inspected.root);
             if (args.sessionId) this.store.bindWorkspace(args.sessionId, result.id);
             break;
           }
@@ -677,14 +794,28 @@ export class Host extends EventEmitter {
           }
           case 'send_message':
             return this.send(args);
-          case 'cancel_run': {
-            assert(this.mainBusy(), 'No active task');
-            const run = this.run!;
-            this.endPermissions(run.id);
-            this.computer.stop();
-            await this.runtime.request('cancel', { runId: run.id });
-            return;
+          case 'check_project_trust': {
+            const root = realpathSync(text(args.root, 4096, 'Project path'));
+            return { root, decision: await this.projectTrust.decision(root), resources: this.projectTrust.resourcesAt(root), ...(await this.runtime.request('check_project_trust', { root })) };
           }
+          case 'open_external_url': return this.openExternal(args.url);
+          case 'editor_text': return this.runtime.request('editor_text', { text: String(args.text ?? '').slice(0, 16000) });
+          case 'mcp_config':
+            if (!args.action) return this.mcpConfig.view();
+            this.idle(); this.mcpConfig.change(args.action, args);
+            return this.runtime.request('reload_resources', await this.resourceParams());
+          case 'mcp_action':
+            this.idle();
+            if (['toggle', 'set_exposure'].includes(args.action)) {
+              this.mcpConfig.change(args.action, args);
+              await this.runtime.request('reload_resources', await this.resourceParams());
+              return this.runtime.request('mcp_status', await this.resourceParams());
+            }
+            return this.runtime.request(name, { ...(await this.resourceParams()), action: args.action, server: args.server }, 600000);
+          case 'list_commands':
+          case 'reload_resources':
+          case 'mcp_status':
+            this.idle(); return this.runtime.request(name, await this.resourceParams());
           case 'stop_runtime':
             this.idle();
             this.runtime.stop();
@@ -875,6 +1006,7 @@ export class Host extends EventEmitter {
     assert(!this.mainBusy(), 'Another task is running. Wait or stop it first.');
     const settings = this.settings.get(),
       workspace = this.store.workspace(sessionId);
+    const projectTrusted = workspace ? await this.ensureProjectTrust(workspace.root) : false;
     assert(settings.provider.enabled !== false, 'Enable this provider in model settings first');
     const apiKey = await this.credentials.load(settings.provider);
     const proxy = await this.modelProxy.register({ ...settings.provider, apiKey });
@@ -904,7 +1036,7 @@ export class Host extends EventEmitter {
         sessionId,
         message,
         requestId,
-        skills,
+        skills: this.trustedSkills(settings, workspace, projectTrusted),
         execution: this.skills.execution(settings, workspace),
         accessMode: settings.accessMode,
         language: settings.language,
@@ -912,6 +1044,7 @@ export class Host extends EventEmitter {
         model: settings.provider.model,
         provider: settings.provider,
         workspace,
+        projectTrusted,
         capabilities: settings.capabilities,
         attachments,
       }, apiKey));
@@ -961,6 +1094,9 @@ export class Host extends EventEmitter {
     return value;
   }
   close() {
+    this.cancelExtensionUi();
+    for (const pending of this.trustRequests.values()) pending.settle(false);
+    this.trustRequests.clear();
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.idleTimer);

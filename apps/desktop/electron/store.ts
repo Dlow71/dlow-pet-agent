@@ -23,13 +23,13 @@ export class Store {
     const existed = existsSync(path);
     this.db = new DatabaseSync(path);
     const version = Number(this.one('PRAGMA user_version')!.user_version);
-    if (version > 2) {
+    if (version > 3) {
       this.db.close();
       throw new Error(
         'This database was created by a newer application. Install that version or restore a backup.',
       );
     }
-    if (existed && version < 2)
+    if (existed && version < 3)
       this.backup(join(dataDir, `before-schema-${version}-${uuid()}.sqlite`));
     let migrationBackup: string | undefined;
     if (
@@ -54,8 +54,9 @@ export class Store {
       CREATE INDEX IF NOT EXISTS sessions_by_workspace ON session_workspaces(workspace_id);
       CREATE TABLE IF NOT EXISTS conversation_drafts(id TEXT PRIMARY KEY,workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,status TEXT NOT NULL,error TEXT);
+      CREATE TABLE IF NOT EXISTS project_trust(root TEXT PRIMARY KEY,decision INTEGER NOT NULL,updated_at INTEGER NOT NULL);
       UPDATE runs SET status='interrupted' WHERE status IN ('starting','running');
-      PRAGMA user_version=2; COMMIT;`);
+      PRAGMA user_version=3; COMMIT;`);
     if (this.get('workspace_catalog_version') !== '1')
       this.transaction(() => {
         for (const r of this.all(

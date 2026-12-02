@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 const root = resolve(import.meta.dir, '..');
 const output = resolve(root, 'apps/desktop/resources');
 await mkdir(output, { recursive: true });
+await writeFile(resolve(output, 'pi-host-sdk.mjs'), "export { ProjectTrustStore } from '@earendil-works/pi-coding-agent';\n");
 await import('./prepare-browser');
 await import('./prepare-code-tools');
 await import('./prepare-runtime-dependencies');

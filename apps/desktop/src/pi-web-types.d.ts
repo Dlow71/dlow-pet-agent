@@ -30,6 +30,8 @@ declare module 'pi-web/components' {
     {
       onSend: (message: string) => void;
       onAbort: () => void;
+      onSteer?: (message: string) => void;
+      onFollowUp?: (message: string) => void;
       isStreaming: boolean;
       compact?: boolean;
       hostManaged?: boolean;
@@ -54,7 +56,7 @@ declare module 'pi-web/components' {
       cwd?: string | null;
       onAttachFiles?: (files: File[]) => void;
       onLoadSlashCommands?: () => Promise<any[]>;
-      slashCommands?: { name: string; description: string; source: 'skill' }[];
+      slashCommands?: { name: string; description: string; source: 'skill' | 'extension' | 'prompt' }[];
     } & RefAttributes<ChatInputHandle>
   >;
 }
