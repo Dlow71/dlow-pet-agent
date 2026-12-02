@@ -413,16 +413,20 @@ try {
     snapshot.settings.modelProviders[0].models.map((m: any) => m.id),
     ['gpt-6.1-sol'],
   );
-  const connected = await invoke('account_open_canvas', { theme: 'light' });
-  assert.equal(connected.connected, true);
-  const creative = context.pages().find((p) => p.url().startsWith(canvasURL));
-  assert(creative, 'Canvas WebContentsView was not created');
+  await page.getByRole('button', { name: '创作', exact: true }).click();
+  const connectionDeadline = Date.now() + 45000;
+  let creative = context.pages().find((p) => p.url().startsWith(canvasURL));
+  while (!creative && Date.now() < connectionDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    creative = context.pages().find((p) => p.url().startsWith(canvasURL));
+  }
+  assert(creative, 'Clicking Create did not establish the Canvas view');
   await creative.waitForFunction(
     () => typeof (window as any).dlowCanvasTools === 'function',
     undefined,
     { timeout: 30000 },
   );
-  await page.getByRole('button', { name: '创作', exact: true }).click();
+  assert.equal((await invoke('canvas_state')).connected, true);
   await creative.waitForFunction(
     () => document.body.innerText.includes('gpt-image-2.6'),
     undefined,
@@ -433,10 +437,31 @@ try {
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
   await creative.waitForFunction(() => !document.documentElement.classList.contains('dark'));
   assert.equal(
-    await creative.locator('header').count(),
+    await creative.locator('header.sticky').count(),
     0,
     'Desktop embedding must hide the duplicate site header',
   );
+  for (const [label, route] of [
+    ['视频', '/video'],
+    ['画布', '/canvas'],
+    ['素材', '/assets'],
+    ['生图', '/image'],
+  ]) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await creative.waitForURL((url) => url.pathname === route);
+    if (route === '/canvas') {
+      await creative.getByRole('button', { name: '新建画布', exact: true }).first().click();
+      await creative.waitForURL((url) => url.pathname.startsWith('/canvas/'));
+      await creative.reload();
+      await creative.waitForFunction(() => typeof window.dlowCanvasTools === 'function');
+      assert.equal(await creative.getByRole('button', { name: 'Agent', exact: true }).count(), 0);
+    }
+    assert.equal(
+      await creative.locator('header.sticky').count(),
+      0,
+      'Internal navigation must preserve desktop presentation on ' + route,
+    );
+  }
   const canvasSession = await creative.evaluate(async () => {
     const r = await fetch('/api/auth/me');
     return r.json();
@@ -486,8 +511,10 @@ try {
       'single-use-proof-key-backchannel-login',
       'Canvas-httpOnly-session',
       'automatic-image-binding',
+      'one-click-create-auto-login',
       'dedicated-native-view',
       'embedded-navigation',
+      'image-video-canvas-assets-modes',
       'Pi-Canvas-generation-tool',
       'real-image-storage',
       'actual-PNG-artifact-import',

@@ -4,7 +4,12 @@ import { ArrowUpRight, ImagePlus, LoaderCircle, RefreshCw } from 'lucide-react';
 import { command, native } from '../host';
 import type { Host } from '../use-host';
 
-type CanvasState = { connected: boolean; origin: string | null; userId: number | null };
+type CanvasState = {
+  connected: boolean;
+  origin: string | null;
+  userId: number | null;
+  path?: string;
+};
 export function CanvasWorkspacePanel({
   host,
   visible,
@@ -17,6 +22,7 @@ export function CanvasWorkspacePanel({
   const { t } = useTranslation();
   const [connected, setConnected] = useState(false);
   const [pending, setPending] = useState(false);
+  const [path, setPath] = useState('/image');
   const [error, setError] = useState('');
   const surface = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
@@ -40,7 +46,10 @@ export function CanvasWorkspacePanel({
       const state = await host.act<CanvasState>('account_open_canvas', {
         theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
       });
-      if (mounted.current) setConnected(state?.connected === true);
+      if (mounted.current) {
+        setConnected(state?.connected === true);
+        setPath(state?.path ?? '/image');
+      }
     } catch (error) {
       if (mounted.current) {
         const previous = await command<CanvasState>('canvas_state').catch(() => null);
@@ -67,6 +76,34 @@ export function CanvasWorkspacePanel({
       disposed = true;
     };
   }, [visible, signedIn, connect]);
+  useEffect(() => {
+    if (!native || !visible || !connected) return;
+    let disposed = false;
+    const update = () =>
+      command<CanvasState>('canvas_state')
+        .then((state) => {
+          if (!disposed) setPath(state.path ?? '/image');
+        })
+        .catch(() => {});
+    void update();
+    const timer = setInterval(() => void update(), 1000);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  }, [visible, connected]);
+  const navigate = async (next: string) => {
+    setPending(true);
+    setError('');
+    try {
+      const state = await command<CanvasState>('canvas_navigate', { path: next });
+      setPath(state.path ?? next);
+    } catch (error) {
+      setError(String(error).replace(/^Error: /, ''));
+    } finally {
+      setPending(false);
+    }
+  };
   useEffect(() => {
     if (!native) return;
     let frame = 0;
@@ -130,7 +167,24 @@ export function CanvasWorkspacePanel({
   return (
     <section className="canvas-workspace-panel" hidden={!visible}>
       <div className="canvas-workspace-toolbar">
-        <span>{t('Creative workspace')}</span>
+        <nav className="canvas-mode-navigation" aria-label={t('Creative workspace')}>
+          {[
+            ['/image', 'Images'],
+            ['/video', 'Video'],
+            ['/canvas', 'Canvas'],
+            ['/assets', 'Assets'],
+          ].map(([route, label]) => (
+            <button
+              key={route}
+              type="button"
+              disabled={!connected || pending}
+              aria-current={path.startsWith(route) ? 'page' : undefined}
+              onClick={() => void navigate(route)}
+            >
+              {t(label)}
+            </button>
+          ))}
+        </nav>
         {signedIn && (
           <button className="button" disabled={pending} onClick={() => void connect()}>
             <RefreshCw size={14} />

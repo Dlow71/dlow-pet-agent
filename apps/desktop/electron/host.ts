@@ -47,6 +47,7 @@ export const HOST_COMMANDS = new Set([
   'account_open_canvas',
   'canvas_state',
   'canvas_layout',
+  'canvas_navigate',
   'account_logout',
   'provider_usage',
   'preview_asset',

@@ -214,6 +214,7 @@ const native: NativeActions = {
       return updates.action(name);
     switch (name) {
       case 'canvas_state': return canvas.state();
+      case 'canvas_navigate': return canvas.navigate(a.path);
       case 'canvas_clear': await canvas.clear(); return;
       case 'canvas_connect': createWindow('workbench'); return canvas.connect(a.connection,a.theme==='dark'?'dark':'light');
       case 'canvas_tool': return canvas.tool(a.name,a.input);

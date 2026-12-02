@@ -14,7 +14,13 @@ export class CanvasWorkspace {
   private bounds?: Bounds;
   constructor(private window: () => BrowserWindow | undefined) {}
   state() {
-    return { connected: !!this.view, origin: this.origin || null, userId: this.userId ?? null };
+    const url = this.view?.webContents.getURL();
+    return {
+      connected: !!this.view,
+      origin: this.origin || null,
+      userId: this.userId ?? null,
+      path: url ? new URL(url).pathname : '/image',
+    };
   }
   async connect(connection: Connection, theme: 'light' | 'dark') {
     const url = new URL(connection.origin);
@@ -106,6 +112,23 @@ export class CanvasWorkspace {
     if (!this.view) return;
     this.view.setVisible(this.visible && !!this.bounds);
     if (this.bounds) this.view.setBounds(this.bounds);
+  }
+  async navigate(path: string) {
+    assert(
+      ['/image', '/video', '/canvas', '/assets', '/prompts'].includes(path),
+      'Unsupported creative workspace route',
+    );
+    const current = await this.tool('generation_get_status', { scope: 'all', limit: 100 });
+    assert(
+      !(current?.tasks ?? []).some(
+        (task: any) => task.status === 'queued' || task.status === 'running',
+      ),
+      'Wait for the active Canvas task before switching pages',
+    );
+    await this.view!.webContents.executeJavaScript(
+      `window.dlowCanvasNavigate(${JSON.stringify(path)})`,
+    );
+    return this.state();
   }
   async setTheme(theme: 'light' | 'dark') {
     if (this.theme === theme) return;

@@ -44,7 +44,7 @@ Canvas 的迁移 `008_platform_onboarding.sql` 新增目录表和按用户隔离
 
 侧栏增加“创作”。使用独立的 WebContentsView：sandbox、contextIsolation 开启，Node integration 关闭，不加载主应用 preload。Canvas 的会话按用户隔离；退出或切换账号会关闭视图并清理本机对应网页存储。自定义 DLOW_PET_DATA_DIR 使用独立的系统凭据命名空间，隔离测试账号与主用户。
 
-Canvas 桌面嵌入模式隐藏重复的全局导航和第二套 Agent 面板，跟随桌面主题；主题变化不重载生成任务。在可用宽度 760px 以上，生图参数与结果并排，记录通过抽屉访问。设置、弹层和切换页面时原生视图隐藏，防止覆盖客户端控件。活动 Canvas 任务期间拒绝重连，失败重连保留已有视图。
+Canvas 桌面嵌入模式隐藏重复的全局导航和第二套 Agent 面板，跟随桌面主题；创作入口提供生图、视频、画布、素材四个页面切换，站点内跳转和刷新也保持桌面模式；主题变化不重载生成任务。在可用宽度 760px 以上，生图参数与结果并排，记录通过抽屉访问。设置、弹层和切换页面时原生视图隐藏，防止覆盖客户端控件。活动 Canvas 任务期间拒绝重连，失败重连保留已有视图。
 
 Pi 增加按需加载的 canvas 能力，可在“内置工具”中关闭，不启动另一套 Codex Agent：
 
@@ -71,17 +71,17 @@ Pi 增加按需加载的 canvas 能力，可在“内置工具”中关闭，不
 
 - Agent `bun run typecheck`、`bun run test`（52 项、520 assertions）、`bun run test:electron`（17 项）通过。
 - `bun run desktop:preview` 构建 macOS arm64 应用、DMG、ZIP，通过完整 `codesign --verify --deep --strict`。
-- `bun run test:platform --packaged …` 将完整应用复制到仓库外，配合真实本地 New API / Canvas / PostgreSQL 完成跨项目验收；后台表单还验证实际保存的 group ID 与能力值。
+- `bun run test:platform --packaged …` 将完整应用复制到仓库外，配合真实本地 New API / Canvas / PostgreSQL 完成跨项目验收；后台表单还验证实际保存的 group ID 与能力值，并从真实点击“创作”触发自动登录，覆盖四页切换和进入画布编辑器后刷新。
 - 原生打包 smoke 通过，包含原有 Office、PTY、浏览器权限、模型选择与推理滑块、真实流取消及正常退出。
 - `hdiutil verify` 校验 DMG 通过。
 - 新版主用户预览已重启，保留原对话、模型配置与权限，核对侧栏“创作”入口。
-- New API `ab4864841`；Canvas `589b28a`。Agent 实现在包含本文的提交中。
+- New API `ab4864841`；Canvas `589b28a` + 导航完善 `46bc0a5`。Agent 实现在包含本文的提交中。
 
 产物：
 
 - 应用：`apps/desktop/release/mac-arm64/DLOWAPI Electron Preview.app`。
-- DMG SHA-256：`b3c528730b289256f0dff1bab1cb57d11e0b18dcd418a6b2917bb3f20d6b299f`。
-- ZIP SHA-256：`3301365ed1deed24f343cc8acd1c2e70826ba27e97578e997b2bc018ad3d0e16`。
+- DMG SHA-256：`b056d1f1a95ab6091ed606d8c3fec8a4aa3bfa55fb72dd90df59e598fa426922`。
+- ZIP SHA-256：`2ffe9a0ae6d369c86f0e88e02acc19eea9b2061dc1446f129cd42c7e72367659`。
 - 服务端 Linux amd64 二进制与 Canvas 网页包：忽略目录 `.local/platform-release/`。两项服务端交叉编译通过，尚未在目标 Linux 服务上运行。
 
 日志为 `.local/platform-*.log`，真实生图的独立记录为 `.local/live-canvas-upstream-result.json`；截图为 `.local/platform-live-canvas.png`、`.local/platform-live-conversation.png` 和 `.local/platform-admin-capabilities.png`。没有远程发布或替换 `/Applications` 中的旧版。
