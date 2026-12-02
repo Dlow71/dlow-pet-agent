@@ -32,10 +32,10 @@ export async function download(value: string, limit: number) {
   for await (const part of response.body as any) { const chunk = Buffer.from(part); size += chunk.length; if (size > limit) { await response.body.cancel().catch(() => {}); throw new Error('Package download exceeds size limit'); } chunks.push(chunk); }
   return Buffer.concat(chunks);
 }
-function folderFiles(root: string) {
+function folderFiles(root: string, strict = false) {
   root = realpathSync(root); const files = new Map<string, Buffer>(); let size = 0, count = 0;
   const visit = (directory: string) => { for (const entry of readdirSync(directory)) {
-    if (entry === '.git' || entry === 'node_modules') continue;
+    if (entry === '.git' || entry === 'node_modules') { assert(!strict, 'Forged packages must not contain .git or node_modules'); continue; }
     const path = join(directory, entry), stat = lstatSync(path), name = relative(root, path).split('\\').join('/'); safePackagePath(name);
     assert(!stat.isSymbolicLink(), 'Package links and special files are forbidden');
     assert(++count <= ARCHIVE_LIMITS.files, 'Package exceeds file count limit');
@@ -108,7 +108,20 @@ export class Marketplace {
     const value = JSON.parse((await download(`${this.registry}/${encodeURIComponent(match[1])}/${encodeURIComponent(match[2] ?? 'latest')}`, 2 * 1024 * 1024)).toString());
     assert(value.dist?.tarball && (value.dist.integrity || value.dist.sha256), 'Registry package checksum is required'); return value;
   }
-  async install(source: string, expected?: { sha256?: string; integrity?: string }) {
+  inspectFolder(directory: string) {
+    const bytes = createPackageArchive(folderFiles(directory, true));
+    const files = readPackageArchive(bytes), info = inspectPackage(files);
+    this.assertForged(info);
+    return { name: info.manifest.name as string, version: info.manifest.version as string, sha256: sha(bytes),
+      files: [...files.keys()].sort(), compatibility: info.compatibility, permissions: info.permissions,
+      preview: info.resources.extensions.map(path => files.get(path)?.toString('utf8') ?? '').join('\n').slice(0, 600) };
+  }
+  private assertForged(info: ReturnType<typeof inspectPackage>) {
+    assert(!Object.keys(info.manifest.scripts ?? {}).length, 'Forged plugins must not contain lifecycle scripts');
+    assert(!Object.keys(info.dependencies).length && Object.keys(info.manifest.peerDependencies ?? {}).every(name => hostDependencies.has(name)), 'Forged plugins require zero external dependencies');
+    assert(info.compatibility === 'desktop-full', 'Forged plugins must support the desktop UI');
+  }
+  async install(source: string, expected?: { sha256?: string; integrity?: string; forged?: boolean }) {
     this.progress('Downloading'); let bytes: Buffer;
     if (source.startsWith('curated:')) {
       const { packages } = await this.discover(); const item = packages.find(p => p.name === source.slice(8)); assert(item, 'Curated package not found'); expected = { sha256: item.sha256, integrity: item.integrity };
@@ -116,10 +129,11 @@ export class Marketplace {
       else { safePackagePath(item.tarball); bytes = readFileSync(join(this.resourcesDir, 'marketplace', item.tarball)); }
     } else if (source.startsWith('npm:')) { const meta = await this.metadata(source); expected = { sha256: meta.dist.sha256, integrity: meta.dist.integrity }; bytes = await download(meta.dist.tarball, ARCHIVE_LIMITS.compressed); }
     else if (/^https?:/.test(source)) bytes = await download(source, ARCHIVE_LIMITS.compressed);
-    else if (lstatSync(source).isDirectory()) { bytes = createPackageArchive(folderFiles(source)); expected = { sha256: sha(bytes) }; }
+    else if (lstatSync(source).isDirectory()) { bytes = createPackageArchive(folderFiles(source, expected?.forged)); expected ??= { sha256: sha(bytes) }; }
     else { assert(lstatSync(source).size <= ARCHIVE_LIMITS.compressed, 'Package exceeds compressed size limit'); bytes = readFileSync(source); }
     this.progress('Verifying'); verifyPackageDigest(bytes, expected);
     const files = readPackageArchive(bytes), info = inspectPackage(files); const digest = sha(bytes), id = sha(info.manifest.name).slice(0, 24);
+    if (expected?.forged) this.assertForged(info);
     const prior = this.installed().find(p => p.id === id);
     const dest = join(this.packagesDir, `${id}-${digest.slice(0, 16)}`), stage = join(this.packagesDir, `.stage-${randomUUID()}`);
     if (prior?.sha256 === digest) return prior;

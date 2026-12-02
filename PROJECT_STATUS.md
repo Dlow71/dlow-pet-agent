@@ -1,5 +1,9 @@
 # DLOWAPI：项目进展、实现边界与后续计划
 
+**2026-12-02 M5 进化更新（优先于下文历史阶段描述）**：`feat/pi-sdk-platform` 按 A/B/C 三段交付。A 实现懒加载多模型代理、只读实证的三阶段专家团及 3 个社区精选在线推荐；B 实现 SQLite v5 升级前备份、前台互斥队列、休眠单次合并补偿、定时立即试跑、Host 今日脱敏摘要、待签收技能与 `/learn`；C 实现 `/forge-plugin`、目录/归档/依赖校验、full 模式也强制人工审批、审批 SHA 固定与回合后自动重载。
+
+M5 本机验收范围为 **Windows x64 / Node 22.22.0 / Pi SDK 1.6.1 / Bun 1.3.14 / Electron 44.7.0**：5 个离线包、真实 Host/Runtime/SQLite/文件与命令行为、英文/中文及 390px 界面、原生窗口、NSIS 构建与仓库外成品 Runtime。具体测试数量、提交定位、SHA 和证据见 [M5 超级进化联合交付报告](docs/milestones/m5-final-report.md)。模型上游由本地 SSE fixtures 驱动，社区包已联网安装/加载，未验收其完整多 Agent 业务；不声称真实付费模型效果或固定 30 秒生成时限。macOS/Linux、其他架构、干净 Windows 安装/卸载、正式签名/公证及生产自动升级未在本轮验证。定时任务要求应用运行，技能草稿批准前不参与日常匹配。
+
 **2026-12-02 M4 平台终验更新（优先于下文历史阶段描述）**：`feat/pi-sdk-platform` 已完成 Pi SDK 1.6.1 升舱及 M1–M3 审计修复：非 Git 快照放行与友好提示、宿主旧命名依赖/约定资源兼容和安全重定向、限量 JSON 模型错误脱敏。M4 增加工具分类与来源、可展开 Codemode 脚本、消息 Fork 入口和真实引擎安全状态。Host 独占 SQLite、凭据及信任，Runtime 独占 JSONL；旧 `.json` 只读回退。
 
 本机验证平台为 **Windows x64 / Node 22.22.0 / Bun 1.3.14 / Electron 44.7.0**。类型检查、生产构建、全量行为测试、Electron 宿主测试、真实窗口烟测、未签名 NSIS 构建及打包程序验收详见 [M4 终验与竞赛准备总报告](docs/milestones/m4-final-report.md)。打包 Runtime 和完整程序分别复制到仓库外验证，离线包走实际 Tarball SHA 安装/热加载，MCP 使用真实 stdio 子进程计算；正常退出检查自有 Runtime/MCP PID。

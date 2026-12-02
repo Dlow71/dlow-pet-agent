@@ -182,3 +182,6 @@
     grid-template-columns: 1fr;
   }
 }
+.approval-package { margin: 12px 0; overflow-wrap: anywhere; }
+.approval-package ul, .approval-package pre { max-height: 220px; overflow: auto; }
+.approval-package pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

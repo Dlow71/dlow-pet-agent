@@ -1,4 +1,5 @@
 export const platformUiChinese: Record<string, string> = {
+  'Forge with AI': 'AI 现场造插件', 'Review plugin files and code': '审阅插件文件与代码',
   'Automations': '定时自动任务', 'Reminder sections': '提醒与自动任务', 'Nightly learning': '每晚经验复盘', 'Project daily review': '项目变更巡检与日报',
   'Tasks run while the app is open. Busy tasks wait; missed daily runs merge into one catch-up.': '应用运行期间自动执行；前台忙时排队，错过的每日任务最多合并补偿一次。',
   'Learn every night at 23:00': '每晚 23:00 自动复盘沉淀经验', 'Project report every day at 09:00': '每天 09:00 项目巡检与日报',

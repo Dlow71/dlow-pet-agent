@@ -263,13 +263,16 @@ try {
     settings: { ...changedReasoning.settings, provider: { ...changedReasoning.settings.provider, reasoning: beforeReasoning } }, apiKey: null,
   });
   assert.equal(providerCalls, 0, 'Inspecting controls never calls the model');
-  const catalog = await invoke('marketplace'); assert.equal(catalog.packages.length, 2);
-  for (const item of catalog.packages) {
+  const catalog = await invoke('marketplace');
+  const offline = catalog.packages.filter((item: any) => item.source.startsWith('curated:'));
+  assert.deepEqual(offline.map((item: any) => item.name).sort(), ['dlow-plan-mode', 'dlow-git-checkpoint', 'dlow-expert-panel', 'dlow-skill-learner', 'dlow-plugin-forge'].sort());
+  assert.equal(catalog.packages.filter((item: any) => item.category === 'Community').length, 3);
+  for (const item of offline) {
     const installed = await invoke('marketplace', { action: 'install', source: item.source, confirmed: true });
     assert.equal(installed.sha256, item.sha256);
   }
   const commands = (await invoke('list_commands')).commands;
-  for (const name of ['plan', 'checkpoints', 'rollback']) assert(commands.some((c: any) => c.name === name));
+  for (const name of ['plan', 'checkpoints', 'rollback', 'council', 'contemplate', 'learn', 'forge-plugin']) assert(commands.some((c: any) => c.name === name));
   for (const command of ['/plan', '/plan off', '/checkpoints', '/rollback']) {
     await invoke('send_message', { sessionId: snapshot.activeSessionId, requestId: randomUUID(), message: command });
     const state = await waitSnapshot(s => s.run && !['starting', 'running'].includes(s.run.status)); assert.equal(state.run.status, 'completed', state.run.error); assert.equal(state.pendingExtensionUi.length, 0);
@@ -485,7 +488,7 @@ try {
       packaged: packagedIndex >= 0,
       checks: [
         'real-window',
-        'offline-two-package-SHA-install-and-hot-reload',
+        'offline-five-package-SHA-install-and-hot-reload',
         'non-Git-checkpoint-friendly-commands',
         'message-action-native-session-fork-preserves-source',
         'real-stdio-MCP-actual-sum-42',

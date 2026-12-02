@@ -1,0 +1,1 @@
+{"name":"dlow-plugin-forge","version":"1.0.0","type":"module","description":"Create a plugin and review it before installation / 现场造插件与审批热装","keywords":["pi-package"],"pi":{"extensions":["./index.js"],"skills":["./skills"]}}

@@ -311,6 +311,16 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     { cwd: string; commands: boolean; installDir: string; skillDirs: string[] } | undefined;
   const localExecution =
     !workspace && !!execution && (fullAccess || (input.capabilities as CapabilitySettings)?.local !== false);
+  if (!unattended && (workspace || localExecution)) tools.push({
+    name: 'install_forged_plugin', label: 'Install generated plugin / 安装生成插件',
+    description: 'Request mandatory human approval to install a zero-dependency desktop Pi package from an absolute directory inside the current workspace. Full access never bypasses approval. Resources reload automatically after this turn; do not call reload_resources inside a tool.',
+    parameters: { type: 'object', additionalProperties: false, required: ['directory'], properties: { directory: { type: 'string', maxLength: 4096 } } },
+    executionMode: 'sequential', replay: 'never',
+    execute: async (callId, args, signal) => {
+      const result = await callHost('install_forged_plugin', args, operationId(callId), signal);
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result };
+    },
+  });
   document.usedSkills = [];
   let skillBindings = (input.skills ?? []) as SkillBinding[];
   const activated = new Set<string>();

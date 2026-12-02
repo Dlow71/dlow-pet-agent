@@ -13,7 +13,7 @@
 | 分支 | 技术栈与用途 |
 | --- | --- |
 | `main` | 当前产品主线：Electron、React、独立 Node / Pi Runtime；日常开发与构建以此为准。 |
-| `feat/pi-sdk-platform` | Pi SDK 1.6.1 平台升舱与 M4 终验分支：插件广场、MCP、会话分叉及引擎安全状态；尚未合并发布。 |
+| `feat/pi-sdk-platform` | Pi SDK 1.6.1 平台与 M5 进化分支：三阶段专家团、定时值守、技能签收和审批造插件；等待终审，尚未发布。 |
 | `codex/ui-refresh` | 本轮 Electron 界面和权限修复分支，其成果已纳入 `main`，保留作阶段参考。 |
 | `codex/electron-migration` | Electron 初次迁移完成时的基线，不含后续标签与浏览器授权修复。 |
 | `codex/tauri-preserved-20261201` | 迁移前完整 Tauri 2 / Rust 版本的保留分支，用于旧版对照与维护。 |
@@ -23,6 +23,14 @@
 历史分支不自动同步主线修复；不要将旧 Tauri 的构建、发布或更新配置直接用于 Electron 主线。
 
 ## v0.4 Electron 预览
+
+**2026-12-02 M5 更新**：新增 `/council`（别名 `/contemplate`）三阶段专家团，支持多模型或单模型多角色、只读实证、交叉辩论、首席裁决及实时进度。多供应商只在实际调用时加载凭据，真实模型密钥留在 Host。
+
+“提醒 → 定时自动任务”提供每日/单次任务、夜间复盘与立即试跑。前台忙时排队，休眠错过的每日执行最多合并补偿一次；应用需保持运行。夜间复盘只接收 Host 提供的脱敏摘要，生成技能默认关闭、待审阅签收；`/learn` 支持审阅并编辑当前对话经验。
+
+广场新增“AI 现场造插件”：`/forge-plugin` 使用正常工具生成零依赖 Pi Package，安装前始终逐次人工审批（含 full 模式），校验后安装并在回合结束自动热加载。离线精选现有 `dlow-plan-mode`、`dlow-git-checkpoint`、`dlow-expert-panel`、`dlow-skill-learner`、`dlow-plugin-forge` 共 5 包；3 个社区推荐需联网安装。
+
+M5 的本机 Windows x64 类型检查、行为测试、原生窗口烟测、NSIS 构建及仓库外成品验证见 [M5 超级进化联合交付报告](docs/milestones/m5-final-report.md)。测试使用本地 HTTP/SSE 模拟模型响应，实际运行 Pi、文件/命令、SQLite、安装/重载和 stdio MCP；不等同生产付费模型的输出质量验收。macOS/Linux、其他架构、系统级安装/升级及正式签名未在本轮验证。
 
 **2026-12-02 Pi SDK 平台更新（M4）**：`feat/pi-sdk-platform` 使用完整 Pi SDK **1.6.1**，支持通用扩展弹窗/Widget/状态栏/通知、Slash Commands、Steer/FollowUp、原生 MCP / Tool Search / Codemode。插件广场可离线安装随包的 `dlow-plan-mode` 和 `dlow-git-checkpoint`，也可在线检索 npm `pi-package`；安装校验 Tarball SHA，禁止生命周期脚本。没有 npm/git 也能安装自包含包；Git 快照的实际使用需要 Git，非 Git 目录仍可正常编辑和执行命令。外部依赖包需要本机 Bun/npm 或预打包版本。
 

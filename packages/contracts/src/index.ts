@@ -137,8 +137,9 @@ export interface Asset {
 export interface Approval {
   id: string;
   runId: string;
-  capability: CapabilityId;
+  capability: CapabilityId | 'plugins';
   summary: string;
+  plugin?: { name: string; version: string; files: string[]; compatibility: string; permissions: string[]; preview: string };
   createdAt: number;
   once?: boolean;
 }

@@ -41,6 +41,8 @@ const host = new Host(data, resolve(process.argv[2] ?? 'apps/desktop/resources')
 const until = async (predicate: () => boolean) => { const end = Date.now() + 20000; while (!predicate()) { if (Date.now() > end) throw Error('Automation timeout: ' + JSON.stringify({ run: host.run, automations: host.automations.list(), runs: host.automations.runs(), ui: host.snapshot().pendingExtensionUi })); await new Promise(r => setTimeout(r, 10)); } };
 try {
   await host.command('save_settings', { settings: { ...host.snapshot().settings, accessMode: 'full', provider: { ...host.snapshot().settings.provider, baseUrl: `http://127.0.0.1:${(server.address() as any).port}/v1`, model: 'fixture' }, capabilities: { local: true, office: true, browser: false, computer: false, subagents: false, canvas: false } }, apiKey: 'AUTOMATION_HOST_PRIVATE_KEY' });
+  await host.command('set_access_mode', { mode: 'full', confirmed: true });
+  assert.equal(host.settings.get().accessMode, 'full');
   const sessionId = host.snapshot().activeSessionId; await host.command('choose_workspace', { sessionId });
   await host.command('marketplace', { action: 'install', source: 'curated:dlow-skill-learner', confirmed: true });
   await host.command('send_message', { sessionId, requestId: randomUUID(), message: 'Remember my reusable correction. password=fixture-private-password' }); await until(() => !host.mainBusy());

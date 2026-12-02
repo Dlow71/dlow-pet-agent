@@ -2135,6 +2135,7 @@ html[data-view='pet'] .error-toast {
 }
 .approval-body {
   min-width: 0;
+  min-width: 0;
 }
 .approval-body h3 {
   font-size: 0.866667rem;

@@ -4,8 +4,8 @@ import { McpConfig } from './mcp-config';
 import { Marketplace } from './marketplace';
 import { Automations, todayDigest, redactDigest, boundedText } from './automations';
 import { EventEmitter } from 'node:events';
-import { readFileSync, realpathSync } from 'node:fs';
-import { join, basename, relative, isAbsolute } from 'node:path';
+import { readFileSync, realpathSync, lstatSync } from 'node:fs';
+import { join, basename, relative, isAbsolute, resolve, parse } from 'node:path';
 import type {
   Approval,
   DomainEvent,
@@ -118,6 +118,8 @@ export class Host extends EventEmitter {
   readonly automations: Automations;
   private automationRun?: { id: string; runId: string; sessionId: string };
   private reviewedSkillContent = new Map<string, string>();
+  private pendingResourceReload = false;
+  private resourceReload?: Promise<void>;
   private marketplaceProgress = '';
   private pendingExtensionUi = new Map<string, { request: ExtensionUiRequestMessage; timer: ReturnType<typeof setTimeout> }>();
   private trustRequests = new Map<string, { request: ProjectTrustRequest; settle: (value: boolean) => void }>();
@@ -195,7 +197,7 @@ export class Host extends EventEmitter {
     return this.run !== null && ['starting', 'running'].includes(this.run.status);
   }
   busy() {
-    return !!this.automationRun || this.mainBusy() || this.sideChat?.running === true;
+    return !!this.automationRun || this.pendingResourceReload || !!this.resourceReload || this.mainBusy() || this.sideChat?.running === true;
   }
   private idle() {
     assert(!this.updating, 'The application is restarting to install an update');
@@ -316,6 +318,12 @@ export class Host extends EventEmitter {
       this.run!.error = typeof e.payload.error === 'string' ? e.payload.error : undefined;
       this.persistRun();
       this.runtime.status.state = 'ready';
+      if (this.pendingResourceReload && !this.resourceReload) {
+        // Let the Runtime finish run.finally before issuing the next stdio request.
+        this.resourceReload = this.reloadForgedResources(e.sessionId!).finally(() => {
+          this.pendingResourceReload = false; this.resourceReload = undefined; this.changed();
+        });
+      }
     }
     this.emit('domain-event', e);
     if (!['message.delta', 'tool.progress', 'context.updated'].includes(e.type)) this.changed();
@@ -356,6 +364,7 @@ export class Host extends EventEmitter {
     capability: Approval['capability'],
     scope: string,
     summary: string,
+    plugin?: Approval['plugin'],
   ) {
     assert(!this.automationRun, 'Unattended automation cannot wait for interactive approval');
     this.identity(request);
@@ -377,6 +386,7 @@ export class Host extends EventEmitter {
           runId: request.runId,
           capability,
           summary: summary.slice(0, 1000),
+          ...(plugin ? { plugin } : {}),
           createdAt: Date.now(),
           once: scope.startsWith('action:'),
         },
@@ -390,7 +400,7 @@ export class Host extends EventEmitter {
     });
     this.identity(request);
     assert(allowed, 'Permission denied or expired; no permission was granted');
-    this.capability(capability);
+    if (capability !== 'plugins') this.capability(capability);
   }
   async tool(request: any): Promise<any> {
     if (request.name === 'open_external_url') { assert(!this.automationRun, 'Unattended automation cannot open external URLs'); return this.openExternal(request.args?.url); }
@@ -398,6 +408,18 @@ export class Host extends EventEmitter {
       args = request.args ?? {};
     if (this.automationRun) assert(['stage_learned_skill', 'reload_skills', 'read_asset', 'create_artifact'].includes(request.name), 'Unattended operation requires human review and was denied immediately');
     switch (request.name) {
+      case 'install_forged_plugin': {
+        const workspace = this.store.workspace(run.sessionId);
+        assert(workspace || this.settings.get().capabilities.local !== false, 'Enable local file tools before forging plugins');
+        const directory = this.forgedDirectory(args.directory, run.sessionId);
+        const inspected = this.marketplace.inspectFolder(directory);
+        await this.approval(request, 'plugins', `action:plugin-install:${uuid()}`,
+          `安装插件需本次人工批准 / Approve this plugin installation: ${inspected.name} ${inspected.version}`, inspected);
+        assert(this.forgedDirectory(args.directory, run.sessionId) === directory, 'Plugin directory changed after review');
+        const installed = await this.marketplace.install(directory, { sha256: inspected.sha256, forged: true });
+        this.pendingResourceReload = true; this.changed();
+        return { installed: true, name: installed.name, sha256: installed.sha256, reload: 'after-turn', message: '已安装，回合结束后自动加载 / Installed; resources load automatically after this turn' };
+      }
       case 'stage_learned_skill': {
         const reviewed = !this.automationRun && this.reviewedSkillContent.get(run.id) === hash(String(args.content));
         const result = await this.skills.stage(args, reviewed, value => this.credentials.redact(value));
@@ -587,11 +609,47 @@ export class Host extends EventEmitter {
         throw new Error('This tool is not available in this product');
     }
   }
+  private forgedDirectory(value: unknown, sessionId: string) {
+    const source = text(value, 4096, 'Plugin directory');
+    assert(isAbsolute(source) && lstatSync(source).isDirectory() && !lstatSync(source).isSymbolicLink(), 'Use a real absolute plugin directory');
+    const directory = realpathSync(source), workspace = this.store.workspace(sessionId);
+    const within = (root: string, path: string, allowRoot = false) => {
+      const rel = relative(root, path); return (allowRoot || !!rel) && rel !== '..' && !rel.startsWith('..\\') && !rel.startsWith('../') && !isAbsolute(rel);
+    };
+    const agentWorkspace = realpathSync(join(this.dataDir, 'agent-workspace'));
+    assert((workspace && within(realpathSync(workspace.root), directory) || within(agentWorkspace, directory)) && directory !== parse(directory).root, 'Plugin directory must stay inside the current workspace');
+    const privateRoot = realpathSync(this.dataDir);
+    assert(!within(privateRoot, directory, true) || within(agentWorkspace, directory), 'Application private directories are forbidden');
+    for (const root of [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean) as string[])
+      assert(!within(resolve(root), directory, true), 'System directories are forbidden');
+    assert(!relative(workspace?.root ?? agentWorkspace, directory).split(/[\\/]/).some(p => p === '.git'), 'Git metadata is forbidden');
+    return directory;
+  }
+  private async reloadForgedResources(sessionId: string) {
+    try {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const settings = this.settings.get(), workspace = this.store.workspace(sessionId);
+      const trusted = workspace ? await this.projectTrust.decision(workspace.root) === true : false;
+      this.marketplaceProgress = 'Reloading';
+      await this.runtime.request('reload_resources', { cwd: workspace?.root ?? this.skills.execution(settings, null).cwd, projectTrusted: trusted, skills: this.trustedSkills(settings, workspace, trusted) });
+      this.marketplaceProgress = 'Ready';
+      this.extensionUi.notifications.push({ id: uuid(), message: '插件已加载，新命令可立即使用 / Plugin loaded; new commands are ready', notifyType: 'info', createdAt: Date.now() });
+    } catch (error) {
+      this.marketplaceProgress = 'Reload failed';
+      this.extensionUi.diagnostics.push({ message: `插件已安装但加载失败 / Plugin installed but reload failed: ${boundedText(await this.credentials.redact(errorText(error)), 500)}` });
+    }
+  }
   async command(name: string, args: any = {}, owner?: number): Promise<any> {
     assert(!this.closed, 'The application is closing');
     assert(HOST_COMMANDS.has(name), 'Unknown desktop command');
     assert(args && typeof args === 'object' && !Array.isArray(args), 'Invalid command arguments');
     if (name === 'get_snapshot') return this.snapshot();
+    // Network checks and downloads must not hold task/settings admission.
+    // Installation acquires it only for the final idle check and data backup.
+    if (['get_update_status', 'check_update', 'download_update', 'install_update'].includes(name)) {
+      assert(!this.updating || name === 'get_update_status', 'The application is restarting to install an update');
+      return this.native.dispatch(name, args, owner);
+    }
     // Responses must bypass the admission queue: the command holding it may await this UI.
     if (name === 'resolve_extension_ui') {
       const pending = this.pendingExtensionUi.get(id(args.id));
@@ -1095,6 +1153,7 @@ export class Host extends EventEmitter {
       return prior;
     }
     assert(!this.mainBusy(), 'Another task is running. Wait or stop it first.');
+    assert(!this.pendingResourceReload && !this.resourceReload, 'Plugin resources are reloading. Try again shortly.');
     const settings = this.settings.get(),
       workspace = this.store.workspace(sessionId);
     const projectTrusted = workspace ? automation ? await this.projectTrust.decision(workspace.root) === true : await this.ensureProjectTrust(workspace.root) : false;

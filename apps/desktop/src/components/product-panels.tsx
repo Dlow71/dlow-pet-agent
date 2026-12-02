@@ -245,6 +245,11 @@ export function ApprovalCards({ host }: { host: Host }) {
           <div className="approval-body">
             <h3>{t('This task needs your permission')}</h3>
             <p>{approval.summary}</p>
+            {approval.plugin && <details className="approval-package" open><summary>{t('Review plugin files and code')}</summary>
+              <p>{approval.plugin.compatibility} · {approval.plugin.permissions.map(p => t(p)).join(' · ')}</p>
+              <ul>{approval.plugin.files.map(file => <li key={file}>{file}</li>)}</ul>
+              <pre>{approval.plugin.preview}</pre>
+            </details>}
             <small>
               {t(
                 approval.once
