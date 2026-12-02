@@ -23,7 +23,7 @@ async function fixture() {
     },
   };
   const tokens: any[] = [];
-  const stats = { keyRequests: 0, failCatalogue: false };
+  const stats = { keyRequests: 0, failCatalogue: false, platform: false };
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
@@ -42,7 +42,39 @@ async function fixture() {
     else {
       assert([8, 9].includes(uid));
       assert.equal(req.headers.cookie, `session=fixture-${uid}`);
-      if (u.pathname === '/api/user/self/groups') {
+      if (u.pathname === '/api/user/self/platform') {
+        if (!stats.platform) {
+          res.statusCode = 404;
+          res.end('{}');
+          return;
+        }
+        value = {
+          version: 1,
+          groups: [
+            {
+              id: 'alpha',
+              name: 'Alpha',
+              capabilities: ['text', 'image'],
+              models: [
+                { id: 'gpt-6.1-sol', capabilities: ['text'] },
+                { id: 'vision-chat', capabilities: ['text'] },
+                { id: 'gpt-image-2.6', capabilities: ['image'] },
+              ],
+            },
+            {
+              id: 'beta',
+              name: 'Beta',
+              capabilities: ['image'],
+              models: [{ id: 'gpt-image-2.6', capabilities: ['image'] }],
+            },
+          ],
+          defaults: {
+            text: { group: 'alpha', model: 'vision-chat' },
+            image: { group: 'beta', model: 'gpt-image-2.6' },
+          },
+        };
+      } else if (u.pathname === '/api/pricing') value = [];
+      else if (u.pathname === '/api/user/self/groups') {
         if (stats.failCatalogue) {
           res.end(JSON.stringify({ success: false }));
           return;
@@ -185,6 +217,38 @@ test('account switch disconnects old credentials even on a failed catalogue and 
     await account.logout(settings);
     assert.equal(settings.get().provider.providerId, manual.id);
     assert.equal(await credentials.load(settings.get().provider), 'sk-fixture-manual');
+  } finally {
+    await f.close();
+  }
+});
+
+test('platform directory filters pure generation suppliers, preserves vision chat and removes obsolete imported keys', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    await f.account.setupAgent(f.settings);
+    const before = f.settings.get();
+    const oldImage = before.modelProviders![1];
+    f.stats.platform = true;
+    await f.account.setupAgent(f.settings);
+    const next = f.settings.get();
+    assert.equal(next.modelProviders!.length, 1);
+    assert.deepEqual(
+      next.modelProviders![0].models.map((m) => m.id),
+      ['gpt-6.1-sol', 'vision-chat'],
+    );
+    await assert.rejects(
+      f.credentials.load({ ...before.provider, providerId: oldImage.id }),
+      /Configure your API key/,
+    );
+    await f.account.logout(f.settings);
+    await f.login();
+    await f.account.setupAgent(f.settings);
+    assert.equal(
+      f.settings.get().provider.model,
+      'vision-chat',
+      'Fresh connection uses the account-authorized recommendation',
+    );
   } finally {
     await f.close();
   }

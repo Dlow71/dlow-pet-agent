@@ -14,7 +14,7 @@ import { Vault, MAX_BYTES, mime } from './vault';
 import { Worker } from './runtime';
 import { Skills } from './skills';
 import { Account, fetchJson, providerUsage } from './account';
-import { assert, id, Serial, text, uuid, errorText, atomicWrite } from './util';
+import { assert, id, Serial, text, uuid, errorText, atomicWrite, hash } from './util';
 
 export const HOST_COMMANDS = new Set([
   'get_snapshot',
@@ -44,6 +44,9 @@ export const HOST_COMMANDS = new Set([
   'account_connect',
   'account_refresh',
   'account_setup_agent',
+  'account_open_canvas',
+  'canvas_state',
+  'canvas_layout',
   'account_logout',
   'provider_usage',
   'preview_asset',
@@ -220,7 +223,7 @@ export class Host extends EventEmitter {
     this.changed();
   }
   private capability(name: string) {
-    assert(['office', 'browser', 'computer'].includes(name), 'Unknown capability');
+    assert(['office', 'browser', 'computer', 'canvas'].includes(name), 'Unknown capability');
     assert(
       (this.settings.get().capabilities as any)[name] === true,
       `Enable the ${name} capability in Settings first`,
@@ -302,6 +305,79 @@ export class Host extends EventEmitter {
         );
         this.identity(request);
         return result;
+      }
+      case 'canvas_tool': {
+        this.capability('canvas');
+        assert(this.account.view.status === 'signed_in', 'Sign in to connect Canvas');
+        assert(
+          [
+            'workbench_image_get_config',
+            'workbench_image_generate',
+            'generation_get_status',
+          ].includes(args.name),
+          'Unsupported Canvas tool',
+        );
+        assert(
+          args.input && typeof args.input === 'object' && !Array.isArray(args.input),
+          'Invalid Canvas tool input',
+        );
+        if (args.name === 'workbench_image_generate') {
+          text(args.input.prompt, 8000, 'Image prompt');
+          assert(
+            args.input.count == null ||
+              (Number.isInteger(args.input.count) &&
+                args.input.count >= 1 &&
+                args.input.count <= 4),
+            'Choose between 1 and 4 images',
+          );
+        }
+        const canvasState = await this.native.dispatch('canvas_state', {});
+        if (!canvasState.connected) {
+          const connection = await this.account.canvasLogin();
+          this.identity(request);
+          await this.native.dispatch('canvas_connect', { connection, theme: 'light' });
+        }
+        let result = await this.native.dispatch('canvas_tool', args);
+        if (args.name === 'workbench_image_get_config')
+          result = { ...result, countRange: { min: 1, max: 4 } };
+        if (args.name === 'generation_get_status') {
+          const wait = args.input.waitSeconds ?? 5;
+          assert(
+            Number.isInteger(wait) && wait >= 0 && wait <= 15,
+            'Canvas status wait must be between 0 and 15 seconds',
+          );
+          const deadline = Date.now() + wait * 1000;
+          while (
+            Date.now() < deadline &&
+            (result.tasks ?? []).some(
+              (task: any) => task.status === 'queued' || task.status === 'running',
+            )
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            this.identity(request);
+            result = await this.native.dispatch('canvas_tool', args);
+          }
+        }
+        this.identity(request);
+        const assets = [];
+        if (args.name === 'generation_get_status')
+          for (const task of (result.tasks ?? []).slice(0, 1)) {
+            if (task.status !== 'succeeded' || task.id !== args.input.taskId) continue;
+            for (const output of (task.outputs ?? []).slice(0, 4)) {
+              const file = await this.native.dispatch('canvas_file', { key: output.storageKey });
+              this.identity(request);
+              assets.push(
+                this.vault.create(
+                  run.sessionId,
+                  'canvas-' + hash(output.storageKey).slice(0, 12) + '.' + file.extension,
+                  'artifact',
+                  decode(file.dataBase64),
+                  'canvas:' + run.id + ':' + hash(output.storageKey),
+                ),
+              );
+            }
+          }
+        return { ...result, assets };
       }
       case 'check_capability':
         this.capability(args.capability);
@@ -401,6 +477,7 @@ export class Host extends EventEmitter {
         'account_verify',
         'account_connect',
         'account_setup_agent',
+        'account_open_canvas',
         'account_logout',
       ].includes(name);
       if (configuring) this.pendingChanges++;
@@ -412,12 +489,14 @@ export class Host extends EventEmitter {
             let result;
             switch (name) {
               case 'account_login':
+                await this.native.dispatch('canvas_clear', {}, owner);
                 result = await this.account.login(args.baseUrl, args.username, args.password);
                 break;
               case 'account_verify':
                 result = await this.account.verify(args.code);
                 break;
               case 'account_connect':
+                await this.native.dispatch('canvas_clear', {}, owner);
                 result = await this.account.connect(args.baseUrl, args.userId, args.accessToken);
                 break;
               case 'account_setup_agent':
@@ -426,7 +505,17 @@ export class Host extends EventEmitter {
               case 'account_refresh':
                 result = await this.account.refresh();
                 break;
+              case 'account_open_canvas': {
+                const connection = await this.account.canvasLogin();
+                result = await this.native.dispatch(
+                  'canvas_connect',
+                  { connection, theme: args.theme },
+                  owner,
+                );
+                break;
+              }
               case 'account_logout':
+                await this.native.dispatch('canvas_clear', {}, owner);
                 result = await this.account.logout(this.settings);
             }
             if (
@@ -642,7 +731,7 @@ export class Host extends EventEmitter {
           case 'preview_asset': {
             const a = this.vault.get(args.id),
               value = this.vault.read(args.id, a.sessionId),
-              type = mime(a.extension);
+              type = a.extension === 'gif' ? 'image/gif' : mime(a.extension);
             if (type)
               return {
                 type: 'image',

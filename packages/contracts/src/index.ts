@@ -1,8 +1,9 @@
 export const PROTOCOL_VERSION = 1;
 
 export type PetState = 'idle' | 'thinking' | 'working' | 'attention' | 'happy' | 'error';
-export type CapabilityId = 'office' | 'browser' | 'computer';
+export type CapabilityId = 'office' | 'browser' | 'computer' | 'canvas';
 export type CapabilitySettings = Record<'office' | 'browser', boolean> & {
+  canvas?: boolean;
   computer?: boolean;
   local?: boolean;
   subagents?: boolean;

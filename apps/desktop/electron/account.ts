@@ -1,10 +1,11 @@
+import { parsePlatformCatalog, legacyChatModel, type PlatformCatalog } from './platform';
 import type {
   AccountView,
   ProviderSettings,
   ModelProvider,
 } from '../../../packages/contracts/src/index';
 import { Keychain, type SecretStore, Credentials } from './credentials';
-import { accountBase, assert, Serial, text, hash } from './util';
+import { accountBase, assert, Serial, text, hash, uuid } from './util';
 import type { SettingsStore } from './settings';
 type Credential = {
   base_url: string;
@@ -276,6 +277,82 @@ export class Account {
         supplier: state.provider.providerName,
       };
   }
+  private async platformCatalogue(): Promise<PlatformCatalog | null> {
+    const c = this.credential;
+    assert(c, 'Sign in to connect your models');
+    const response = await fetch(c.base_url + '/api/user/self/platform', {
+      headers: this.accountHeaders(),
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+    });
+    if (response.status === 404 || response.status === 405) return null;
+    assert(response.ok, 'Cannot load platform capabilities');
+    const raw = await response.text();
+    assert(raw.length <= 4 * 1024 * 1024, 'Platform response too large');
+    return parsePlatformCatalog(data(JSON.parse(raw)));
+  }
+  private accountHeaders(): Record<string, string> {
+    const c = this.credential!;
+    return {
+      'New-Api-User': String(c.user_id),
+      ...(c.cookie ? { Cookie: c.cookie } : {}),
+      ...(c.access_token ? { Authorization: `Bearer ${c.access_token}` } : {}),
+    };
+  }
+  canvasLogin() {
+    return this.serial.run(async () => {
+      if (!this.credential) {
+        const saved = await this.secrets.read('newapi-account');
+        assert(saved, 'Sign in to connect Canvas');
+        this.credential = JSON.parse(saved);
+      }
+      const c = this.credential!;
+      const catalog = await this.platformCatalogue();
+      assert(
+        catalog?.canvas_url,
+        'Canvas connection is not available. Update the platform service or sign in.',
+      );
+      const verifier = hash(uuid() + uuid());
+      const issued = data(
+        await fetchJson(c.base_url + '/api/user/self/platform/canvas-ticket', {
+          method: 'POST',
+          headers: { ...this.accountHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ challenge: hash(verifier) }),
+        }),
+      );
+      assert(
+        issued?.canvas_url === catalog.canvas_url &&
+          typeof issued.ticket === 'string' &&
+          /^[a-f0-9]{64}$/.test(issued.ticket),
+        'Invalid Canvas connection ticket',
+      );
+      const response = await fetch(catalog.canvas_url + '/api/auth/platform', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket: issued.ticket, verifier }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(30000),
+      });
+      assert(response.ok, 'Could not connect Canvas. Retry the connection.');
+      const raw = await response.text();
+      assert(raw.length <= 1048576, 'Invalid Canvas response');
+      const result = data(JSON.parse(raw));
+      assert(
+        result?.user?.newapi_user_id === c.user_id && result.configured === true,
+        'Canvas account identity did not match',
+      );
+      const cookie = response.headers
+        .getSetCookie()
+        .map((value) => value.split(';')[0])
+        .find((value) => value.startsWith('ai_canvas_session='));
+      assert(cookie && cookie.length < 8192, 'Canvas did not establish a session');
+      return {
+        origin: catalog.canvas_url,
+        cookie: cookie.slice('ai_canvas_session='.length),
+        userId: c.user_id,
+      };
+    });
+  }
   private async disconnectModels(settings: SettingsStore) {
     const ids: string[] = JSON.parse(settings.store.get('newapi-managed-providers') ?? '[]');
     if (!ids.length) return;
@@ -338,8 +415,29 @@ export class Account {
               ...(body === undefined ? {} : { body: JSON.stringify(body) }),
             }),
           );
-        const groupReply = await fetchJson(c.base_url + '/api/user/self/groups', { headers });
+        const platform = await this.platformCatalogue();
+        const groupReply = platform
+          ? {
+              success: true,
+              data: Object.fromEntries(
+                platform.groups.map((g) => [g.id, { display_name: g.name }]),
+              ),
+              order: platform.groups.map((g) => g.id),
+            }
+          : await fetchJson(c.base_url + '/api/user/self/groups', { headers });
         const groups = data(groupReply);
+        const legacyEndpoints = new Map<string, string[]>();
+        if (!platform) {
+          try {
+            const pricing = await fetchJson(c.base_url + '/api/pricing', { headers });
+            for (const m of pricing.data ?? [])
+              if (typeof m.model_name === 'string' && Array.isArray(m.supported_endpoint_types))
+                legacyEndpoints.set(m.model_name, m.supported_endpoint_types);
+          } catch {
+            /* Older gateways retain the narrow family compatibility filter. */
+          }
+        }
+
         assert(
           groups && typeof groups === 'object' && !Array.isArray(groups),
           'Invalid model supplier catalogue',
@@ -375,7 +473,20 @@ export class Account {
         }
         for (const group of ordered) {
           text(group, 100, 'Supplier');
-          const ids = await request('/api/user/models?group=' + encodeURIComponent(group));
+          const listed = platform
+            ? platform.groups
+                .find((g) => g.id === group)!
+                .models.filter((m) => m.capabilities.includes('text'))
+                .map((m) => m.id)
+            : await request('/api/user/models?group=' + encodeURIComponent(group));
+          const ids = Array.isArray(listed)
+            ? listed.filter(
+                (id: unknown) =>
+                  typeof id === 'string' &&
+                  (platform || legacyChatModel(id, legacyEndpoints.get(id))),
+              )
+            : listed;
+          if (Array.isArray(ids) && ids.length === 0) continue;
           assert(
             Array.isArray(ids) &&
               ids.length <= 2000 &&
@@ -469,18 +580,37 @@ export class Account {
         const usable = imported.filter((p) => p.models.length > 0);
         assert(usable.length, 'No available models');
         const current =
-          settings.store.get('newapi-managed-account') === identity
+          settings.store.get('newapi-managed-account') === identity &&
+          old.provider.enabled !== false &&
+          old.provider.hasApiKey
             ? usable.find(
                 (p) =>
                   p.id === old.provider.providerId &&
                   p.models.some((m) => m.id === old.provider.model),
               )
             : undefined;
+        const recommendation = platform?.defaults.text;
+        const recommended = recommendation
+          ? usable.find(
+              (p) =>
+                p.id ===
+                  (() => {
+                    const digest = hash(`${c.base_url}\n${c.user_id}\n${recommendation.group}`);
+                    return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
+                  })() && p.models.some((m) => m.id === recommendation.model),
+            )
+          : undefined;
         const preferred =
-          current ?? usable.find((p) => p.models.some((m) => m.id === 'gpt-6.1-sol')) ?? usable[0];
+          current ??
+          recommended ??
+          usable.find((p) => p.models.some((m) => m.id === 'gpt-6.1-sol')) ??
+          usable[0];
         const selectedModel =
-          preferred.models.find((m) => m.id === (current ? old.provider.model : 'gpt-6.1-sol')) ??
-          preferred.models[0];
+          preferred.models.find(
+            (m) =>
+              m.id ===
+              (current ? old.provider.model : recommended ? recommendation!.model : 'gpt-6.1-sol'),
+          ) ?? preferred.models[0];
         const previousIds: string[] = JSON.parse(
           settings.store.get('newapi-managed-providers') ?? '[]',
         );
@@ -510,6 +640,14 @@ export class Account {
           undefined,
           keys,
         );
+        for (const p of old.modelProviders!.filter(
+          (p) => previousIds.includes(p.id) && p.hasApiKey && !imported.some((i) => i.id === p.id),
+        ))
+          await settings.credentials.removeProvider({
+            baseUrl: p.baseUrl,
+            keyStorage: p.keyStorage,
+            providerId: p.id,
+          });
         settings.store.set('newapi-managed-providers', JSON.stringify(imported.map((p) => p.id)));
         settings.store.set('newapi-managed-account', identity);
         settings.store.set('newapi-token-ids', JSON.stringify(tokenIds));

@@ -53,13 +53,15 @@ export class Vault {
     assert(
       ['txt', 'md', 'csv', 'json', 'docx', 'xlsx', 'pptx', 'png', 'jpg', 'jpeg', 'webp'].includes(
         extension,
-      ),
+      ) ||
+        (kind === 'artifact' && extension === 'gif'),
       'Unsupported file type',
     );
     const starts = (v: number[] | string) =>
       bytes.subarray(0, Buffer.from(v as any).length).equals(Buffer.from(v as any));
     if (['docx', 'xlsx', 'pptx'].includes(extension))
       assert(starts([80, 75, 3, 4]), 'Invalid Office Open XML file');
+    if (extension === 'gif') assert(starts('GIF87a') || starts('GIF89a'), 'Invalid GIF image');
     if (extension === 'png') assert(starts([137, 80, 78, 71, 13, 10, 26, 10]), 'Invalid PNG image');
     if (['jpg', 'jpeg'].includes(extension)) assert(starts([255, 216, 255]), 'Invalid JPEG image');
     if (extension === 'webp')

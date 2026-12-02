@@ -1,3 +1,5 @@
+import { CanvasWorkspacePanel } from './components/canvas-workspace';
+import './components/canvas-workspace.css';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -66,12 +68,13 @@ import { NewSideTab, SidePanelLauncher, sidePanelTools, type SidePanelKind } fro
 import './components/side-panel.css';
 
 type Tab =
-  'overview' | 'chat' | 'workspace' | 'files' | 'account' | 'reminders' | 'appearance' | 'settings';
+  'overview' | 'chat' | 'workspace' | 'files' | 'canvas' | 'account' | 'reminders' | 'appearance' | 'settings';
 const navigation = [
   { id: 'overview', label: 'Overview', icon: Home },
   { id: 'chat', label: 'Conversations', icon: MessageCircle },
   { id: 'workspace', label: 'Workspace', icon: FolderCode },
   { id: 'files', label: 'Files', icon: Files },
+  { id: 'canvas', label: 'Create', icon: Sparkles },
   { id: 'account', label: 'Account', icon: UserRound },
   { id: 'reminders', label: 'Reminders', icon: Bell },
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -346,7 +349,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             <div className="session-pane">
               <WorkspaceNavigation
                 shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
-                {navigation.slice(1, 4).map((item) => (
+                {navigation.slice(1, 5).map((item) => (
                   <button
                     key={item.id}
                     className={`rail-button ${tab === item.id ? 'active' : ''}`}
@@ -371,7 +374,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               <button className="rail-brand rail-button" aria-current={tab === 'overview' ? 'page' : undefined} aria-label={t('Overview')} onClick={() => navigate('overview')}>
                 <Home size={17}/>
               </button>
-              {navigation.slice(4).map((item) => (
+              {navigation.slice(5).map((item) => (
                 <button
                   key={item.id}
                   className={`rail-button ${tab === item.id ? 'active' : ''}`}
@@ -464,6 +467,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           <div className="workbench-body">
           <main className={`page page-${tab}`}>
             {tab !== 'chat' && <ApprovalCards host={host} />}
+            <CanvasWorkspacePanel host={host} visible={tab==='canvas'&&!settingsCategory&&!reminderOpen&&!previewFile} onSignIn={()=>navigate('account')}/>
             {tab === 'overview' && (
               <>
                 <div className="page-intro">

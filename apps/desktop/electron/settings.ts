@@ -71,7 +71,7 @@ const defaults: Settings = {
   reducedMotion: false,
   language: 'zh',
   activeSkin: 'dlow.white-bear',
-  capabilities: { office: true, browser: true, computer: false, local: true, subagents: true },
+  capabilities: { office: true, browser: true, canvas: true, computer: false, local: true, subagents: true },
 };
 export class SettingsStore {
   constructor(
@@ -221,6 +221,7 @@ export class SettingsStore {
         office: input.capabilities?.office !== false,
         browser: input.capabilities?.browser !== false,
         computer: input.capabilities?.computer === true,
+        canvas: input.capabilities?.canvas !== false,
         local: input.capabilities?.local !== false,
         subagents: input.capabilities?.subagents !== false,
       },

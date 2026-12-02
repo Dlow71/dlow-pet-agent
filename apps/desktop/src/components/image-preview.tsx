@@ -5,7 +5,7 @@ import type { Asset } from '@dlow-pet/contracts';
 import type { Host } from '../use-host';
 import './attachments.css';
 
-export const isImageAsset = (asset: Asset) => /^(png|jpe?g|webp)$/i.test(asset.extension);
+export const isImageAsset = (asset: Asset) => /^(png|jpe?g|webp|gif)$/i.test(asset.extension);
 
 export function ImagePreview({
   host,

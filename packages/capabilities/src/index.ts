@@ -33,7 +33,11 @@ export function createCapabilities(context: CapabilityContext): {
 } {
   const browser = context.browser ?? new ManagedBrowser(context.callHost);
   const plugins: CapabilityPlugin[] = [];
-  const register = (capability: CapabilityId, tools: AgentTool[], load?: CapabilityPlugin['load']) => {
+  const register = (
+    capability: CapabilityId,
+    tools: AgentTool[],
+    load?: CapabilityPlugin['load'],
+  ) => {
     if (!context.enabled[capability]) return;
     const guard = (tool: AgentTool): AgentTool => ({
       ...tool,
@@ -289,6 +293,70 @@ export function createCapabilities(context: CapabilityContext): {
         await browser.dispose();
         return receipt({ closed: true });
       },
+    },
+  ]);
+  register('canvas', [
+    {
+      name: 'canvas_image_config',
+      label: 'Read Canvas image options',
+      description:
+        'Read the actual model, size and quality choices from the connected Canvas creative workspace. The user must first connect Canvas in the app.',
+      parameters: object({}),
+      execute: async (_id, _args, signal) =>
+        receipt(
+          await context.callHost(
+            'canvas_tool',
+            { name: 'workbench_image_get_config', input: {} },
+            signal,
+          ),
+        ),
+    },
+    {
+      name: 'canvas_generate_image',
+      label: 'Generate an image in Canvas',
+      description:
+        'Submit an image task to the connected Canvas workspace. Use canvas_image_config first. Submission returns a taskId; it is not completion. Poll canvas_generation_status and report actual success or failure.',
+      parameters: object(
+        {
+          prompt: { type: 'string', maxLength: 8000 },
+          model: string,
+          size: string,
+          quality: string,
+          count: { type: 'integer', minimum: 1, maximum: 4 },
+          imageOutputFormat: { type: 'string', enum: ['png', 'gif'] },
+        },
+        ['prompt'],
+      ),
+      replay: 'never',
+      execute: async (_id, args, signal) =>
+        receipt(
+          await context.callHost(
+            'canvas_tool',
+            { name: 'workbench_image_generate', input: args as Record<string, unknown> },
+            signal,
+          ),
+        ),
+    },
+    {
+      name: 'canvas_generation_status',
+      label: 'Check Canvas task results',
+      description:
+        'Check the actual status of a Canvas image task, waiting up to 5 seconds by default (0–15 seconds supported). Successful stored image results are imported as real artifacts into this conversation. Do not claim a queued or running task has finished.',
+      parameters: object(
+        { taskId: string, waitSeconds: { type: 'integer', minimum: 0, maximum: 15 } },
+        ['taskId'],
+      ),
+      execute: async (_id, args, signal) =>
+        receipt(
+          await context.callHost(
+            'canvas_tool',
+            {
+              name: 'generation_get_status',
+              input: { ...(args as object), scope: 'image', limit: 1 },
+            },
+            signal,
+          ),
+        ),
     },
   ]);
   register('computer', [], (signal) => loadComputerTools(context.callHost, signal));

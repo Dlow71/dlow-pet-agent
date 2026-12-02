@@ -273,6 +273,17 @@ test('immutable asset copies enforce signatures, session scope, path containment
     );
     for (const name of ['../escape.txt', 'CON.txt', 'bad.png'])
       assert.throws(() => vault.create(session, name, 'artifact', Buffer.from('invalid')));
+    const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    const generated = vault.create(session, 'canvas.gif', 'artifact', gif);
+    assert.equal(vault.read(generated.id, session).asset.extension, 'gif');
+    assert.throws(
+      () => vault.create(session, 'attachment.gif', 'attachment', gif),
+      /Unsupported file type/,
+    );
+    assert.throws(
+      () => vault.create(session, 'bad.gif', 'artifact', Buffer.from('not a gif')),
+      /Invalid GIF/,
+    );
     writeFileSync(vault.path(a.id), 'changed');
     assert.throws(() => vault.read(a.id, session), /changed/);
   } finally {
@@ -322,17 +333,34 @@ test('full access pre-authorizes enabled browser tools and reverting restores ap
     await host.command('set_access_mode', { mode: 'full' });
     const startRun = () => {
       host.run = { id: uuid(), sessionId: host.store.get('activeSessionId')!, status: 'running' };
-      return { runId: host.run.id, sessionId: host.run.sessionId, name: 'request_approval', operationId: uuid() };
+      return {
+        runId: host.run.id,
+        sessionId: host.run.sessionId,
+        name: 'request_approval',
+        operationId: uuid(),
+      };
     };
     const request = startRun();
     for (const access of ['read', 'write', 'action']) {
-      assert.deepEqual(await host.tool({ ...request, args: { capability: 'browser', origin: 'https://example.org', access } }), { allowed: true });
+      assert.deepEqual(
+        await host.tool({
+          ...request,
+          args: { capability: 'browser', origin: 'https://example.org', access },
+        }),
+        { allowed: true },
+      );
       assert.equal(host.snapshot().approvals.length, 0);
     }
     const args = { capability: 'browser', origin: 'https://example.org', access: 'read' };
     await assert.rejects(host.tool({ ...request, runId: uuid(), args }), /another task/);
-    await assert.rejects(host.tool({ ...request, args: { ...args, origin: 'file:///tmp' } }), /HTTP/);
-    await assert.rejects(host.tool({ ...request, args: { ...args, origin: 'https://example.org/path' } }), /HTTP/);
+    await assert.rejects(
+      host.tool({ ...request, args: { ...args, origin: 'file:///tmp' } }),
+      /HTTP/,
+    );
+    await assert.rejects(
+      host.tool({ ...request, args: { ...args, origin: 'https://example.org/path' } }),
+      /HTTP/,
+    );
     await assert.rejects(host.tool({ ...request, args: { ...args, capability: 'computer' } }));
     host.endPermissions(request.runId);
     await assert.rejects(host.tool({ ...request, args }), /authorized/);
@@ -524,13 +552,15 @@ test('real host-to-Pi-to-provider conversation creates one durable reminder, ded
     assert(
       snapshot.sessions.some((s) => s.messages.some((m) => m.text.includes('Reminder saved.'))),
     );
-    const toolMessages = snapshot.sessions.find(s => s.id === sessionId)!.messages.filter(m => m.role === 'tool');
+    const toolMessages = snapshot.sessions
+      .find((s) => s.id === sessionId)!
+      .messages.filter((m) => m.role === 'tool');
     assert.equal(toolMessages.length, 1, 'Tool start and result must resolve to one durable row');
     assert.equal(toolMessages[0].tool?.name, 'create_reminder');
     assert.equal(toolMessages[0].tool?.status, 'completed');
     assert.equal(typeof toolMessages[0].tool?.startedAt, 'number');
     assert.equal(typeof toolMessages[0].tool?.completedAt, 'number');
-    assert((toolMessages[0].tool!.completedAt! - toolMessages[0].tool!.startedAt!) >= 0);
+    assert(toolMessages[0].tool!.completedAt! - toolMessages[0].tool!.startedAt! >= 0);
     assert(!JSON.stringify(snapshot).includes('fixture-provider-key'));
     await host.command('send_message', args);
     assert.equal(calls, 2);
@@ -543,8 +573,14 @@ test('real host-to-Pi-to-provider conversation creates one durable reminder, ded
     await new Promise((r) => setTimeout(r, 100));
     host = new Host(root, resources, 'test', native, new Credentials(root, fixture.store));
     assert.equal(host.store.reminders().length, 1);
-    assert.deepEqual(host.snapshot().sessions.find(s => s.id === sessionId)!.messages.find(m => m.role === 'tool')?.tool, toolMessages[0].tool,
-      'Execution metadata must survive a real host restart');
+    assert.deepEqual(
+      host
+        .snapshot()
+        .sessions.find((s) => s.id === sessionId)!
+        .messages.find((m) => m.role === 'tool')?.tool,
+      toolMessages[0].tool,
+      'Execution metadata must survive a real host restart',
+    );
     assert(
       host
         .snapshot()

@@ -220,6 +220,7 @@ export function SettingsPage({
                   label: 'Dedicated browser',
                   detail: 'The browser engine is included in the app and starts only when used.',
                 },
+                { id: 'canvas', label: 'Canvas creative tools', detail: 'Generate images in your connected Canvas workspace and bring the actual results back to this conversation.' },
                 {
                   id: 'computer',
                   label: 'Codex Computer Use',

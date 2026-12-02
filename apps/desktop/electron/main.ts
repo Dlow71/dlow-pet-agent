@@ -1,3 +1,4 @@
+import { CanvasWorkspace } from './canvas';
 import {
   app,
   BrowserWindow,
@@ -21,7 +22,7 @@ import { Credentials, Keychain } from './credentials';
 import { EmbeddedBrowser, resolveLink } from './browser';
 import { Terminals } from './terminal';
 import { Updates } from './updates';
-import { assert, privateDir, inside } from './util';
+import { assert, privateDir, inside, hash } from './util';
 import { commandsAllowed } from './skills';
 
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -74,6 +75,7 @@ function workbench() {
   return windows.get('workbench');
 }
 const browser = new EmbeddedBrowser(workbench, () => send('browser-changed'));
+const canvas = new CanvasWorkspace(workbench);
 const terminals = new Terminals(resources, dataDir, (owner, event) => {
   const win = [...windows.values()].find((w) => w.webContents.id === owner);
   if (win && !win.isDestroyed()) win.webContents.send('dlow:terminal-event', event);
@@ -211,6 +213,12 @@ const native: NativeActions = {
     if (['get_update_status', 'check_update', 'download_update', 'install_update'].includes(name))
       return updates.action(name);
     switch (name) {
+      case 'canvas_state': return canvas.state();
+      case 'canvas_clear': await canvas.clear(); return;
+      case 'canvas_connect': createWindow('workbench'); return canvas.connect(a.connection,a.theme==='dark'?'dark':'light');
+      case 'canvas_tool': return canvas.tool(a.name,a.input);
+      case 'canvas_file': return canvas.file(a.key);
+      case 'canvas_layout': canvas.layout(a.bounds??undefined,a.visible===true); if(a.theme==='light'||a.theme==='dark')await canvas.setTheme(a.theme); return;
       case 'embedded_browser_action':
         return browser.action(a.action, a.id);
       case 'embedded_browser_layout':
@@ -305,7 +313,7 @@ if (!app.requestSingleInstanceLock()) {
         native,
         new Credentials(
           dataDir,
-          new Keychain(info.preview ? 'com.dlow.pet-agent.electron-preview' : 'com.dlow.pet-agent'),
+          new Keychain((info.preview ? 'com.dlow.pet-agent.electron-preview' : 'com.dlow.pet-agent') + (process.env.DLOW_PET_DATA_DIR ? '.profile-' + hash(resolve(dataDir)).slice(0,16) : '')),
         ),
       );
       for (const name of ['host-changed', 'domain-event'])
