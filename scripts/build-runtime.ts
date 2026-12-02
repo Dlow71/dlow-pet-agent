@@ -61,7 +61,11 @@ const nodeVersion = execFileSync(nodePath, ['-p', 'process.versions.node'], {
 if (nodeVersion !== '22.22.0')
   throw new Error('Use the pinned Node 22.22.0 toolchain to build the self-contained application.');
 const nodeOutput = resolve(output, process.platform === 'win32' ? 'node.exe' : 'node');
-await copyFile(nodePath, nodeOutput);
+// Windows locks executables used by an open development instance. Reuse only an
+// exact byte match; a different toolchain still has to be copied successfully.
+const sameNode = existsSync(nodeOutput) &&
+  (await readFile(nodePath)).equals(await readFile(nodeOutput));
+if (!sameNode) await copyFile(nodePath, nodeOutput);
 await chmod(nodeOutput, 0o755);
 const licenses = resolve(output, 'licenses');
 await mkdir(licenses, { recursive: true });

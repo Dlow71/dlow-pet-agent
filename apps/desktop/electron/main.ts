@@ -95,19 +95,32 @@ function createWindow(kind: string) {
     panel = kind === 'panel';
   const win = new BrowserWindow({
     title: panel ? 'DLOWAPI · 随手聊' : 'DLOWAPI',
+    icon: join(resources, 'icon.png'),
     width: pet ? 260 : panel ? 420 : 1180,
     height: pet ? 420 : panel ? 620 : 800,
     minWidth: pet ? 260 : panel ? 360 : 940,
     minHeight: pet ? 420 : 520,
     frame: !pet,
-    ...(!pet && process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 21 } } : {}),
+    ...(!pet && process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 21 } }
+      : {}),
+    ...(!pet && process.platform === 'win32'
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: {
+            color: '#00000000',
+            symbolColor: '#193c47',
+            height: 44,
+          },
+        }
+      : {}),
     transparent: pet,
     hasShadow: !pet,
     alwaysOnTop: pet,
     skipTaskbar: pet,
     resizable: !pet,
     show: false,
-    backgroundColor: pet ? '#00000000' : '#17191d',
+    backgroundColor: pet ? '#00000000' : '#e6f6fa',
     webPreferences: {
       preload: join(directory, 'preload.cjs'),
       contextIsolation: true,
@@ -344,11 +357,8 @@ if (!app.requestSingleInstanceLock()) {
         mode: updateMode,
         allowInsecureLocal: Boolean(envFeedUrl),
         changed: (status) => send('app-update', status),
-        beforeInstall: () => {
-          assert(!host.busy(), 'Stop the current task before updating');
-          host.store.backup(join(dataDir, `before-update-${Date.now()}.sqlite`));
-          host.updating = true;
-        },
+        beforeInstall: () => host.prepareUpdateInstall(),
+        installFailed: () => host.cancelUpdateInstall(),
         openExternal: (url) => shell.openExternal(url),
       });
       updates.startBackgroundChecks();
@@ -363,8 +373,21 @@ if (!app.requestSingleInstanceLock()) {
         );
         if (name === 'set_window_surface') {
           assert(args && typeof args.color === 'string' && /^#[0-9a-f]{6}$/i.test(args.color), 'Invalid window surface');
+          const symbolColor =
+            typeof args.symbolColor === 'string' && /^#[0-9a-f]{6}$/i.test(args.symbolColor)
+              ? args.symbolColor
+              : undefined;
           const owner = [...windows.values()].find(w => w.webContents.id === event.sender.id)!;
-          if (owner !== windows.get('pet')) owner.setBackgroundColor(args.color);
+          if (owner !== windows.get('pet')) {
+            owner.setBackgroundColor(args.color);
+            if (process.platform === 'win32' && symbolColor) {
+              owner.setTitleBarOverlay({
+                color: '#00000000',
+                symbolColor,
+                height: 44,
+              });
+            }
+          }
           return;
         }
         assert(typeof name === 'string' && HOST_COMMANDS.has(name), 'Unknown desktop command');
@@ -421,6 +444,7 @@ if (!app.requestSingleInstanceLock()) {
         if (quitting) return;
         if (host.busy() || host.pendingChanges > 0) {
           event.preventDefault();
+          updates.cancelInstall();
           send('quit-blocked');
           createWindow('workbench');
           return;

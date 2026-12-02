@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -27,9 +27,11 @@ export interface PrepareFeedOptions {
 
 export interface PrepareFeedResult {
   version: string;
+  directory: string;
   feedFiles: string[];
   uploadAssets: string[];
   checksumFile: string;
+  uploadPlanFile: string;
 }
 
 function hashFile(filePath: string, algorithm: 'sha512' | 'sha256', encoding: 'base64' | 'hex'): Promise<string> {
@@ -54,7 +56,8 @@ export function buildCnbDownloadBaseUrl(cnbRepo: string, tag: string): string {
 
 export function normalizeDownloadBaseUrl(raw: string): string {
   const parsed = new URL(raw.trim());
-  if (parsed.protocol !== 'https:' && parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') {
+  const localHttp = parsed.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname);
+  if ((parsed.protocol !== 'https:' && !localHttp) || parsed.username || parsed.password) {
     throw new Error('Download base URL must use HTTPS');
   }
   if (!parsed.pathname.endsWith('/')) parsed.pathname += '/';
@@ -100,12 +103,16 @@ async function inspectArtifact(
 ): Promise<FeedFileEntry> {
   const filename = basename(filePath);
   const info = await stat(filePath);
+  if (!info.isFile() || info.size === 0) throw new Error(`Empty or invalid installer: ${filename}`);
   const [sha512, sha256] = await Promise.all([
     hashFile(filePath, 'sha512', 'base64'),
     hashFile(filePath, 'sha256', 'hex'),
   ]);
   const blockmapCandidate = `${filePath}.blockmap`;
   const hasBlockmap = existsSync(blockmapCandidate);
+  if (hasBlockmap && (!(await stat(blockmapCandidate)).isFile() || (await stat(blockmapCandidate)).size === 0)) {
+    throw new Error(`Empty or invalid blockmap file: ${basename(blockmapCandidate)}`);
+  }
   if (requireBlockmap && !hasBlockmap) {
     throw new Error(
       `Missing blockmap file: ${basename(blockmapCandidate)}. Keep blockmaps next to installers for differential updates, or pass --allow-missing-blockmap.`,
@@ -138,23 +145,28 @@ export async function prepareUpdateFeed(options: PrepareFeedOptions): Promise<Pr
   const releaseDate = options.releaseDate ?? new Date().toISOString();
   const entries = await readdir(releaseDir);
 
-  const feedFiles: string[] = [];
+  const manifests = new Map<string, string>();
   const uploadAssetSet = new Set<string>();
   const checksumRows: string[] = [];
 
-  await mkdir(outputDir, { recursive: true });
+  const escapedVersion = options.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function officialArtifacts(extension: 'exe' | 'zip' | 'dmg'): string[] {
+    const os = extension === 'exe' ? 'win' : 'mac';
+    const pattern = new RegExp(`^DLOWAPI-${escapedVersion}-${os}-(?:x64|arm64|ia32|universal)\\.${extension}$`);
+    const candidates = entries.filter(name => name.endsWith(`.${extension}`) && matchesVersion(name, options.version));
+    const official = candidates.filter(name => pattern.test(name)).sort();
+    if (candidates.length && !official.length) {
+      throw new Error(`No official DLOWAPI ${os} installer found. Preview or unknown installers cannot be published: ${candidates.join(', ')}`);
+    }
+    return official;
+  }
 
   if (platform === 'all' || platform === 'win') {
-    const winInstallers = entries
-      .filter((name) => name.endsWith('.exe') && matchesVersion(name, options.version) && !name.includes('Preview'))
-      .sort();
-    const fallbackWin = winInstallers.length
-      ? winInstallers
-      : entries.filter((name) => name.endsWith('.exe') && matchesVersion(name, options.version)).sort();
+    const winInstallers = officialArtifacts('exe');
 
-    if (fallbackWin.length) {
+    if (winInstallers.length) {
       const inspected: FeedFileEntry[] = [];
-      for (const name of fallbackWin) {
+      for (const name of winInstallers) {
         const entry = await inspectArtifact(
           join(releaseDir, name),
           downloadBaseUrl,
@@ -172,31 +184,19 @@ export async function prepareUpdateFeed(options: PrepareFeedOptions): Promise<Pr
         releaseDate,
         notes: options.notes,
       });
-      const outPath = join(outputDir, 'electron.yml');
-      await writeFile(outPath, yaml, 'utf8');
-      feedFiles.push(outPath);
+      manifests.set('electron.yml', yaml);
     } else if (platform === 'win') {
       throw new Error(`No Windows .exe installer found for version ${options.version} in ${releaseDir}`);
     }
   }
 
   if (platform === 'all' || platform === 'mac') {
-    const macZips = entries
-      .filter((name) => name.endsWith('.zip') && matchesVersion(name, options.version) && !name.includes('Preview'))
-      .sort();
-    const macDmgs = entries
-      .filter((name) => name.endsWith('.dmg') && matchesVersion(name, options.version) && !name.includes('Preview'))
-      .sort();
-    const fallbackZips = macZips.length
-      ? macZips
-      : entries.filter((name) => name.endsWith('.zip') && matchesVersion(name, options.version)).sort();
-    const fallbackDmgs = macDmgs.length
-      ? macDmgs
-      : entries.filter((name) => name.endsWith('.dmg') && matchesVersion(name, options.version)).sort();
+    const macZips = officialArtifacts('zip');
+    const macDmgs = officialArtifacts('dmg');
 
-    if (fallbackZips.length || fallbackDmgs.length) {
+    if (macZips.length || macDmgs.length) {
       const inspected: FeedFileEntry[] = [];
-      for (const name of fallbackZips) {
+      for (const name of macZips) {
         const entry = await inspectArtifact(
           join(releaseDir, name),
           downloadBaseUrl,
@@ -207,7 +207,7 @@ export async function prepareUpdateFeed(options: PrepareFeedOptions): Promise<Pr
         if (entry.blockmapPath) uploadAssetSet.add(entry.blockmapPath);
         checksumRows.push(`${entry.sha256}  ${entry.filename}`);
       }
-      for (const name of fallbackDmgs) {
+      for (const name of macDmgs) {
         const entry = await inspectArtifact(join(releaseDir, name), downloadBaseUrl, false);
         inspected.push(entry);
         uploadAssetSet.add(entry.absolutePath);
@@ -221,28 +221,45 @@ export async function prepareUpdateFeed(options: PrepareFeedOptions): Promise<Pr
         releaseDate,
         notes: options.notes,
       });
-      const outPath = join(outputDir, 'electron-mac.yml');
-      await writeFile(outPath, yaml, 'utf8');
-      feedFiles.push(outPath);
+      manifests.set('electron-mac.yml', yaml);
     } else if (platform === 'mac') {
       throw new Error(`No macOS .zip or .dmg installer found for version ${options.version} in ${releaseDir}`);
     }
   }
 
-  if (!feedFiles.length) {
+  if (!manifests.size) {
     throw new Error(
       `No matching Electron installers found for version ${options.version} in ${releaseDir}`,
     );
   }
 
-  const checksumFile = join(outputDir, 'SHA256SUMS.txt');
+  // Validate all platforms first. Each invocation gets a fresh directory so an
+  // old platform's announcement can never leak into this release's upload list.
+  await mkdir(outputDir, { recursive: true });
+  const directory = await mkdtemp(join(outputDir, `${options.version}-`));
+  const feedFiles: string[] = [];
+  for (const [name, yaml] of manifests) {
+    const file = join(directory, name);
+    await writeFile(file, yaml, 'utf8');
+    feedFiles.push(file);
+  }
+  const checksumFile = join(directory, 'SHA256SUMS.txt');
   await writeFile(checksumFile, `${checksumRows.join('\n')}\n`, 'utf8');
+  const uploadPlanFile = join(directory, 'upload-plan.json');
+  await writeFile(uploadPlanFile, JSON.stringify({
+    version: options.version,
+    uploadAssets: [...uploadAssetSet],
+    feedFiles,
+    checksumFile,
+  }, null, 2) + '\n', 'utf8');
 
   return {
     version: options.version,
+    directory,
     feedFiles,
     uploadAssets: [...uploadAssetSet],
     checksumFile,
+    uploadPlanFile,
   };
 }
 
@@ -302,4 +319,5 @@ if (import.meta.main) {
   console.log('\n2) Sync these tiny manifest files to your server HTTPS update directory:');
   for (const file of result.feedFiles) console.log(`   - ${file}`);
   console.log(`\nSHA-256 checksums written to: ${result.checksumFile}\n`);
+  console.log(`Upload only files in this run's plan: ${result.uploadPlanFile}`);
 }

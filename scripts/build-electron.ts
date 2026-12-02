@@ -91,5 +91,5 @@ await writeFile(
   }),
 );
 await cp(resolve(root, 'assets/skills'), resolve(desktop, 'resources/skills'), { recursive: true });
-await cp(resolve(desktop, 'src-tauri/icons/128x128.png'), resolve(desktop, 'resources/icon.png'));
+await cp(resolve(desktop, 'src-tauri/icons/128x128@2x.png'), resolve(desktop, 'resources/icon.png'));
 console.log('Built Electron main process and sandboxed preload.');

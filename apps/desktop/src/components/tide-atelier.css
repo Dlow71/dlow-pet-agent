@@ -12,6 +12,18 @@
 .app-shell > .sidebar {
   background: transparent;
 }
+.settings-navigation {
+  background: transparent;
+}
+.sidebar-brand-name::after {
+  content: '';
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin: 0 0 2px 7px;
+  border-radius: 50%;
+  background: var(--spark);
+}
 
 .app-shell > .workspace,
 .settings-main {
@@ -47,13 +59,43 @@
 }
 
 /* 2. Refined Sidebar Floating on the Tide Frame (Exact 264px width preserved) */
+.app-shell > .sidebar .session-pane {
+  flex-direction: column;
+}
+.sidebar .session-pane .workspace-navigation {
+  margin-top: 0;
+  flex: 1;
+}
+.sidebar-brand-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  margin: 8px 2px 6px;
+  padding: 0 6px;
+  user-select: none;
+  flex-shrink: 0;
+}
+.sidebar-brand-logo {
+  width: 21px;
+  height: 21px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.sidebar-brand-name {
+  font-size: 0.84rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+
 .sidebar .session-pane .new-chat {
+  min-height: 33px;
+  margin: 0 0 6px;
   background: var(--shelf-pill-bg) !important;
   border: 1px solid var(--border-hairline) !important;
   border-radius: 11px;
-  box-shadow:
-    0 1px 3px rgba(8, 42, 60, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.78) !important;
+  box-shadow: none !important;
   color: var(--text);
   font-weight: 520;
   transition:
@@ -62,9 +104,7 @@
     transform 150ms var(--ease-out);
 }
 html.dark .sidebar .session-pane .new-chat {
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+  box-shadow: none !important;
 }
 .sidebar .session-pane .new-chat:hover {
   background: var(--shelf-pill-hover) !important;
@@ -74,7 +114,12 @@ html.dark .sidebar .session-pane .new-chat {
   color: var(--accent);
 }
 
+.sidebar .rail-primary {
+  margin: 0 0 6px !important;
+}
 .sidebar .rail-primary .rail-button {
+  min-height: 27px !important;
+  height: 27px !important;
   border-radius: 9px;
   color: var(--text-muted);
   font-weight: 480;
@@ -89,11 +134,9 @@ html.dark .sidebar .session-pane .new-chat {
 }
 .sidebar .rail-primary .rail-button.active {
   background: var(--shelf-active-bg);
-  color: var(--text);
+  color: var(--accent);
   font-weight: 540;
-  box-shadow:
-    0 1px 3px rgba(8, 42, 60, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 html.dark .sidebar .rail-primary .rail-button.active {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -128,7 +171,52 @@ html.dark .session-pane .conversation-row.selected {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 .session-pane .conversation-running-indicator {
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 16px;
+  height: 10px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--tide-wave, var(--accent));
+  pointer-events: none;
+}
+
+/* Signature Dual-Layer Sine Wave Loader (Sidebar Trailing Edge + Run Status) */
+.wave-loader {
+  width: 16px;
+  height: 10px;
+  color: var(--tide-wave, var(--accent));
+  flex-shrink: 0;
+  display: block;
+}
+.wave-loader .wave-track {
+  opacity: 0.28;
+}
+.wave-loader .wave-flow {
+  stroke-dasharray: 13 11;
+  stroke-dashoffset: 0;
+  animation: tide-wave-pulse 1.6s linear infinite;
+}
+@keyframes tide-wave-pulse {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.run-status {
+  color: var(--accent);
+  gap: 8px;
+}
+.chat-layout[data-activity='working'] .run-status .wave-loader {
+  color: var(--tide-wave, var(--accent));
 }
 
 .rail-utilities {
@@ -155,8 +243,8 @@ html.dark .session-pane .conversation-row.selected {
 
 /* 3. Quiet Topbar & Porcelain Controls */
 .topbar {
-  height: 50px;
-  min-height: 50px;
+  height: 44px;
+  min-height: 44px;
   border-bottom: 1px solid var(--border-hairline);
   position: relative;
   z-index: 10;
@@ -195,6 +283,60 @@ html.dark .session-pane .conversation-row.selected {
   position: absolute;
   inset: 0;
   background: var(--light-sun), var(--light-sky);
+}
+/* Default Sunlit Ocean Caustic & Custom Canvas Backdrop (Light Welcome State Only) */
+.canvas-backdrop {
+  position: absolute;
+  inset: 0;
+  background-image: var(--canvas-backdrop-image, none);
+  background-size: cover;
+  background-position: center bottom;
+  opacity: 1;
+  transition: opacity 380ms var(--ease-out);
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.06) 45%,
+    rgba(0, 0, 0, 0.52) 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.06) 45%,
+    rgba(0, 0, 0, 0.52) 100%
+  );
+}
+:root[data-backdrop-strength='soft'] .canvas-backdrop {
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.03) 50%,
+    rgba(0, 0, 0, 0.34) 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.03) 50%,
+    rgba(0, 0, 0, 0.34) 100%
+  );
+}
+:root[data-backdrop-strength='vivid'] .canvas-backdrop {
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.12) 40%,
+    rgba(0, 0, 0, 0.68) 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.12) 40%,
+    rgba(0, 0, 0, 0.68) 100%
+  );
+}
+html.dark .canvas-backdrop,
+:root[data-backdrop='none'] .canvas-backdrop {
+  opacity: 0;
 }
 .sun-ray {
   position: absolute;
@@ -404,6 +546,7 @@ html.dark .session-pane .conversation-row.selected {
 }
 
 .desktop-composer {
+  position: relative;
   border: 0;
   border-radius: 22px;
   background: var(--bg-raised);
@@ -419,7 +562,9 @@ html.dark .session-pane .conversation-row.selected {
 .chat-layout[data-running='true'] .desktop-composer {
   box-shadow:
     var(--composer-shadow),
-    0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+    0 18px 46px -14px color-mix(in srgb, var(--tide-wave, var(--accent)) 26%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--tide-wave, var(--accent)) 42%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--tide-wave, var(--accent)) 9%, transparent);
 }
 .chat-layout[data-activity='waiting'] .desktop-composer {
   box-shadow:
@@ -427,31 +572,58 @@ html.dark .session-pane .conversation-row.selected {
     0 0 0 1.5px var(--warning);
 }
 
+/* Living Ocean-to-Sunbeam Tide Shimmer Bar along Bottom Edge of Composer */
+.tide-progress-bar {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--tide-wave, var(--accent)) 36%,
+    var(--spark, #f5a623) 54%,
+    var(--tide-wave, var(--accent)) 72%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+.chat-layout[data-running='true'] .tide-progress-bar {
+  opacity: 1;
+  animation: tide-glide 2.2s linear infinite;
+}
+@keyframes tide-glide {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wave-loader .wave-flow,
+  .chat-layout[data-running='true'] .tide-progress-bar,
+  .sun-ray,
+  .sun-ray-2 {
+    animation: none;
+  }
+}
+
 .desktop-composer .chat-composer-send:not(:disabled) {
   background-color: var(--accent) !important;
-  background-image: var(--cta-gradient) !important;
   color: var(--accent-contrast) !important;
-  box-shadow: var(--cta-shadow) !important;
+  box-shadow: none !important;
 }
 .desktop-composer .chat-composer-send:not(:disabled):hover {
   background-color: var(--accent-hover) !important;
-  background-image: var(--cta-gradient-hover) !important;
   transform: translateY(-0.5px);
 }
 
-/* Tactile Ceramic Primary Buttons Globally (solid background-color preserved for WCAG checks) */
-.button.primary {
-  background-color: var(--accent);
-  background-image: var(--cta-gradient);
-  color: var(--accent-contrast);
-  border-color: transparent;
-  box-shadow: var(--cta-shadow);
-  border-radius: 10px;
-}
-.button.primary:hover:not(:disabled) {
-  background-color: var(--accent-hover);
-  background-image: var(--cta-gradient-hover);
-}
 
 /* 7. Magazine-Calm Messages & Quiet Precision Tool Timeline */
 .message-user .message-text {
@@ -532,7 +704,7 @@ html.dark .session-pane .conversation-row.selected {
   transform: translateY(-1px);
 }
 
-/* 9. Floating Panels / Dialogs Porcelain Craft */
+/* 9. Floating Panels / Dialogs Porcelain Craft & Canvas Backdrop Settings */
 .floating-panel,
 .new-session-dialog,
 .archive-dialog {
@@ -540,6 +712,122 @@ html.dark .session-pane .conversation-row.selected {
   border-radius: 14px;
   background: var(--bg-raised);
   box-shadow: var(--surface-shadow);
+}
+
+.backdrop-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  margin-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+.backdrop-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.backdrop-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    background 160ms var(--ease-out);
+}
+.backdrop-option > input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.backdrop-option:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-raised);
+}
+.backdrop-option.selected,
+.backdrop-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.backdrop-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.backdrop-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 62px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background-color: #ffffff;
+  background-size: cover;
+  background-position: center bottom;
+  overflow: hidden;
+  color: var(--text-dim);
+}
+.backdrop-preview::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.42) 48%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  pointer-events: none;
+}
+.backdrop-none .backdrop-preview {
+  background: linear-gradient(150deg, #ffffff 0%, #f4f9fc 100%);
+}
+.backdrop-none .backdrop-preview::after {
+  display: none;
+}
+.backdrop-custom .backdrop-preview > svg {
+  position: relative;
+  z-index: 1;
+}
+.backdrop-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--text);
+  padding: 0 2px;
+}
+.backdrop-caption > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.backdrop-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.backdrop-error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--danger);
+}
+.backdrop-strength-row {
+  margin-top: 2px;
+}
+@media (max-width: 640px) {
+  .backdrop-options {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* 10. Narrow / Mobile Refinements */

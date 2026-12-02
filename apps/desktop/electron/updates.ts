@@ -44,9 +44,11 @@ export interface UpdatesOptions {
   feedUrl?: string | null;
   mode?: UpdateMode;
   platform?: NodeJS.Platform;
+  arch?: NodeJS.Architecture;
   allowInsecureLocal?: boolean;
   changed: (status: UpdateStatus) => void;
-  beforeInstall: () => void;
+  beforeInstall: () => void | Promise<void>;
+  installFailed?: () => void;
   openExternal?: (url: string) => Promise<void>;
   fetcher?: typeof fetch;
   updater?: AutoUpdaterLike;
@@ -189,6 +191,8 @@ export function parseUpdateManifestYaml(
   yamlText: string,
   baseUrl: string,
   allowInsecureLocal = false,
+  arch: NodeJS.Architecture = process.arch,
+  platform?: NodeJS.Platform,
 ): ParsedManifest | null {
   const lines = yamlText.replace(/\r\n/g, '\n').split('\n');
   let version = '';
@@ -257,11 +261,18 @@ export function parseUpdateManifestYaml(
   const resolvedPath = resolveCandidate(pathValue);
   if (resolvedPath && !resolvedFiles.includes(resolvedPath)) resolvedFiles.push(resolvedPath);
 
+  const compatible = resolvedFiles.filter((url) => {
+    const filename = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
+    const target = filename.match(/(?:^|[-_.])(arm64|aarch64|x64|x86_64|ia32|universal)(?=[-_.]|$)/i)?.[1].toLowerCase();
+    const matchesArch = !target || target === 'universal' ||
+      (target === 'aarch64' ? 'arm64' : target === 'x86_64' ? 'x64' : target) === arch;
+    return matchesArch && (platform === 'darwin' ? /\.(dmg|zip)$/i.test(filename) :
+      platform === 'win32' ? /\.exe$/i.test(filename) : true);
+  });
   const preferredDownloadUrl =
-    resolvedFiles.find((url) => /\.dmg(?:$|[?#])/i.test(url)) ??
-    resolvedFiles.find((url) => /\.exe(?:$|[?#])/i.test(url)) ??
-    resolvedFiles.find((url) => /\.zip(?:$|[?#])/i.test(url)) ??
-    resolvedFiles[0] ??
+    compatible.find((url) => /\.dmg(?:$|[?#])/i.test(url)) ??
+    compatible.find((url) => /\.exe(?:$|[?#])/i.test(url)) ??
+    compatible.find((url) => /\.zip(?:$|[?#])/i.test(url)) ??
     null;
 
   return {
@@ -280,9 +291,11 @@ export class Updates {
   readonly mode: UpdateMode;
   readonly feedUrl: string | null;
   readonly platform: NodeJS.Platform;
+  readonly arch: NodeJS.Architecture;
   private readonly allowInsecureLocal: boolean;
   private readonly changed: (status: UpdateStatus) => void;
-  private readonly beforeInstall: () => void;
+  private readonly beforeInstall: () => void | Promise<void>;
+  private readonly installFailed?: () => void;
   private readonly openExternal?: (url: string) => Promise<void>;
   private readonly fetcher: typeof fetch;
   private readonly updater?: AutoUpdaterLike;
@@ -290,19 +303,27 @@ export class Updates {
   private readonly pollIntervalMs: number;
   private silentCheck = false;
   private checkInFlight = false;
+  private checkPromise?: Promise<UpdateStatus>;
+  private checkSucceeded = false;
+  private actionPending = false;
+  private installationPending = false;
+  private candidateIdentity: string | null = null;
+  private downloadedIdentity: string | null = null;
   private initialTimer?: ReturnType<typeof setTimeout>;
   private pollTimer?: ReturnType<typeof setInterval>;
 
   constructor(options: UpdatesOptions) {
     this.version = options.version;
     this.platform = options.platform ?? process.platform;
+    this.arch = options.arch ?? process.arch;
     this.allowInsecureLocal = options.allowInsecureLocal === true;
     this.feedUrl = normalizeFeedUrl(options.feedUrl, this.allowInsecureLocal);
     this.mode =
       options.mode ?? (!options.enabled || !this.feedUrl ? 'disabled' : 'auto');
-    this.enabled = this.mode !== 'disabled' && Boolean(this.feedUrl);
+    this.enabled = options.enabled && this.mode !== 'disabled' && Boolean(this.feedUrl);
     this.changed = options.changed;
     this.beforeInstall = options.beforeInstall;
+    this.installFailed = options.installFailed;
     this.openExternal = options.openExternal;
     this.fetcher = options.fetcher ?? fetch;
     this.updater =
@@ -334,14 +355,18 @@ export class Updates {
         url: this.feedUrl,
         channel: 'electron',
       });
-      this.updater.on('checking-for-update', () => {
-        if (!this.silentCheck) this.set({ phase: 'checking', error: null });
-      });
       this.updater.on('update-available', (info: any) => {
-        this.silentCheck = false;
-        this.checkInFlight = false;
+        this.checkSucceeded = true;
+        // Compare package contents, so changing a mirror does not invalidate a
+        // downloaded package, while replacing bytes under the same version does.
+        this.candidateIdentity = JSON.stringify([
+          info?.version,
+          Array.isArray(info?.files)
+            ? info.files.map((file: any) => [file.sha512 ?? file.sha2, file.size]).sort()
+            : [info?.sha512 ?? info?.sha2],
+        ]);
         this.set({
-          phase: 'available',
+          phase: this.downloadedIdentity === this.candidateIdentity ? 'ready' : 'available',
           version: typeof info?.version === 'string' ? info.version : null,
           notes: normalizeReleaseNotes(info?.releaseNotes),
           downloaded: 0,
@@ -351,21 +376,7 @@ export class Updates {
         });
       });
       this.updater.on('update-not-available', () => {
-        const wasSilent = this.silentCheck;
-        this.silentCheck = false;
-        this.checkInFlight = false;
-        if (wasSilent) {
-          this.status.checkedAt = Date.now();
-          if (this.status.phase === 'checking') this.set({ phase: 'idle', error: null });
-          return;
-        }
-        this.set({
-          phase: 'current',
-          version: null,
-          notes: null,
-          error: null,
-          checkedAt: Date.now(),
-        });
+        this.markCurrent(this.silentCheck);
       });
       this.updater.on('download-progress', (progress: any) => {
         this.set({
@@ -376,16 +387,12 @@ export class Updates {
         });
       });
       this.updater.on('update-downloaded', () => {
+        this.downloadedIdentity = this.candidateIdentity;
         this.set({ phase: 'ready', error: null });
       });
       this.updater.on('error', () => {
-        const wasSilent = this.silentCheck;
-        this.silentCheck = false;
-        this.checkInFlight = false;
-        if (wasSilent) {
-          if (this.status.phase === 'checking') this.set({ phase: 'idle', error: null });
-          return;
-        }
+        if (this.installationPending) return this.cancelInstall();
+        if (this.checkInFlight) { this.checkSucceeded = false; return; }
         this.set({
           phase: 'error',
           error: 'Cannot verify or download this update. Try again later.',
@@ -403,6 +410,21 @@ export class Updates {
     this.changed({ ...this.status });
   }
 
+  private markCurrent(silent: boolean) {
+    this.checkSucceeded = true;
+    this.candidateIdentity = null;
+    this.downloadedIdentity = null;
+    this.set({ phase: silent ? 'idle' : 'current', version: null, notes: null,
+      downloadUrl: null, downloaded: 0, total: null, error: null, checkedAt: Date.now() });
+  }
+
+  cancelInstall() {
+    if (!this.installationPending) return;
+    this.installationPending = false;
+    this.installFailed?.();
+    this.set({ phase: 'ready', error: 'The update could not be installed. Please try again.' });
+  }
+
   startBackgroundChecks() {
     if (!this.enabled) return;
     this.dispose();
@@ -418,7 +440,7 @@ export class Updates {
 
   onResume() {
     if (!this.enabled) return;
-    if (['available', 'downloading', 'ready', 'installing', 'checking'].includes(this.status.phase)) {
+    if (['downloading', 'installing', 'checking'].includes(this.status.phase)) {
       return;
     }
     const lastChecked = this.status.checkedAt ?? 0;
@@ -443,8 +465,6 @@ export class Updates {
     const manifestName = this.platform === 'darwin' ? 'electron-mac.yml' : 'electron.yml';
     const url = new URL(manifestName, this.feedUrl);
     url.searchParams.set('noCache', Date.now().toString(32));
-    if (!silent) this.set({ phase: 'checking', error: null });
-
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
@@ -454,10 +474,12 @@ export class Updates {
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const body = await response.text();
-      const manifest = parseUpdateManifestYaml(body, this.feedUrl, this.allowInsecureLocal);
+      const manifest = parseUpdateManifestYaml(body, this.feedUrl, this.allowInsecureLocal, this.arch, this.platform);
       if (!manifest) throw new Error('Invalid update manifest');
 
-      if (compareSemver(manifest.version, this.version) > 0 && manifest.preferredDownloadUrl) {
+      if (compareSemver(manifest.version, this.version) > 0) {
+        if (!manifest.preferredDownloadUrl) throw new Error('No compatible update installer');
+        this.checkSucceeded = true;
         this.set({
           phase: 'available',
           version: manifest.version,
@@ -468,27 +490,8 @@ export class Updates {
           error: null,
           checkedAt: Date.now(),
         });
-      } else if (silent) {
-        this.status.checkedAt = Date.now();
-        if (this.status.phase === 'checking') this.set({ phase: 'idle', error: null });
       } else {
-        this.set({
-          phase: 'current',
-          version: null,
-          notes: null,
-          downloadUrl: null,
-          error: null,
-          checkedAt: Date.now(),
-        });
-      }
-    } catch {
-      if (silent) {
-        if (this.status.phase === 'checking') this.set({ phase: 'idle', error: null });
-      } else {
-        this.set({
-          phase: 'error',
-          error: 'Cannot verify or download this update. Try again later.',
-        });
+        this.markCurrent(silent);
       }
     } finally {
       clearTimeout(timeout);
@@ -498,34 +501,41 @@ export class Updates {
 
   async check(silent = false): Promise<UpdateStatus> {
     if (!this.enabled) return { ...this.status };
-    if (this.checkInFlight) return { ...this.status };
-    if (silent && ['available', 'downloading', 'ready', 'installing'].includes(this.status.phase)) {
+    if (this.checkPromise) return this.checkPromise;
+    if (['downloading', 'installing'].includes(this.status.phase) || (silent && this.actionPending)) {
       return { ...this.status };
     }
-    assert(
-      !['checking', 'downloading', 'installing'].includes(this.status.phase),
-      'An update operation is running',
-    );
     this.checkInFlight = true;
     this.silentCheck = silent;
+    this.checkSucceeded = false;
+    const previous = { ...this.status };
+    if (!silent) this.set({ phase: 'checking', error: null });
+    this.checkPromise = this.performCheck(silent, previous);
     try {
-      if (this.mode === 'manual-download') {
-        return await this.checkManualManifest(silent);
-      }
-      assert(this.updater, 'Updater is unavailable');
-      await this.updater.checkForUpdates();
-    } catch {
-      if (!silent && this.currentPhase() !== 'error') {
-        this.set({
-          phase: 'error',
-          error: 'Cannot verify or download this update. Try again later.',
-        });
-      } else if (silent && this.currentPhase() === 'checking') {
-        this.set({ phase: 'idle', error: null });
-      }
+      return await this.checkPromise;
     } finally {
+      this.checkPromise = undefined;
       this.checkInFlight = false;
       this.silentCheck = false;
+    }
+  }
+
+  private async performCheck(silent: boolean, previous: UpdateStatus): Promise<UpdateStatus> {
+    try {
+      if (this.mode === 'manual-download') {
+        await this.checkManualManifest(silent);
+      } else {
+        assert(this.updater, 'Updater is unavailable');
+        await this.updater.checkForUpdates();
+      }
+      if (!this.checkSucceeded) throw new Error('Update check failed');
+    } catch {
+      this.checkSucceeded = false;
+      if (!silent) {
+        this.set({ ...previous, phase: previous.phase === 'ready' ? 'ready' : 'error',
+          error: 'Cannot verify or download this update. Try again later.',
+        });
+      }
     }
     return { ...this.status };
   }
@@ -541,40 +551,55 @@ export class Updates {
       return { ...this.status };
     }
     if (name === 'check_update') {
+      if (this.actionPending) return { ...this.status };
       return this.check(false);
     }
-    if (name === 'download_update') {
-      assert(this.status.phase === 'available', 'No update is available');
-      if (this.mode === 'manual-download') {
-        const target = normalizeExternalDownloadUrl(this.status.downloadUrl, this.allowInsecureLocal);
-        assert(target, 'The update download must use HTTPS.');
-        assert(this.openExternal, 'Cannot open external update download');
-        await this.openExternal(target);
-        return { ...this.status };
-      }
-      this.set({ phase: 'downloading', downloaded: 0, total: null, error: null });
+    assert(!this.actionPending, 'An update operation is running');
+    if (name === 'download_update' || name === 'install_update') {
+      const installing = name === 'install_update';
+      assert(installing ? this.status.phase === 'ready' :
+        ['available', 'error'].includes(this.status.phase) && Boolean(this.status.version),
+        installing ? 'Download an update first' : 'No update is available');
+      assert(!installing || this.mode !== 'manual-download', 'Open the downloaded installer to update this application');
+      const requestedVersion = this.status.version;
+      this.actionPending = true;
       try {
+        // Re-read the announcement before using a remembered download URL or
+        // running a cached installer. A different version needs a new user click.
+        await this.check(false);
+        if (!this.checkSucceeded || this.status.version !== requestedVersion) return { ...this.status };
+        if (installing) {
+          if (this.status.phase !== 'ready' || this.downloadedIdentity !== this.candidateIdentity) return { ...this.status };
+          assert(this.updater, 'Updater is unavailable');
+          await this.beforeInstall();
+          this.installationPending = true;
+          this.set({ phase: 'installing', error: null });
+          try { this.updater.quitAndInstall(false, true); }
+          catch { this.cancelInstall(); }
+          return { ...this.status };
+        }
+        if (this.mode === 'manual-download') {
+          const target = normalizeExternalDownloadUrl(this.status.downloadUrl, this.allowInsecureLocal);
+          assert(target, 'The update download must use HTTPS.');
+          assert(this.openExternal, 'Cannot open external update download');
+          await this.openExternal(target);
+          return { ...this.status };
+        }
+        this.set({ phase: 'downloading', downloaded: 0, total: null, error: null });
         assert(this.updater, 'Updater is unavailable');
         await this.updater.downloadUpdate();
       } catch {
-        if (this.currentPhase() !== 'error') {
+        if (this.currentPhase() !== 'error' && this.currentPhase() !== 'ready') {
           this.set({
             phase: 'error',
             error: 'Cannot verify or download this update. Try again later.',
           });
+        } else if (this.currentPhase() === 'ready') {
+          this.set({ error: 'The update could not be installed. Please try again.' });
         }
+      } finally {
+        this.actionPending = false;
       }
-      return { ...this.status };
-    }
-    if (name === 'install_update') {
-      if (this.mode === 'manual-download') {
-        throw new Error('Open the downloaded installer to update this application');
-      }
-      assert(this.status.phase === 'ready', 'Download an update first');
-      assert(this.updater, 'Updater is unavailable');
-      this.beforeInstall();
-      this.set({ phase: 'installing', error: null });
-      this.updater.quitAndInstall(false, true);
       return { ...this.status };
     }
     throw new Error('Unknown update action');

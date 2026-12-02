@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { syncChatFontSize } from 'pi-web/components';
+import oceanBackdropUrl from './assets/ocean-sunlight-light.webp';
 
 // Display preferences only. Model settings and credentials remain behind the host API.
 const STORAGE_KEY = 'dlow-appearance-v1';
+const CUSTOM_BACKDROP_KEY = 'dlow-backdrop-image-v1';
+export const DEFAULT_OCEAN_BACKDROP_URL = oceanBackdropUrl;
+
 export const FONT_FAMILIES = {
   system:
     '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
@@ -10,11 +14,16 @@ export const FONT_FAMILIES = {
   mono: '"SFMono-Regular", Consolas, "PingFang SC", "Microsoft YaHei", ui-monospace, monospace',
 } as const;
 
+export type BackdropMode = 'ocean' | 'none' | 'custom';
+export type BackdropStrength = 'soft' | 'balanced' | 'vivid';
+
 export interface AppearancePreferences {
   palette: 'monochrome' | 'blue';
   font: keyof typeof FONT_FAMILIES;
   uiFontSize: number;
   chatFontSize: number;
+  backdrop: BackdropMode;
+  backdropStrength: BackdropStrength;
 }
 
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
@@ -22,12 +31,24 @@ export const DEFAULT_APPEARANCE: AppearancePreferences = {
   font: 'system',
   uiFontSize: 15,
   chatFontSize: 15,
+  backdrop: 'ocean',
+  backdropStrength: 'balanced',
 };
 
 function validSize(value: unknown, min: number, max: number, fallback: number): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
     ? value
     : fallback;
+}
+
+function validBackdrop(value: unknown): BackdropMode {
+  return value === 'none' || value === 'custom' || value === 'ocean' ? value : DEFAULT_APPEARANCE.backdrop;
+}
+
+function validStrength(value: unknown): BackdropStrength {
+  return value === 'soft' || value === 'balanced' || value === 'vivid'
+    ? value
+    : DEFAULT_APPEARANCE.backdropStrength;
 }
 
 function normalize(value: unknown): AppearancePreferences {
@@ -38,6 +59,8 @@ function normalize(value: unknown): AppearancePreferences {
     font: source.font && Object.hasOwn(FONT_FAMILIES, source.font) ? source.font : 'system',
     uiFontSize: validSize(source.uiFontSize, 13, 18, DEFAULT_APPEARANCE.uiFontSize),
     chatFontSize: validSize(source.chatFontSize, 13, 24, DEFAULT_APPEARANCE.chatFontSize),
+    backdrop: validBackdrop(source.backdrop),
+    backdropStrength: validStrength(source.backdropStrength),
   };
 }
 
@@ -49,28 +72,70 @@ function readPreferences(): AppearancePreferences {
   }
 }
 
-function apply(preferences: AppearancePreferences): void {
+function readCustomBackdrop(): string | null {
+  try {
+    const raw = localStorage.getItem(CUSTOM_BACKDROP_KEY);
+    return raw && raw.startsWith('data:image/') ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function apply(preferences: AppearancePreferences, customBackdrop: string | null): void {
   const root = document.documentElement;
   root.dataset.palette = preferences.palette;
+  const effectiveBackdrop: BackdropMode =
+    preferences.backdrop === 'custom' && !customBackdrop ? 'ocean' : preferences.backdrop;
+  root.dataset.backdrop = effectiveBackdrop;
+  root.dataset.backdropStrength = preferences.backdropStrength;
+  if (effectiveBackdrop === 'none') {
+    root.style.setProperty('--canvas-backdrop-image', 'none');
+  } else if (effectiveBackdrop === 'custom' && customBackdrop) {
+    root.style.setProperty('--canvas-backdrop-image', `url("${customBackdrop}")`);
+  } else {
+    root.style.setProperty('--canvas-backdrop-image', `url("${DEFAULT_OCEAN_BACKDROP_URL}")`);
+  }
   root.style.setProperty('--font-sans', FONT_FAMILIES[preferences.font]);
   root.style.setProperty('--ui-font-size', `${preferences.uiFontSize}px`);
   syncChatFontSize(preferences.chatFontSize);
   root.style.setProperty('--chat-font-size-offset', `${preferences.chatFontSize - 14}px`);
 }
 
-let state = { preferences: { ...DEFAULT_APPEARANCE }, storageError: false };
+let state: {
+  preferences: AppearancePreferences;
+  customBackdrop: string | null;
+  storageError: boolean;
+} = {
+  preferences: { ...DEFAULT_APPEARANCE },
+  customBackdrop: null,
+  storageError: false,
+};
 const listeners = new Set<() => void>();
 let initialized = false;
 
 export function initializeAppearance(): void {
   if (initialized) return;
   initialized = true;
-  state = { preferences: readPreferences(), storageError: false };
-  apply(state.preferences);
+  state = {
+    preferences: readPreferences(),
+    customBackdrop: readCustomBackdrop(),
+    storageError: false,
+  };
+  apply(state.preferences, state.customBackdrop);
   window.addEventListener('storage', (event) => {
-    if (event.key !== STORAGE_KEY && event.key !== null) return;
-    state = { preferences: readPreferences(), storageError: false };
-    apply(state.preferences);
+    if (
+      event.key !== STORAGE_KEY &&
+      event.key !== CUSTOM_BACKDROP_KEY &&
+      event.key !== null
+    ) {
+      return;
+    }
+    state = {
+      preferences: readPreferences(),
+      customBackdrop: readCustomBackdrop(),
+      storageError: false,
+    };
+    apply(state.preferences, state.customBackdrop);
     listeners.forEach((listener) => listener());
   });
 }
@@ -83,8 +148,89 @@ function updateAppearance(patch: Partial<AppearancePreferences>): void {
   } catch {
     storageError = true;
   }
-  state = { preferences, storageError };
-  apply(preferences);
+  state = { ...state, preferences, storageError };
+  apply(preferences, state.customBackdrop);
+  listeners.forEach((listener) => listener());
+}
+
+function compressBackdropFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('invalid_image'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read_failed'));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) {
+        reject(new Error('read_failed'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('decode_failed'));
+      img.onload = () => {
+        const maxWidth = 1920;
+        const maxHeight = 1200;
+        const scale = Math.min(1, maxWidth / Math.max(1, img.naturalWidth), maxHeight / Math.max(1, img.naturalHeight));
+        const width = Math.max(1, Math.round(img.naturalWidth * scale));
+        const height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.84);
+        resolve(compressed.startsWith('data:image/') ? compressed : dataUrl);
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function setCustomBackdropFile(file: File): Promise<void> {
+  const compressed = await compressBackdropFile(file);
+  let storageError = false;
+  try {
+    localStorage.setItem(CUSTOM_BACKDROP_KEY, compressed);
+  } catch {
+    storageError = true;
+  }
+  const preferences = normalize({ ...state.preferences, backdrop: 'custom' });
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+  } catch {
+    storageError = true;
+  }
+  state = { preferences, customBackdrop: compressed, storageError };
+  apply(preferences, compressed);
+  listeners.forEach((listener) => listener());
+}
+
+function clearCustomBackdrop(): void {
+  try {
+    localStorage.removeItem(CUSTOM_BACKDROP_KEY);
+  } catch {
+    /* ignore storage cleanup errors */
+  }
+  const nextBackdrop: BackdropMode =
+    state.preferences.backdrop === 'custom' ? 'ocean' : state.preferences.backdrop;
+  const preferences = normalize({ ...state.preferences, backdrop: nextBackdrop });
+  let storageError = false;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+  } catch {
+    storageError = true;
+  }
+  state = { preferences, customBackdrop: null, storageError };
+  apply(preferences, null);
   listeners.forEach((listener) => listener());
 }
 
@@ -97,5 +243,5 @@ function subscribe(listener: () => void): () => void {
 
 export function useAppearance() {
   const snapshot = useSyncExternalStore(subscribe, () => state);
-  return { ...snapshot, updateAppearance };
+  return { ...snapshot, updateAppearance, setCustomBackdropFile, clearCustomBackdrop };
 }

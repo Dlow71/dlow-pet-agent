@@ -61,6 +61,7 @@ import {
   type ChatInputHandle,
 } from 'pi-web/components';
 import { useHost, type Host } from './use-host';
+import brandLogoUrl from './assets/brand.png';
 import { ExtensionDialogs, ExtensionWidgets, ExtensionStatusBar, ExtensionToasts } from './components/extension-ui';
 import './components/preferences.css';
 import './components/sidebar-layout.css';
@@ -364,6 +365,10 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             <div className="activity-rail">
             </div>
             <div className="session-pane">
+              <div className="sidebar-brand-header">
+                <img className="sidebar-brand-logo" src={brandLogoUrl} alt="" aria-hidden="true" />
+                <span className="sidebar-brand-name">DLOWAPI</span>
+              </div>
               <WorkspaceNavigation
                 shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
                 {navigation.slice(1, 5).map((item) => (
@@ -1130,6 +1135,7 @@ function Chat({
   return (
     <div className={`chat-layout ${!session?.messages.length ? 'is-empty' : ''}`} data-running={busy || sending} data-activity={state.approvals.length ? 'waiting' : host.activity} data-welcome-mode={welcomeMode}>
       <div className={`morning-light ${session?.messages.length ? 'dimmed' : ''}`} aria-hidden="true">
+        <div className="canvas-backdrop" />
         <div className="sun-ray" />
         <div className="sun-ray-2" />
         <div className="paper-grain" />
@@ -1197,7 +1203,18 @@ function Chat({
         />
         {busy && (
           <div className="run-status">
-            <LoaderCircle size={13} className="spin" />
+            <svg
+              className="wave-loader"
+              viewBox="0 0 20 10"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path className="wave-track" d="M1 6 C 4 1, 7 1, 10 5 C 13 9, 16 9, 19 4" />
+              <path className="wave-flow" d="M1 6 C 4 1, 7 1, 10 5 C 13 9, 16 9, 19 4" />
+            </svg>
             {t(
               state.approvals.length
                 ? 'Waiting for your permission…'
@@ -1352,6 +1369,7 @@ function Chat({
             />
             <ExtensionWidgets host={host} placement="belowEditor" />
             <ExtensionStatusBar host={host} />
+            <div className="tide-progress-bar" aria-hidden="true" />
           </div>
         </fieldset>
         <div className="composer-footer" data-uploading={uploading || importing}>

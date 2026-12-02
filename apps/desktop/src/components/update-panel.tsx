@@ -89,7 +89,8 @@ export function UpdateBadge({ busy }: { busy: boolean }) {
 
   const visible =
     Boolean(status) &&
-    ['available', 'downloading', 'ready', 'installing'].includes(status!.phase);
+    (['available', 'downloading', 'ready', 'installing'].includes(status!.phase) ||
+      (['checking', 'error'].includes(status!.phase) && Boolean(status!.version)));
 
   useEffect(() => {
     if (!visible && open) setOpen(false);
@@ -229,7 +230,7 @@ export function UpdateBadge({ busy }: { busy: boolean }) {
                 {t('Later')}
               </button>
             )}
-            {status.phase === 'available' && (
+            {(status.phase === 'available' || status.phase === 'error') && (
               <button
                 type="button"
                 className="button small primary"
@@ -237,7 +238,7 @@ export function UpdateBadge({ busy }: { busy: boolean }) {
                 onClick={() => void act('download_update')}
               >
                 {manual ? <ExternalLink size={14} /> : <Download size={14} />}
-                {t(manual ? 'Open download' : 'Download update')}
+                {t(status.phase === 'error' ? 'Retry download' : manual ? 'Open download' : 'Download update')}
               </button>
             )}
             {status.phase === 'ready' && (
@@ -312,7 +313,7 @@ export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean
           />
         </div>
       )}
-      {status?.phase === 'available' && (
+      {(status?.phase === 'available' || (status?.phase === 'error' && status.version)) && (
         <div>
           {manual && (
             <p className="muted">
@@ -321,7 +322,7 @@ export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean
           )}
           <button className="button" disabled={active} onClick={() => void act('download_update')}>
             {manual ? <ExternalLink size={15} /> : <Download size={15} />}
-            {t(manual ? 'Open download' : 'Download update')}
+            {t(status.phase === 'error' ? 'Retry download' : manual ? 'Open download' : 'Download update')}
           </button>
         </div>
       )}

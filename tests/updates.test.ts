@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -29,6 +29,7 @@ class MockAutoUpdater extends EventEmitter implements AutoUpdaterLike {
   installCalls = 0;
   nextCheck: (() => Promise<void>) | null = null;
   nextDownload: (() => Promise<void>) | null = null;
+  nextInstall: (() => void) | null = null;
 
   setFeedURL(options: { provider: 'generic'; url: string; channel?: string }) {
     this.feedConfig = options;
@@ -47,6 +48,7 @@ class MockAutoUpdater extends EventEmitter implements AutoUpdaterLike {
 
   quitAndInstall() {
     this.installCalls++;
+    this.nextInstall?.();
   }
 }
 
@@ -81,6 +83,7 @@ test('semver comparison, feed URL validation, and electron YAML parsing handle C
       "releaseDate: '2026-12-02T00:00:00.000Z'",
     ].join('\n'),
     'https://updates.example.test/dlowapi/',
+    false, 'arm64',
   );
   expect(parsed).not.toBeNull();
   expect(parsed!.version).toBe('0.5.0');
@@ -167,6 +170,114 @@ test('disabled updater keeps preview manual upgrade error contract', async () =>
   expect(result.error).toContain('手动升级');
 });
 
+function autoFixture() {
+  const mock = new MockAutoUpdater();
+  let version = '0.5.0';
+  let checksum = 'first-payload';
+  let source = 'https://download.example.test/first.exe';
+  let selectedUrl = '';
+  let downloadedUrl = '';
+  let locked = false;
+  mock.nextCheck = async () => {
+    selectedUrl = source;
+    if (version === '0.4.0') mock.emit('update-not-available');
+    else mock.emit('update-available', { version, files: [{ url: source, sha512: checksum, size: 100 }] });
+  };
+  mock.nextDownload = async () => { downloadedUrl = selectedUrl; mock.emit('update-downloaded'); };
+  const updates = new Updates({ version: '0.4.0', enabled: true, mode: 'auto',
+    feedUrl: 'https://updates.example.test/', updater: mock, changed() {},
+    beforeInstall() { locked = true; }, installFailed() { locked = false; } });
+  return { mock, updates, locked: () => locked, downloadedUrl: () => downloadedUrl,
+    publish(v = version, hash = checksum, url = source) { version = v; checksum = hash; source = url; } };
+}
+
+test('background refresh clears withdrawn updates and download preflight uses a changed mirror', async () => {
+  const f = autoFixture();
+  await f.updates.check(true);
+  f.publish('0.4.0');
+  await f.updates.check(true);
+  expect(f.updates.status.phase).toBe('idle');
+  expect(f.updates.status.version).toBeNull();
+  f.publish('0.5.0');
+  await f.updates.check(true);
+  f.publish('0.5.0', 'first-payload', 'https://backup.example.test/new.exe');
+  await f.updates.action('download_update');
+  expect(f.downloadedUrl()).toBe('https://backup.example.test/new.exe');
+  expect(f.mock.downloadCalls).toBe(1);
+});
+
+test('withdrawn or newer release requires fresh consent instead of downloading a cached candidate', async () => {
+  for (const nextVersion of ['0.4.0', '0.6.0']) {
+    const f = autoFixture();
+    await f.updates.check(true);
+    f.publish(nextVersion);
+    await f.updates.action('download_update');
+    expect(f.mock.downloadCalls).toBe(0);
+    expect(f.updates.status.phase).toBe(nextVersion === '0.4.0' ? 'current' : 'available');
+  }
+});
+
+test('cached installers cannot run after withdrawal, same-version replacement, or failed verification request', async () => {
+  for (const change of ['withdraw', 'replace', 'offline']) {
+    const f = autoFixture();
+    await f.updates.check(true);
+    await f.updates.action('download_update');
+    if (change === 'withdraw') f.publish('0.4.0');
+    if (change === 'replace') f.publish('0.5.0', 'replacement-payload');
+    if (change === 'offline') f.mock.nextCheck = async () => { throw new Error('offline'); };
+    await f.updates.action('install_update');
+    expect(f.mock.installCalls).toBe(0);
+    expect(f.locked()).toBe(false);
+  }
+});
+
+test('failed downloads can retry and synchronous, emitted, or cancelled install failures release the host', async () => {
+  const f = autoFixture();
+  await f.updates.check(true);
+  f.mock.nextDownload = async () => { throw new Error('connection lost'); };
+  await f.updates.action('download_update');
+  expect(f.updates.status.phase).toBe('error');
+  f.mock.nextDownload = async () => { f.mock.emit('update-downloaded'); };
+  await f.updates.action('download_update');
+  expect(f.updates.status.phase).toBe('ready');
+  for (const failure of ['throw', 'event', 'quit-cancelled']) {
+    f.mock.nextInstall = () => {
+      if (failure === 'throw') throw new Error('installer blocked');
+      if (failure === 'event') f.mock.emit('error', new Error('installer blocked'));
+    };
+    await f.updates.action('install_update');
+    if (failure === 'quit-cancelled') f.updates.cancelInstall();
+    expect(f.locked()).toBe(false);
+    expect(f.updates.status.phase).toBe('ready');
+    expect(f.updates.status.error).toBeTruthy();
+  }
+});
+
+test('concurrent check and download clicks do not race or start duplicate downloads', async () => {
+  const f = autoFixture();
+  await f.updates.check(true);
+  let finish!: () => void;
+  f.mock.nextDownload = () => new Promise<void>(resolve => { finish = () => { f.mock.emit('update-downloaded'); resolve(); }; });
+  const downloading = f.updates.action('download_update');
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  await expect(f.updates.action('download_update')).rejects.toThrow(/operation is running/);
+  await f.updates.action('check_update');
+  expect(f.mock.downloadCalls).toBe(1);
+  finish();
+  await downloading;
+});
+
+test('Mac manual downloads select compatible arm64/x64/universal files and never an EXE', () => {
+  const manifest = ['version: 0.5.0', 'files:',
+    '  - url: DLOWAPI-0.5.0-mac-arm64.dmg', '  - url: DLOWAPI-0.5.0-mac-x64.dmg',
+    '  - url: DLOWAPI-0.5.0-win-x64.exe'].join('\n');
+  expect(parseUpdateManifestYaml(manifest, 'https://example.test/', false, 'x64', 'darwin')?.preferredDownloadUrl).toEndWith('mac-x64.dmg');
+  expect(parseUpdateManifestYaml(manifest, 'https://example.test/', false, 'arm64', 'darwin')?.preferredDownloadUrl).toEndWith('mac-arm64.dmg');
+  const incompatible = 'version: 0.5.0\nfiles:\n  - url: DLOWAPI-0.5.0-mac-arm64.dmg';
+  expect(parseUpdateManifestYaml(incompatible, 'https://example.test/', false, 'x64', 'darwin')?.preferredDownloadUrl).toBeNull();
+  expect(parseUpdateManifestYaml(incompatible.replace('arm64', 'universal'), 'https://example.test/', false, 'x64', 'darwin')?.preferredDownloadUrl).toEndWith('universal.dmg');
+});
+
 test('manual-download mode reads real HTTP manifest and opens safe external DMG link on click', async () => {
   const server = createServer((req, res) => {
     if (req.url?.startsWith('/dlowapi/electron-mac.yml')) {
@@ -203,6 +314,7 @@ test('manual-download mode reads real HTTP manifest and opens safe external DMG 
       feedUrl: `http://127.0.0.1:${port}/dlowapi/`,
       mode: 'manual-download',
       platform: 'darwin',
+      arch: 'arm64',
       allowInsecureLocal: true,
       changed: () => {},
       beforeInstall: () => {},
@@ -259,12 +371,12 @@ test('prepare-update-feed generates electron.yml and electron-mac.yml pointing t
     });
 
     expect(result.feedFiles.map((p) => p.replace(/\\/g, '/'))).toEqual([
-      join(outputDir, 'electron.yml').replace(/\\/g, '/'),
-      join(outputDir, 'electron-mac.yml').replace(/\\/g, '/'),
+      join(result.directory, 'electron.yml').replace(/\\/g, '/'),
+      join(result.directory, 'electron-mac.yml').replace(/\\/g, '/'),
     ]);
     expect(result.uploadAssets.length).toBe(5);
 
-    const winYaml = readFileSync(join(outputDir, 'electron.yml'), 'utf8');
+    const winYaml = readFileSync(join(result.directory, 'electron.yml'), 'utf8');
     const expectedWinSha512 = createHash('sha512').update(winBytes).digest('base64');
     expect(winYaml).toContain('version: 0.5.0');
     expect(winYaml).toContain(
@@ -273,11 +385,11 @@ test('prepare-update-feed generates electron.yml and electron-mac.yml pointing t
     expect(winYaml).toContain(`sha512: ${expectedWinSha512}`);
     expect(winYaml).toContain('  1. 新增顶栏更新胶囊');
 
-    const macYaml = readFileSync(join(outputDir, 'electron-mac.yml'), 'utf8');
+    const macYaml = readFileSync(join(result.directory, 'electron-mac.yml'), 'utf8');
     expect(macYaml).toContain('DLOWAPI-0.5.0-mac-arm64.zip');
     expect(macYaml).toContain('DLOWAPI-0.5.0-mac-arm64.dmg');
 
-    const parsedMac = parseUpdateManifestYaml(macYaml, 'https://updates.example.test/dlowapi/');
+    const parsedMac = parseUpdateManifestYaml(macYaml, 'https://updates.example.test/dlowapi/', false, 'arm64');
     expect(parsedMac?.preferredDownloadUrl).toBe(
       'https://cnb.cool/dlow/releases/-/releases/download/v0.5.0/DLOWAPI-0.5.0-mac-arm64.dmg',
     );
@@ -296,4 +408,35 @@ test('prepare-update-feed generates electron.yml and electron-mac.yml pointing t
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('release feeds reject preview-only packages and isolate each validated upload plan', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dlow-feed-isolation-'));
+  const releaseDir = join(dir, 'release'), outputDir = join(dir, 'out');
+  mkdirSync(releaseDir);
+  const artifact = (name: string) => {
+    writeFileSync(join(releaseDir, name), 'fixture payload');
+    if (!name.endsWith('.dmg')) writeFileSync(join(releaseDir, name + '.blockmap'), 'fixture blockmap');
+  };
+  const options = { releaseDir, outputDir, version: '0.5.0', downloadBaseUrl: 'https://example.test/v0.5.0/' };
+  try {
+    artifact('DLOWAPI Electron Preview-0.5.0-win-x64.exe');
+    await expect(prepareUpdateFeed({ ...options, platform: 'win' })).rejects.toThrow(/Preview/);
+    artifact('DLOWAPI Electron Preview-0.5.0-mac-arm64.dmg');
+    await expect(prepareUpdateFeed({ ...options, platform: 'mac' })).rejects.toThrow(/Preview/);
+    artifact('DLOWAPI-0.5.0-win-x64.exe');
+    artifact('DLOWAPI-0.5.0-mac-arm64.dmg');
+    const mac = await prepareUpdateFeed({ ...options, platform: 'mac' });
+    const win = await prepareUpdateFeed({ ...options, platform: 'win' });
+    expect(mac.directory).not.toBe(win.directory);
+    expect(readdirSync(win.directory).sort()).toEqual(['SHA256SUMS.txt', 'electron.yml', 'upload-plan.json']);
+    expect(win.uploadAssets.every(file => !file.includes('Preview'))).toBe(true);
+    expect(JSON.parse(readFileSync(win.uploadPlanFile, 'utf8')).feedFiles).toEqual(win.feedFiles);
+    // Failed multi-platform validation must not produce even a Windows announcement.
+    artifact('DLOWAPI-0.5.0-mac-arm64.zip');
+    rmSync(join(releaseDir, 'DLOWAPI-0.5.0-mac-arm64.zip.blockmap'));
+    const before = readdirSync(outputDir).sort();
+    await expect(prepareUpdateFeed(options)).rejects.toThrow(/Missing blockmap/);
+    expect(readdirSync(outputDir).sort()).toEqual(before);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

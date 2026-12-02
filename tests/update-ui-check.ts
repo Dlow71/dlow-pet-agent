@@ -165,6 +165,16 @@ try {
   );
   assert((await dialog.textContent())?.includes('42.0 MB / 100.0 MB'));
 
+  // A user-requested download failure keeps the same dialog and a usable retry.
+  await page.evaluate(() => (window as any).__emitUpdate({
+    phase: 'error', currentVersion: '0.4.0', version: '0.5.0', mode: 'auto', downloaded: 0,
+    error: 'Cannot verify or download this update. Try again later.',
+  }));
+  await dialog.getByRole('alert').waitFor();
+  assert.equal(await pill.count(), 1);
+  await dialog.getByRole('button', { name: '重新下载', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.update-pill')?.textContent?.includes('42%'));
+
   // Ready state -> busy guard disables restart, idle allows restart.
   await page.evaluate(() => {
     (window as any).__setBusy(true);
@@ -216,6 +226,12 @@ try {
   const openDownloadBtn = dialog.getByRole('button', { name: 'Open download', exact: true });
   await openDownloadBtn.waitFor();
   await openDownloadBtn.click();
+
+  await page.evaluate(() => (window as any).__emitUpdate({
+    phase: 'error', currentVersion: '0.4.0', version: '0.5.0', mode: 'manual-download', downloaded: 0,
+    error: 'Cannot verify or download this update. Try again later.',
+  }));
+  await dialog.getByRole('button', { name: 'Retry download', exact: true }).waitFor();
 
   console.log('Update pill UI verified: idle hidden, click-to-download, progress, busy guard, restart, bilingual manual-download.');
 } finally {

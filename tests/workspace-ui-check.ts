@@ -1111,9 +1111,18 @@ try {
     ),
     [],
   );
+  const themeColor = (token: string) => page.evaluate((token) => {
+      const probe = document.createElement('span');
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }, token);
   assert.equal(
     await markdown.evaluate((element) => getComputedStyle(element).color),
-    'rgb(10, 42, 56)',
+    await themeColor('--text'),
+    'Markdown body uses the active theme text color',
   );
   await page.screenshot({
     path: resolve('.local/screenshots/workspace-groups-desktop.png'),
@@ -1158,7 +1167,7 @@ try {
   await markdown.waitFor();
   assert.equal(
     await markdown.evaluate((element) => getComputedStyle(element).color),
-    'rgb(234, 244, 250)',
+    await themeColor('--text'),
   );
   assert.match(
     await page.locator('.app-shell').evaluate((element) => getComputedStyle(element).backgroundImage),
@@ -1168,7 +1177,7 @@ try {
     await page
       .locator('.desktop-composer')
       .evaluate((element) => getComputedStyle(element).backgroundColor),
-    'rgb(17, 34, 46)',
+    await themeColor('--bg-raised'),
   );
   assert.equal(
     await page

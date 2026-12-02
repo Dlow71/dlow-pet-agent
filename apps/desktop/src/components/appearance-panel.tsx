@@ -1,13 +1,41 @@
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Monitor, RotateCcw, Type } from 'lucide-react';
+import { Check, Image as ImageIcon, Monitor, RotateCcw, Trash2, Type, Upload } from 'lucide-react';
 import { useTheme } from 'pi-web/components';
-import { DEFAULT_APPEARANCE, useAppearance, type AppearancePreferences } from '../appearance';
+import {
+  DEFAULT_APPEARANCE,
+  DEFAULT_OCEAN_BACKDROP_URL,
+  useAppearance,
+  type AppearancePreferences,
+  type BackdropMode,
+  type BackdropStrength,
+} from '../appearance';
 import type { Host } from '../use-host';
 
 export function AppearancePanel({ host }: { host: Host }) {
   const { t } = useTranslation();
   const { preference, setThemePreference } = useTheme();
-  const { preferences, updateAppearance, storageError } = useAppearance();
+  const {
+    preferences,
+    customBackdrop,
+    updateAppearance,
+    setCustomBackdropFile,
+    clearCustomBackdrop,
+    storageError,
+  } = useAppearance();
+  const backdropFileInput = useRef<HTMLInputElement>(null);
+  const [backdropError, setBackdropError] = useState(false);
+
+  const handleBackdropUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setBackdropError(false);
+    try {
+      await setCustomBackdropFile(file);
+    } catch {
+      setBackdropError(true);
+    }
+  };
+
   return (
     <div className="preferences-content">
       <div className="page-heading">
@@ -74,6 +102,123 @@ export function AppearancePanel({ host }: { host: Host }) {
               </label>
             ))}
           </div>
+        </div>
+
+        <div className="backdrop-setting">
+          <div className="preference-label">
+            {t('Canvas backdrop')}
+            <small>
+              {t('Shown on the light welcome screen, and fades out automatically once a conversation starts.')}
+            </small>
+          </div>
+          <div className="backdrop-options" role="radiogroup" aria-label={t('Canvas backdrop')}>
+            {(
+              [
+                { id: 'ocean', label: 'Ocean sunlight' },
+                { id: 'none', label: 'Clean porcelain' },
+                { id: 'custom', label: 'Custom image' },
+              ] as const
+            ).map((option) => {
+              const checked = preferences.backdrop === option.id;
+              return (
+                <label
+                  className={`backdrop-option backdrop-${option.id} ${checked ? 'selected' : ''}`}
+                  key={option.id}
+                >
+                  <input
+                    type="radio"
+                    name="backdrop"
+                    value={option.id}
+                    checked={checked}
+                    onChange={() => {
+                      if (option.id === 'custom' && !customBackdrop) {
+                        backdropFileInput.current?.click();
+                      } else {
+                        updateAppearance({ backdrop: option.id as BackdropMode });
+                      }
+                    }}
+                  />
+                  <span
+                    className="backdrop-preview"
+                    aria-hidden="true"
+                    style={
+                      option.id === 'ocean'
+                        ? { backgroundImage: `url("${DEFAULT_OCEAN_BACKDROP_URL}")` }
+                        : option.id === 'custom' && customBackdrop
+                          ? { backgroundImage: `url("${customBackdrop}")` }
+                          : undefined
+                    }
+                  >
+                    {option.id === 'custom' && !customBackdrop && <ImageIcon size={18} strokeWidth={1.6} />}
+                  </span>
+                  <span className="backdrop-caption">
+                    <span>{t(option.label)}</span>
+                    {checked && <Check size={15} aria-hidden="true" />}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="backdrop-actions">
+            <input
+              ref={backdropFileInput}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                void handleBackdropUpload(file);
+              }}
+            />
+            <button
+              type="button"
+              className="button small"
+              onClick={() => backdropFileInput.current?.click()}
+            >
+              <Upload size={14} />
+              {t(customBackdrop ? 'Change custom image' : 'Upload custom image')}
+            </button>
+            {customBackdrop && (
+              <button
+                type="button"
+                className="button small"
+                onClick={() => {
+                  setBackdropError(false);
+                  clearCustomBackdrop();
+                }}
+              >
+                <Trash2 size={14} />
+                {t('Remove custom image')}
+              </button>
+            )}
+          </div>
+          {backdropError && (
+            <p className="backdrop-error" role="alert">
+              {t('Could not load that image. Please choose a JPG, PNG, or WebP file.')}
+            </p>
+          )}
+          {preferences.backdrop !== 'none' && (
+            <label className="preference-row backdrop-strength-row">
+              <span>
+                {t('Backdrop intensity')}
+                <small>{t('Controls how softly the backdrop blends into the light canvas.')}</small>
+              </span>
+              <select
+                aria-label={t('Backdrop intensity')}
+                value={preferences.backdropStrength}
+                onChange={(event) =>
+                  updateAppearance({
+                    backdropStrength: event.target.value as BackdropStrength,
+                  })
+                }
+              >
+                <option value="soft">{t('Soft')}</option>
+                <option value="balanced">{t('Balanced')}</option>
+                <option value="vivid">{t('Vivid')}</option>
+              </select>
+            </label>
+          )}
         </div>
       </section>
 
@@ -159,7 +304,9 @@ export function AppearancePanel({ host }: { host: Host }) {
           <button
             className="button small"
             onClick={() => {
+              setBackdropError(false);
               setThemePreference('auto');
+              clearCustomBackdrop();
               updateAppearance(DEFAULT_APPEARANCE);
             }}
           >

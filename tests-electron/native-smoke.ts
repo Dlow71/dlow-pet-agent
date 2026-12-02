@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 import { createRequire } from 'node:module';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createServer, type ServerResponse } from 'node:http';
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -180,6 +180,17 @@ try {
   );
   assert.equal(await page.evaluate(() => typeof (window as any).require), 'undefined');
   assert.equal(await page.evaluate(() => typeof (window as any).process), 'undefined');
+  if (process.platform === 'win32') {
+    const iconSource = packagedIndex >= 0
+      ? join(dirname(executable), 'resources/runtime/icon.png')
+      : resolve('apps/desktop/resources/icon.png');
+    assert.deepEqual(readFileSync(iconSource), readFileSync(resolve('apps/desktop/src-tauri/icons/128x128@2x.png')));
+    console.log(execFileSync('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('tests/helpers/windows-window-icon.ps1'),
+      '-TargetProcessId', String(child.pid), '-SourcePath', iconSource,
+      '-OutputPath', resolve('.local/m4-evidence/native-window-icon.png'),
+    ], { encoding: 'utf8', windowsHide: true, timeout: 15000 }).trim());
+  }
   const invoke = async (name: string, args: any = {}) =>
     page!.evaluate(({ name, args }) => (window as any).dlowDesktop.invoke(name, args), {
       name,
@@ -211,6 +222,12 @@ try {
     await page.evaluate(() => document.documentElement.classList.remove('dark'));
   }
   const snapshot = await invoke('get_snapshot');
+  const chinese = snapshot.settings.language === 'zh';
+  await page.getByRole('button', { name: chinese ? '插件广场' : 'Plugins', exact: true }).click();
+  await page.getByRole('heading', { name: chinese ? '让想法，多一些可能。' : 'Give your ideas more possibilities.', exact: true }).waitFor();
+  await page.getByText('dlow-plan-mode', { exact: true }).waitFor();
+  await page.screenshot({ path: resolve('.local/m4-evidence/native-plugins.png') });
+  await page.getByRole('button', { name: chinese ? '对话' : 'Chat', exact: true }).click();
   assert.equal(snapshot.runtime.state, 'stopped');
   assert.equal(snapshot.settings.provider.hasApiKey, false);
   assert(snapshot.sessions[0].isDraft);
@@ -488,6 +505,7 @@ try {
       packaged: packagedIndex >= 0,
       checks: [
         'real-window',
+        ...(process.platform === 'win32' ? ['native-window-brand-icon-pixels'] : []),
         'offline-five-package-SHA-install-and-hot-reload',
         'non-Git-checkpoint-friendly-commands',
         'message-action-native-session-fork-preserves-source',

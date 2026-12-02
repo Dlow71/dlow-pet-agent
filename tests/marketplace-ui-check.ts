@@ -21,7 +21,7 @@ const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method,
     if (args.action === 'resource') installed[0].disabled = args.value ? [] : [args.resource];
     if (args.action === 'toggle') installed[0].enabled = args.value;
     if (args.action === 'uninstall') installed.splice(0);
-    return { packages: [item], installed, diagnostic: '', curatedUrl: '' };
+    return { packages: [item, ...['dlow-plan-mode', 'dlow-git-checkpoint', 'dlow-expert-panel', 'dlow-skill-learner', 'dlow-plugin-forge'].map((name, index) => ({ ...item, id: name, name, category: index % 2 ? 'Development' : 'Planning', description: index % 2 ? 'Review each change and keep a recoverable starting point.' : 'Plan the steps, review the result, and decide what happens next.' }))], installed, diagnostic: '', curatedUrl: '' };
   }
   throw Error('Unexpected marketplace UI fixture method: ' + method);
 });
@@ -31,10 +31,41 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' }); page.setDefaultTimeout(8000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message)); page.on('dialog', dialog => dialog.accept());
   await page.goto(await service.open()); await page.getByRole('button', { name: 'Plugins', exact: true }).click();
-  await page.getByRole('heading', { name: 'Build your own toolkit.', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Give your ideas more possibilities.', exact: true }).waitFor();
   assert.equal(await page.locator('.marketplace-tabs button').count(), 4);
   await page.getByRole('checkbox', { name: 'Search npm community' }).check(); await page.getByRole('textbox', { name: 'Search plugins' }).fill('fixture'); await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await page.getByRole('button', { name: 'Install plugin', exact: true }).click(); await page.getByRole('button', { name: 'Installed plugins', exact: true }).click(); await page.getByRole('button', { name: 'Uninstall', exact: true }).waitFor();
+  // Repeated install actions and tab selection must not inherit the filled primary CTA.
+  assert.equal(await page.locator('.marketplace-tabs .primary, .marketplace-card-footer .primary').count(), 0);
+  await page.getByRole('heading', { name: 'Plan mode', exact: true }).waitFor();
+  await page.getByText('dlow-plan-mode', { exact: true }).waitFor();
+  const fixtureCard = page.locator('.marketplace-discovery-card').filter({ hasText: 'fixture-pi-package' });
+  const validateVisuals = async () => {
+    const metrics = await page.locator('.marketplace-panel').evaluate(element => {
+      const luminance = (value: string) => {
+        const channels = value.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(n => n / 255).map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4);
+        return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+      };
+      const ratio = (a: string, b: string) => { const values = [luminance(a), luminance(b)].sort((a, b) => b - a); return (values[0] + .05) / (values[1] + .05); };
+      const primary = getComputedStyle(element.querySelector('.page-heading .primary')!);
+      const install = getComputedStyle(element.querySelector('.marketplace-card-footer .button')!);
+      const rows = [...element.querySelectorAll('.marketplace-discovery-card')].map(card => ({ top: card.getBoundingClientRect().top, bottom: card.querySelector('footer button')!.getBoundingClientRect().bottom }));
+      return { primary: ratio(primary.color, primary.backgroundColor), install: ratio(install.color, install.backgroundColor), installColor: install.color, installBackground: install.backgroundColor, gradient: primary.backgroundImage, rows, overflow: element.scrollWidth > element.clientWidth };
+    });
+    assert(metrics.primary >= 4.5 && metrics.install >= 4.5, JSON.stringify(metrics));
+    assert.equal(metrics.gradient, 'none'); assert.equal(metrics.overflow, false);
+    for (const row of metrics.rows) assert(metrics.rows.filter(other => Math.abs(other.top - row.top) < 1).every(other => Math.abs(other.bottom - row.bottom) < 1), 'Install buttons align within each card row');
+  };
+  await mkdir(resolve('.local/m3-evidence'), { recursive: true });
+  for (const palette of ['blue', 'monochrome']) for (const dark of [false, true]) {
+    await page.evaluate(({ palette, dark }) => { document.documentElement.dataset.palette = palette; document.documentElement.classList.toggle('dark', dark); }, { palette, dark });
+    await page.waitForTimeout(200); // Let theme-dependent button transitions settle before measuring contrast.
+    await validateVisuals();
+    await page.screenshot({ path: resolve(`.local/m3-evidence/marketplace-${palette}-${dark ? 'dark' : 'light'}.png`) });
+  }
+  await page.evaluate(() => { document.documentElement.dataset.palette = 'blue'; document.documentElement.classList.remove('dark'); });
+  await fixtureCard.getByRole('button', { name: 'Install plugin', exact: true }).click(); await fixtureCard.getByRole('button', { name: 'Installed', exact: true }).waitFor();
+  assert(await fixtureCard.getByRole('button', { name: 'Installed', exact: true }).isDisabled());
+  await page.getByRole('button', { name: 'Installed plugins', exact: true }).click(); await page.getByRole('button', { name: 'Uninstall', exact: true }).waitFor();
   assert(calls.some(c => c.method === 'marketplace' && c.args.action === 'install' && c.args.confirmed === true)); assert(calls.some(c => c.method === 'marketplace' && c.args.online === true && c.args.query === 'fixture'));
   await page.getByText('Package resources', { exact: true }).click(); await page.locator('.marketplace-resource input').click(); await page.waitForFunction(() => !document.querySelector<HTMLInputElement>('.marketplace-resource input')!.checked);
   await page.getByRole('button', { name: 'Disable', exact: true }).click(); await page.getByRole('button', { name: 'Enable', exact: true }).waitFor();
@@ -43,7 +74,14 @@ try {
   await page.getByRole('button', { name: 'MCP services', exact: true }).click(); await page.getByRole('heading', { name: 'MCP services', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Skills and prompts', exact: true }).click(); await page.getByRole('heading', { name: 'Prompt templates', exact: true }).waitFor(); await page.getByText('/review', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Use prompt', exact: true }).click(); await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor(); assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '/review ');
-  state.settings.language = 'zh'; await page.reload(); await page.getByRole('button', { name: '插件广场', exact: true }).click(); await page.getByRole('heading', { name: '打造你的专属工具箱。', exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Discover plugins', exact: true }).count(), 0);
+  state.settings.language = 'zh'; await page.reload(); await page.getByRole('button', { name: '插件广场', exact: true }).click(); await page.getByRole('heading', { name: '让想法，多一些可能。', exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Discover plugins', exact: true }).count(), 0);
+  await page.getByRole('heading', { name: '计划模式', exact: true }).waitFor();
+  await page.setViewportSize({ width: 940, height: 800 });
+  await page.evaluate(() => document.documentElement.style.setProperty('--ui-font-size', '18px'));
+  await validateVisuals();
+  await page.screenshot({ path: resolve('.local/m3-evidence/marketplace-zh-940.png') });
+  await page.evaluate(() => document.documentElement.style.setProperty('--ui-font-size', '15px'));
+  await page.setViewportSize({ width: 1280, height: 900 });
   assert.equal(await page.getByRole('button', { name: '搜索', exact: true }).count(), 1); assert.equal(await page.getByRole('button', { name: 'Search', exact: true }).count(), 0);
   await page.getByText('导入本地包', { exact: true }).click(); await page.getByRole('textbox', { name: '文件夹、.tgz 路径或 npm:包名', exact: true }).fill('bad.tgz'); await page.getByRole('button', { name: '导入', exact: true }).click(); await page.getByText('包校验值不匹配', { exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: resolve('.local/m3-evidence/marketplace-zh-narrow.png') });

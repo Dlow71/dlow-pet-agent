@@ -111,7 +111,7 @@
   min-width: 0;
   min-height: 42px;
   width: 100%;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 9px;
   padding: 10px 13px;
   background-color: var(--bg);
@@ -148,9 +148,9 @@
   outline-offset: 3px;
 }
 .preferences-content :is(input, select):disabled {
-  color: var(--text-muted);
-  background-color: var(--bg-panel);
-  opacity: 0.7;
+  color: var(--disabled-text);
+  background-color: var(--disabled-bg);
+  opacity: 1;
   cursor: not-allowed;
 }
 .preferences-content .connection-row {
@@ -166,9 +166,21 @@
   line-height: 1.5;
   box-shadow: none;
 }
-.preferences-content .button:not(.primary) {
+.preferences-content .button:not(.primary):not(:disabled) {
+  border-color: var(--control-border);
+  background: var(--bg);
+  color: var(--text);
+}
+.preferences-content .button:not(.primary):hover:not(:disabled) {
+  background: var(--bg-subtle);
   border-color: var(--border-strong);
-  background: var(--bg-panel);
+}
+.preferences-content .button.danger:not(:disabled) {
+  color: var(--danger);
+}
+.preferences-content .button.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
 }
 .preferences-content .advanced-model-fields {
   display: grid;
@@ -284,7 +296,7 @@
   position: relative;
   cursor: pointer;
   padding: 9px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 12px;
   background: var(--bg);
 }
@@ -492,7 +504,7 @@
   padding: 0;
   flex-shrink: 0;
   margin: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 20px;
   background: var(--bg-hover);
   cursor: pointer;

@@ -68,6 +68,55 @@ async function until(predicate: () => boolean, timeout = 20000) {
   }
 }
 
+test('update network requests leave host commands usable and installation admission backs up data and recovers', async () => {
+  const root = directory();
+  let releaseDownload!: () => void;
+  let downloadStarted = false;
+  const host = new Host(root, resources, '0.4.0', { ...native,
+    async dispatch(name) {
+      if (name === 'download_update') {
+        downloadStarted = true;
+        await new Promise<void>(resolve => { releaseDownload = resolve; });
+        return { phase: 'ready' };
+      }
+      if (name === 'get_update_status') return { phase: 'downloading' };
+      throw new Error('Unexpected native action');
+    },
+  }, new Credentials(root, secrets().store));
+  try {
+    const download = host.command('download_update');
+    await until(() => downloadStarted);
+    // This must finish while the network request is still deliberately held.
+    const reminder = await Promise.race([
+      host.command('create_reminder', { title: '下载期间保存', dueAt: Date.now() + 60000, operationId: uuid() }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Download blocked the host')), 1000)),
+    ]);
+    assert.equal(reminder.title, '下载期间保存');
+    releaseDownload(); await download;
+    host.pendingChanges = 1;
+    await assert.rejects(host.prepareUpdateInstall(), /Save your settings/);
+    assert.equal(host.updating, false);
+    host.pendingChanges = 0;
+    host.run = { id: uuid(), sessionId: host.store.get('activeSessionId')!, status: 'running' };
+    await assert.rejects(host.prepareUpdateInstall(), /current task/);
+    host.run = null;
+    await host.prepareUpdateInstall();
+    assert.equal(host.updating, true);
+    const backups = readdirSync(root).filter(file => file.startsWith('before-update-'));
+    assert.equal(backups.length, 1);
+    const backup = new DatabaseSync(join(root, backups[0]));
+    assert.equal(backup.prepare('SELECT title FROM reminders').get()!.title, '下载期间保存');
+    backup.close();
+    await assert.rejects(host.command('check_update'), /restarting/);
+    assert.equal((await host.command('get_update_status')).phase, 'downloading');
+    host.cancelUpdateInstall();
+    await host.command('create_reminder', { title: '失败后仍可保存', dueAt: Date.now() + 60000, operationId: uuid() });
+  } finally {
+    releaseDownload?.(); host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test('future SQLite schema is rejected without changing data or its version', () => {
   const root = directory();
   try {

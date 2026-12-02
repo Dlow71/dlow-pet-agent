@@ -199,6 +199,19 @@ export class Host extends EventEmitter {
   busy() {
     return !!this.automationRun || this.pendingResourceReload || !!this.resourceReload || this.mainBusy() || this.sideChat?.running === true;
   }
+  async prepareUpdateInstall() {
+    await this.serial.run(() => {
+      assert(!this.closed, 'The application is closing');
+      this.idle();
+      assert(this.pendingChanges === 0, 'Save your settings and finish or stop the current task before updating.');
+      this.store.backup(join(this.dataDir, `before-update-${Date.now()}-${uuid()}.sqlite`));
+      this.updating = true;
+    });
+  }
+  cancelUpdateInstall() {
+    this.updating = false;
+    this.changed();
+  }
   private idle() {
     assert(!this.updating, 'The application is restarting to install an update');
     assert(!this.busy(), 'Wait for the current task before changing this setting');

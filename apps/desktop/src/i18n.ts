@@ -4,6 +4,16 @@ import { modelUiChinese } from './model-ui-translations';
 import { platformUiChinese } from './platform-ui-translations';
 
 const zh: Record<string, string> = {
+  'Give your ideas more possibilities.': '让想法，多一些可能。',
+  'Plan mode': '计划模式',
+  'Git checkpoint': 'Git 检查点',
+  'Expert panel': '专家圆桌',
+  'Skill learner': '经验学习',
+  'Plugin forge': '插件工坊',
+  'Multi-agent swarm': '多代理协作',
+  'Team mode': '团队模式',
+  'Sleep agent': '睡眠代理',
+  'No matching plugins. Try another search or category.': '没有找到匹配的插件，试试其他关键词或类别。',
   ...modelUiChinese,
   ...platformUiChinese,
   'Sign in to connect your available models automatically. Local features stay available without an account.': '登录后自动接入账号可用模型，无需手动填写密钥。无需账号也可使用本地功能。',
@@ -116,6 +126,8 @@ const zh: Record<string, string> = {
   'Enable Local files and commands in Built-in tools first.': '请先在“内置工具”中开启“本地文件与命令”。',
   'Enable Computer Use in Built-in tools first.': '请先在“内置工具”中开启电脑操作。',
   'Application updates': '应用更新',
+  'Retry download': '重新下载',
+  'The update could not be installed. Please try again.': '更新未能安装，请重试。',
   'Update': '更新',
   'Downloading…': '下载中…',
   'Restart to update': '重启更新',
@@ -361,6 +373,23 @@ const zh: Record<string, string> = {
   'Both palettes support light and dark themes.': '两种配色均支持浅色和深色主题。',
   'Black & white': '黑白',
   Blue: '蓝色',
+  'Canvas backdrop': '画布背景',
+  'Shown on the light welcome screen, and fades out automatically once a conversation starts.':
+    '浅色模式下的欢迎页展示，进入对话后自动柔隐；深色模式保持纯净深海氛围。',
+  'Ocean sunlight': '浅海晨光',
+  'Clean porcelain': '纯净白瓷',
+  'Custom image': '自定义图片',
+  'Upload custom image': '上传自定义图片',
+  'Change custom image': '更换自定义图片',
+  'Remove custom image': '移除自定义图片',
+  'Could not load that image. Please choose a JPG, PNG, or WebP file.':
+    '无法读取该图片，请选择 JPG、PNG 或 WebP 格式的图片文件。',
+  'Backdrop intensity': '背景羽化强度',
+  'Controls how softly the backdrop blends into the light canvas.':
+    '调节浅海光斑或自定义图片融入浅色画布的柔和程度。',
+  Soft: '柔和',
+  Balanced: '适中',
+  Vivid: '浓郁',
   Typography: '字体与字号',
   'Interface font': '界面字体',
   'Applies to the interface and conversations. Code keeps its monospace font.':

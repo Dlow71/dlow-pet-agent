@@ -7,6 +7,7 @@ await build({
   entryPoints: [
     resolve(root, 'tests-electron/host.test.ts'),
     resolve(root, 'tests-electron/newapi-account.test.ts'),
+    resolve(root, 'tests-electron/updates.test.ts'),
   ],
   outdir: resolve(root, 'apps/desktop/electron-dist/tests'),
   outExtension: { '.js': '.mjs' },
@@ -21,7 +22,8 @@ await build({
 });
 const child = spawn(
   'node',
-  ['--test', output, resolve(root, 'apps/desktop/electron-dist/tests/newapi-account.test.mjs')],
+  ['--test', output, resolve(root, 'apps/desktop/electron-dist/tests/newapi-account.test.mjs'),
+    resolve(root, 'apps/desktop/electron-dist/tests/updates.test.mjs')],
   { cwd: root, stdio: 'inherit', windowsHide: true },
 );
 const exit = await new Promise<number>((resolve) => {

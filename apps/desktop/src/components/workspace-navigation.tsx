@@ -263,7 +263,19 @@ export function WorkspaceNavigation({
                       >
                         <span>{session.title || t('New conversation')}</span>
                         {state.run?.sessionId === session.id && busy && (
-                          <span className="conversation-running-indicator" aria-hidden="true" />
+                          <span className="conversation-running-indicator" aria-hidden="true">
+                            <svg
+                              className="wave-loader"
+                              viewBox="0 0 20 10"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                            >
+                              <path className="wave-track" d="M1 6 C 4 1, 7 1, 10 5 C 13 9, 16 9, 19 4" />
+                              <path className="wave-flow" d="M1 6 C 4 1, 7 1, 10 5 C 13 9, 16 9, 19 4" />
+                            </svg>
+                          </span>
                         )}
                       </button>
                       <button className="conversation-delete icon-button" aria-label={t('Delete {{name}}', {name:session.title || t('New conversation')})} title={t('Delete conversation')}

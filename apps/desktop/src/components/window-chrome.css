@@ -1,6 +1,10 @@
 .native-window-titlebar {
   display: none;
 }
+
+/* ============================================================================
+   macOS Unified Titlebar (hiddenInset + transparent sunlit frame)
+   ============================================================================ */
 [data-native-chrome='mac'] .native-window-titlebar {
   display: block;
   position: fixed;
@@ -27,7 +31,7 @@
 [data-native-chrome='mac'] .topbar {
   -webkit-app-region: drag;
 }
-[data-native-chrome='mac'] .topbar :is(button, .workspace-picker) {
+[data-native-chrome='mac'] .topbar :is(button, a, input, select, summary, .workspace-picker, .engine-status) {
   -webkit-app-region: no-drag;
 }
 [data-native-chrome='mac']:has(.sidebar-collapsed, .compact-shell) .native-window-titlebar {
@@ -43,4 +47,89 @@
   [data-native-chrome='mac'] .has-side-panel .topbar {
     padding-left: 110px;
   }
+}
+
+/* ============================================================================
+   Windows 10/11 Unified Frameless Chrome (titleBarOverlay + single 44px strip)
+   Eliminates the detached black OS titlebar and merges drag + caption controls
+   seamlessly into the sunlit sidebar and porcelain canvas.
+   ============================================================================ */
+[data-native-chrome='win'] .app-shell > .workspace,
+[data-native-chrome='win'] .settings-main {
+  margin: 0;
+  border-radius: 14px 0 0 0;
+  box-shadow:
+    -1px 0 0 var(--border-hairline),
+    -12px 0 36px -18px var(--shadow-color);
+}
+[data-native-chrome='win'] .app-shell.sidebar-collapsed > .workspace,
+[data-native-chrome='win'] .app-shell.compact-shell > .workspace {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Left sidebar brand header aligns cleanly with the 44px unified title strip */
+[data-native-chrome='win'] .sidebar-brand-header {
+  height: 44px;
+  margin: 0 2px 2px;
+  padding: 0 6px;
+  -webkit-app-region: drag;
+}
+
+/* Unified 44px topbar with subtle divider before native Windows caption buttons */
+[data-native-chrome='win'] .topbar {
+  height: 44px;
+  min-height: 44px;
+  padding-right: 150px;
+  -webkit-app-region: drag;
+}
+[data-native-chrome='win'] .topbar::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 142px;
+  width: 1px;
+  height: 15px;
+  transform: translateY(-50%);
+  background: var(--border-hairline);
+  pointer-events: none;
+}
+[data-native-chrome='win'] .topbar :is(button, a, input, select, summary, .workspace-picker, .engine-status, .engine-status-popover) {
+  -webkit-app-region: no-drag;
+}
+
+/* When the right split panel is open, it owns the top-right window caption area */
+[data-native-chrome='win'] .app-shell.has-side-panel .topbar {
+  padding-right: 16px;
+}
+[data-native-chrome='win'] .app-shell.has-side-panel .topbar::after {
+  display: none;
+}
+[data-native-chrome='win'] .workbench-side-panel > header {
+  min-height: 44px;
+  padding-right: 146px;
+  -webkit-app-region: drag;
+}
+[data-native-chrome='win'] .workbench-side-panel > header :is(button, a, input, select) {
+  -webkit-app-region: no-drag;
+}
+
+/* Settings view: top drag region + safe clearance under native Windows controls */
+[data-native-chrome='win'] .settings-navigation-heading {
+  min-height: 44px;
+  -webkit-app-region: drag;
+}
+[data-native-chrome='win'] .settings-navigation-heading :is(button, a, input) {
+  -webkit-app-region: no-drag;
+}
+[data-native-chrome='win'] .settings-main::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 144px;
+  height: 40px;
+  z-index: 20;
+  -webkit-app-region: drag;
 }

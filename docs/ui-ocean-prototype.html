@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="ocean-light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DLOWAPI — 晴空浅海 · 方向一玻璃水波原型</title>
+  <style>
+    /* =====================================================================
+       DLOWAPI — DIRECTION 1: SUNLIT GLASS OCEAN (晴空浅海 × 玻璃水波折射)
+       Story: Morning sunlight (top-right) -> Pure porcelain work zone (center)
+              -> Translucent glass ocean horizon & caustics (bottom)
+       ===================================================================== */
+    :root {
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      --font-display: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-spring: cubic-bezier(0.22, 1.08, 0.36, 1);
+    }
+
+    /* ☀️ LIGHT: SUNLIT SHALLOW SEA (明朗浅蓝晴空 × 纯净瓷白 × 玻璃浅海波纹) */
+    [data-theme="ocean-light"] {
+      color-scheme: light;
+      /* Restored vivid, airy coastal sky blue from the main brand site */
+      --frame-bg: linear-gradient(155deg, #cdeeff 0%, #e4f6ff 46%, #d2f0ff 100%);
+      --canvas-bg: linear-gradient(180deg, #ffffff 0%, #fbfdff 72%, #f4fbff 100%);
+      --canvas-solid: #ffffff;
+      --canvas-shadow:
+        0 1px 2px rgba(8, 52, 76, 0.05),
+        0 20px 48px -18px rgba(8, 64, 96, 0.13),
+        0 0 0 1px rgba(255, 255, 255, 0.88),
+        inset 0 1px 0 rgba(255, 255, 255, 0.98);
+
+      --surface-soft: #f2f9fd;
+      --surface-pill: rgba(255, 255, 255, 0.82);
+      --surface-pill-hover: #ffffff;
+      --shelf-hover: rgba(10, 102, 134, 0.068);
+      --shelf-active: rgba(255, 255, 255, 0.90);
+      --canvas-hover: rgba(10, 102, 134, 0.048);
+
+      --hairline: rgba(10, 74, 102, 0.075);
+      --border: rgba(10, 74, 102, 0.115);
+
+      --text-1: #092b3b;
+      --text-2: #426678;
+      --text-3: #7a99aa;
+      --text-4: #a2bcc9;
+
+      --ocean: #0a6885;
+      --ocean-bright: #0ea5c8;
+      --ocean-soft: rgba(10, 104, 133, 0.088);
+
+      /* Tactile Deep-Ocean Ceramic CTA */
+      --cta-bg: linear-gradient(180deg, #12718f 0%, #095067 100%);
+      --cta-bg-hover: linear-gradient(180deg, #1580a2 0%, #0b5d78 100%);
+      --cta-ink: #ffffff;
+      --cta-shadow:
+        0 1px 1px rgba(6, 30, 44, 0.22),
+        0 8px 18px -6px rgba(10, 86, 112, 0.38),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26);
+
+      --sun: #f09d18;
+      --sun-soft: rgba(245, 166, 35, 0.14);
+      --success: #0d855c;
+      --danger: #c43444;
+
+      --dock-bg: rgba(255, 255, 255, 0.94);
+      --dock-shadow:
+        0 1px 2px rgba(8, 46, 68, 0.045),
+        0 14px 32px -12px rgba(8, 66, 98, 0.11),
+        0 28px 56px -24px rgba(8, 74, 108, 0.09),
+        0 0 0 1px rgba(10, 78, 108, 0.095),
+        inset 0 1px 0 rgba(255, 255, 255, 1);
+      --dock-shadow-focus:
+        0 1px 2px rgba(8, 46, 68, 0.05),
+        0 18px 40px -12px rgba(10, 96, 130, 0.16),
+        0 0 0 1px rgba(10, 104, 133, 0.34),
+        0 0 0 4px rgba(14, 165, 200, 0.09),
+        inset 0 1px 0 rgba(255, 255, 255, 1);
+      --popover-shadow:
+        0 20px 50px -14px rgba(8, 52, 76, 0.18),
+        0 0 0 1px rgba(10, 74, 102, 0.10);
+
+      /* Top-Right Transparent Morning Sunlight + Subtle Balanced Sea-Air Bottom Wash */
+      --light-sky: radial-gradient(56% 50% at 92% 0%, rgba(148, 218, 252, 0.30) 0%, rgba(196, 236, 255, 0.10) 48%, transparent 76%);
+      --light-sun: radial-gradient(36% 36% at 97% -2%, rgba(255, 224, 156, 0.38) 0%, rgba(255, 238, 198, 0.14) 44%, transparent 74%);
+      --light-ray: linear-gradient(128deg, transparent 22%, rgba(255, 238, 196, 0.30) 46%, rgba(176, 228, 252, 0.18) 58%, transparent 78%);
+      --sea-glow: radial-gradient(64% 34% at 50% 100%, rgba(154, 222, 252, 0.18) 0%, transparent 74%);
+      --sea-sun-kiss: radial-gradient(32% 24% at 86% 98%, rgba(255, 232, 182, 0.14) 0%, transparent 72%);
+
+      --user-bubble: #eaf6fd;
+      --code-bg: #f6fafd;
+      --diff-add-bg: rgba(13, 133, 92, 0.085);
+      --diff-add-text: #066a47;
+      --diff-del-bg: rgba(196, 52, 68, 0.08);
+      --diff-del-text: #a52433;
+      --term-bg: #0a1720;
+      --term-text: #d6eaf5;
+    }
+
+    /* 🌙 DARK: MOONLIT BIOLUMINESCENT TIDE (深海月光潮汐) */
+    [data-theme="ocean-dark"] {
+      color-scheme: dark;
+      --frame-bg: linear-gradient(155deg, #05131d 0%, #081d2c 48%, #05121b 100%);
+      --canvas-bg: linear-gradient(180deg, #0c1a24 0%, #09151e 72%, #071824 100%);
+      --canvas-solid: #0b1822;
+      --canvas-shadow:
+        0 24px 56px -16px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(148, 214, 245, 0.11),
+        inset 0 1px 0 rgba(176, 226, 250, 0.09);
+
+      --surface-soft: #10212e;
+      --surface-pill: rgba(18, 38, 52, 0.76);
+      --surface-pill-hover: rgba(24, 48, 66, 0.96);
+      --shelf-hover: rgba(125, 211, 252, 0.07);
+      --shelf-active: rgba(56, 189, 248, 0.14);
+      --canvas-hover: rgba(148, 214, 245, 0.055);
+
+      --hairline: rgba(148, 214, 245, 0.085);
+      --border: rgba(148, 214, 245, 0.135);
+
+      --text-1: #ebf5fb;
+      --text-2: #94b3c6;
+      --text-3: #5b7b90;
+      --text-4: #3c586b;
+
+      --ocean: #38bdf8;
+      --ocean-bright: #56d4ff;
+      --ocean-soft: rgba(56, 189, 248, 0.13);
+
+      --cta-bg: linear-gradient(180deg, #27a8de 0%, #117aa8 100%);
+      --cta-bg-hover: linear-gradient(180deg, #3cb9ec 0%, #168cbe 100%);
+      --cta-ink: #ffffff;
+      --cta-shadow:
+        0 1px 2px rgba(0, 0, 0, 0.45),
+        0 8px 20px -6px rgba(14, 140, 194, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26);
+
+      --sun: #fbbf24;
+      --sun-soft: rgba(251, 191, 36, 0.13);
+      --success: #34d399;
+      --danger: #f87171;
+
+      --dock-bg: rgba(15, 31, 43, 0.90);
+      --dock-shadow:
+        0 2px 4px rgba(0, 0, 0, 0.36),
+        0 20px 48px -14px rgba(0, 0, 0, 0.60),
+        0 0 0 1px rgba(148, 214, 245, 0.14),
+        inset 0 1px 0 rgba(196, 234, 252, 0.09);
+      --dock-shadow-focus:
+        0 22px 52px -14px rgba(0, 0, 0, 0.66),
+        0 0 0 1px rgba(56, 189, 248, 0.42),
+        0 0 0 4px rgba(56, 189, 248, 0.10),
+        inset 0 1px 0 rgba(196, 234, 252, 0.11);
+      --popover-shadow:
+        0 22px 54px -14px rgba(0, 0, 0, 0.74),
+        0 0 0 1px rgba(148, 214, 245, 0.16);
+
+      --light-sky: radial-gradient(54% 48% at 92% 0%, rgba(56, 189, 248, 0.18) 0%, transparent 74%);
+      --light-sun: radial-gradient(32% 32% at 97% 0%, rgba(251, 212, 132, 0.14) 0%, transparent 70%);
+      --light-ray: linear-gradient(128deg, transparent 24%, rgba(125, 211, 252, 0.14) 48%, transparent 76%);
+      --sea-glow: radial-gradient(56% 36% at 72% 100%, rgba(14, 165, 233, 0.10) 0%, transparent 74%);
+      --sea-sun-kiss: radial-gradient(30% 22% at 86% 96%, rgba(186, 230, 253, 0.06) 0%, transparent 70%);
+
+      --user-bubble: #132b3b;
+      --code-bg: #08131b;
+      --diff-add-bg: rgba(52, 211, 153, 0.12);
+      --diff-add-text: #6ee7b7;
+      --diff-del-bg: rgba(248, 113, 113, 0.12);
+      --diff-del-text: #fca5a5;
+      --term-bg: #060f16;
+      --term-text: #d6eaf5;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      width: 100%;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      color: var(--text-1);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+    button, input, textarea { font: inherit; color: inherit; }
+    button {
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+      transition: background 160ms var(--ease-out), color 160ms var(--ease-out), border-color 160ms var(--ease-out), box-shadow 200ms var(--ease-out), opacity 160ms ease, transform 150ms var(--ease-out);
+    }
+    svg { display: block; flex-shrink: 0; }
+    .mono { font-family: var(--font-mono); }
+
+    /* =====================================================================
+       SUNLIT SKY PERIMETER FRAME + FLOATING SHELF
+       ===================================================================== */
+    .tide-frame {
+      height: 100vh;
+      width: 100vw;
+      background: var(--frame-bg);
+      padding: 10px 10px 10px 0;
+      display: flex;
+      overflow: hidden;
+      transition: padding 260ms var(--ease-out), background 320ms var(--ease-out);
+    }
+    .tide-frame.shelf-collapsed { padding-left: 10px; }
+
+    .sky-shelf {
+      width: 234px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 8px 12px 6px 14px;
+      user-select: none;
+      transition: width 260ms var(--ease-out), padding 260ms var(--ease-out), opacity 180ms ease;
+    }
+    .tide-frame.shelf-collapsed .sky-shelf {
+      width: 0;
+      padding-left: 0;
+      padding-right: 0;
+      opacity: 0;
+      overflow: hidden;
+    }
+
+    .shelf-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 32px;
+      padding: 0 2px 0 8px;
+      margin-bottom: 14px;
+    }
+    .wordmark {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font-display);
+      font-size: 12.4px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      color: var(--text-1);
+    }
+    .wordmark-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--sun);
+      box-shadow: 0 0 0 3px var(--sun-soft);
+    }
+    .ghost-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      color: var(--text-2);
+    }
+    .ghost-btn:hover { background: var(--shelf-hover); color: var(--text-1); }
+    .canvas-corner .ghost-btn:hover { background: var(--canvas-hover); }
+    .ghost-btn.active { background: var(--ocean-soft); color: var(--ocean); }
+
+    .new-thread-pill {
+      height: 35px;
+      padding: 0 12px;
+      border-radius: 11px;
+      background: var(--surface-pill);
+      color: var(--text-1);
+      box-shadow: 0 1px 3px rgba(8, 52, 76, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.72);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.8px;
+      font-weight: 500;
+      margin-bottom: 20px;
+    }
+    [data-theme="ocean-dark"] .new-thread-pill {
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.30), 0 0 0 1px var(--hairline);
+    }
+    .new-thread-pill:hover { background: var(--surface-pill-hover); transform: translateY(-0.5px); }
+    .new-thread-pill .kbd { margin-left: auto; font-size: 10.5px; color: var(--text-3); }
+
+    .shelf-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+    .shelf-group-label {
+      padding: 4px 8px 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-3);
+    }
+    .shelf-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 18px; }
+    .shelf-item {
+      width: 100%;
+      height: 31px;
+      padding: 0 9px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.6px;
+      color: var(--text-2);
+      text-align: left;
+    }
+    .shelf-item:hover { background: var(--shelf-hover); color: var(--text-1); }
+    .shelf-item.active {
+      background: var(--shelf-active);
+      color: var(--text-1);
+      font-weight: 520;
+      box-shadow: 0 1px 3px rgba(8, 52, 76, 0.06);
+    }
+    .shelf-item .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Signature Mini Wave Loader (Continuous Sine Ripple — Always Recognizable) */
+    .wave-loader {
+      width: 16px;
+      height: 10px;
+      color: var(--ocean-bright);
+      flex-shrink: 0;
+    }
+    .wave-loader .wave-track {
+      opacity: 0.28;
+    }
+    .wave-loader .wave-flow {
+      stroke-dasharray: 13 11;
+      stroke-dashoffset: 0;
+      animation: wavePulse 1.6s linear infinite;
+    }
+    @keyframes wavePulse {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    .shelf-footer { margin-top: auto; padding-top: 10px; }
+    .shelf-foot-btn {
+      width: 100%;
+      height: 31px;
+      padding: 0 9px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.4px;
+      color: var(--text-2);
+    }
+    .shelf-foot-btn:hover { background: var(--shelf-hover); color: var(--text-1); }
+    .shelf-foot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 6px 2px;
+      margin-top: 4px;
+      border-top: 1px solid var(--hairline);
+      font-size: 11.2px;
+      color: var(--text-3);
+    }
+    .status-micro { display: inline-flex; align-items: center; gap: 6px; }
+    .status-micro i { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--success); display: block; }
+
+    /* =====================================================================
+       PORCELAIN CANVAS + COMPLETE "SKY SUNLIGHT <-> GLASS OCEAN" STAGE
+       ===================================================================== */
+    .porcelain-canvas {
+      flex: 1;
+      min-width: 0;
+      border-radius: 18px;
+      background: var(--canvas-bg);
+      box-shadow: var(--canvas-shadow);
+      display: flex;
+      overflow: hidden;
+      position: relative;
+    }
+    .primary-stage {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* --- ATMOSPHERE LAYER: TOP-RIGHT SUNLIGHT + BOTTOM GLASS OCEAN HORIZON --- */
+    .ocean-atmosphere {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+      transition: opacity 420ms var(--ease-out);
+    }
+    .ocean-atmosphere.dimmed { opacity: 0; }
+
+    /* Default Light-Mode Sunlight Ocean Backdrop (Also Supports Custom Upload, Auto-Hidden in Dark Mode) */
+    .custom-ocean-bg {
+      position: absolute;
+      inset: 0;
+      background-image: url('../apps/desktop/src/assets/ocean-sunlight-light.webp');
+      background-size: cover;
+      background-position: center bottom;
+      opacity: 0;
+      transition: opacity 380ms var(--ease-out);
+      -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.06) 45%, rgba(0,0,0,0.52) 100%);
+      mask-image: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.06) 45%, rgba(0,0,0,0.52) 100%);
+    }
+    .custom-ocean-bg.active { opacity: 1; }
+    [data-theme="ocean-dark"] .custom-ocean-bg { opacity: 0; }
+
+    /* Top-right Sun + Sky + Bottom Shallow-Sea Glow */
+    .ocean-atmosphere::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--light-sun), var(--light-sky), var(--sea-sun-kiss), var(--sea-glow);
+    }
+    .sun-ray {
+      position: absolute;
+      top: -120px;
+      right: -70px;
+      width: 680px;
+      height: 520px;
+      background: var(--light-ray);
+      filter: blur(34px);
+      transform: rotate(-8deg);
+      transform-origin: top right;
+      animation: rayDrift 16s ease-in-out infinite alternate;
+    }
+    @keyframes rayDrift {
+      from { transform: rotate(-8deg) translate3d(0, 0, 0); opacity: 0.85; }
+      to { transform: rotate(-5.5deg) translate3d(-10px, 6px, 0); opacity: 1; }
+    }
+
+    /* Thinking / Surge State (Tide Thinking Interaction on Dock + Status Line) */
+    .porcelain-canvas.is-thinking .island-dock {
+      box-shadow:
+        0 2px 6px rgba(10, 104, 133, 0.09),
+        0 24px 56px -14px rgba(14, 165, 200, 0.24),
+        0 0 0 1px rgba(14, 165, 200, 0.34),
+        0 0 0 4px rgba(14, 165, 200, 0.09),
+        inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    }
+    [data-theme="ocean-dark"] .porcelain-canvas.is-thinking .island-dock {
+      box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.42),
+        0 24px 56px -14px rgba(14, 165, 233, 0.30),
+        0 0 0 1px rgba(56, 189, 248, 0.44),
+        0 0 0 4px rgba(56, 189, 248, 0.12),
+        inset 0 1px 0 rgba(196, 234, 252, 0.12);
+    }
+    .thinking-status-line {
+      position: absolute;
+      left: 14px;
+      bottom: calc(100% + 7px);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.6px;
+      color: var(--ocean);
+      letter-spacing: 0.01em;
+      opacity: 0;
+      transform: translateY(4px);
+      pointer-events: none;
+      transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out);
+    }
+    .porcelain-canvas.is-thinking .thinking-status-line {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .thinking-status-line .thinking-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--sun);
+      opacity: 0.9;
+    }
+
+    /* Fine Ceramic Paper Grain */
+    .paper-grain {
+      position: absolute;
+      inset: 0;
+      opacity: 0.02;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    /* Top Floating Corners */
+    .canvas-corner {
+      position: absolute;
+      top: 14px;
+      z-index: 25;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .canvas-corner.left { left: 16px; }
+    .canvas-corner.right { right: 16px; }
+
+    .corner-pill {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--surface-pill);
+      border: 1px solid var(--hairline);
+      font-size: 11.5px;
+      color: var(--text-2);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      backdrop-filter: blur(8px);
+    }
+    .corner-pill:hover { background: var(--surface-pill-hover); color: var(--text-1); }
+    .corner-pill.active {
+      background: var(--ocean-soft);
+      border-color: rgba(14, 165, 200, 0.30);
+      color: var(--ocean);
+      font-weight: 540;
+    }
+
+    .screen {
+      flex: 1;
+      min-height: 0;
+      display: none;
+      flex-direction: column;
+      position: relative;
+      z-index: 2;
+      overflow: hidden;
+    }
+    .screen.active { display: flex; }
+
+    /* =====================================================================
+       WELCOME STAGE (CENTERED ABOVE THE GLASS OCEAN HORIZON)
+       ===================================================================== */
+    .fluid-home {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 44px 32px 54px;
+      overflow-y: auto;
+    }
+    .fluid-core {
+      width: min(676px, 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 14px;
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      color: var(--text-3);
+      font-family: var(--font-mono);
+    }
+    .hero-eyebrow svg { color: var(--sun); }
+
+    .fluid-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(26px, 2.5vw, 31px);
+      font-weight: 400;
+      letter-spacing: -0.022em;
+      line-height: 1.32;
+      color: var(--text-1);
+      text-align: center;
+    }
+
+    .mode-dial {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 28px;
+      margin: 22px 0 28px;
+      padding-bottom: 8px;
+    }
+    .mode-dial-btn {
+      font-size: 13px;
+      font-weight: 450;
+      color: var(--text-3);
+      padding: 4px 2px;
+    }
+    .mode-dial-btn:hover { color: var(--text-1); }
+    .mode-dial-btn.active { color: var(--text-1); font-weight: 550; }
+    .mode-indicator {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      height: 1.5px;
+      border-radius: 99px;
+      background: var(--ocean);
+      transition: transform 260ms var(--ease-spring), width 260ms var(--ease-spring);
+    }
+
+    /* Double-Rim Porcelain Floating Island Dock */
+    .island-wrap { width: 100%; position: relative; }
+    .island-dock {
+      border-radius: 22px;
+      background: var(--dock-bg);
+      backdrop-filter: blur(14px);
+      box-shadow: var(--dock-shadow);
+      overflow: hidden;
+      position: relative;
+      transition: box-shadow 220ms var(--ease-out), transform 220ms var(--ease-out);
+    }
+    .island-dock:focus-within {
+      box-shadow: var(--dock-shadow-focus);
+      transform: translateY(-1px);
+    }
+    /* Subtle 2px Living Ocean Tide Shimmer Line along Bottom of Dock when Thinking! */
+    .tide-progress-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2.5px;
+      background: linear-gradient(90deg, transparent 0%, var(--ocean-bright) 38%, var(--sun) 55%, var(--ocean-bright) 72%, transparent 100%);
+      background-size: 200% 100%;
+      opacity: 0;
+      transition: opacity 280ms ease;
+    }
+    .porcelain-canvas.is-thinking .tide-progress-bar {
+      opacity: 1;
+      animation: tideGlide 2.2s linear infinite;
+    }
+    @keyframes tideGlide {
+      from { background-position: 100% 0; }
+      to { background-position: -100% 0; }
+    }
+
+    .island-context {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 18px;
+      background: var(--surface-soft);
+      border-bottom: 1px solid var(--hairline);
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .island-context.visible { display: flex; }
+    .ctx-link { margin-left: auto; font-size: 11.5px; color: var(--ocean); font-weight: 520; }
+    .ctx-link:hover { text-decoration: underline; }
+
+    .island-body { padding: 17px 19px 10px; }
+    .island-input {
+      width: 100%;
+      min-height: 48px;
+      max-height: 160px;
+      border: 0;
+      outline: 0;
+      resize: none;
+      background: transparent;
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--text-1);
+    }
+    .island-input::placeholder { color: var(--text-4); }
+
+    .island-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px 12px 14px;
+      gap: 10px;
+    }
+    .island-tools { display: flex; align-items: center; gap: 4px; }
+    .quiet-chip {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .quiet-chip:hover { background: var(--canvas-hover); color: var(--text-1); }
+    .quiet-chip strong { font-weight: 540; color: var(--text-1); }
+
+    .ceramic-cta {
+      height: 34px;
+      padding: 0 15px;
+      border-radius: 11px;
+      background: var(--cta-bg);
+      color: var(--cta-ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 520;
+      box-shadow: var(--cta-shadow);
+    }
+    .ceramic-cta:hover { background: var(--cta-bg-hover); transform: translateY(-0.5px); }
+
+    /* 3 Whisper-Light Borderless Text Quick Phrases */
+    .quick-phrases {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      margin-top: 20px;
+    }
+    .quick-phrase { font-size: 12.2px; color: var(--text-2); opacity: 0.78; padding: 3px 2px; }
+    .quick-phrase:hover { color: var(--ocean); opacity: 1; }
+    .phrase-dot { color: var(--text-4); font-size: 10px; user-select: none; }
+
+    /* Active Chat Screen (Pure Paper Calm — Ocean Fades Out!) */
+    .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 58px 28px 20px; }
+    .chat-col { width: min(676px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+    .u-msg { display: flex; justify-content: flex-end; }
+    .u-bubble {
+      max-width: 78%;
+      padding: 11px 16px;
+      border-radius: 18px 18px 5px 18px;
+      background: var(--user-bubble);
+      font-size: 14px;
+      line-height: 1.68;
+    }
+    .a-prose { font-size: 14.4px; line-height: 1.78; color: var(--text-1); }
+    .a-prose p { margin: 0 0 10px; }
+    .chat-bottom { width: min(724px, 100%); margin: 0 auto; padding: 6px 24px 20px; }
+
+    .toast {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 900;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--text-1);
+      color: var(--canvas-solid);
+      font-size: 12px;
+      font-weight: 500;
+      transition: opacity 160ms ease, transform 200ms var(--ease-out);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="tide-frame" id="tideFrame">
+    <!-- Left Floating Sky Shelf -->
+    <aside class="sky-shelf">
+      <div class="shelf-header">
+        <span class="wordmark">
+          <img src="../apps/desktop/public/brand.png" alt="DLOWAPI" style="width:20px;height:20px;object-fit:contain;" />
+          <span>DLOWAPI</span>
+        </span>
+        <button class="ghost-btn" id="collapseBtn" title="收起侧栏">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+        </button>
+      </div>
+
+      <button class="new-thread-pill" onclick="openScreen('home')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ocean)" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>新对话</span>
+        <span class="kbd">⌘N</span>
+      </button>
+
+      <div class="shelf-scroll">
+        <div class="shelf-group-label">今天</div>
+        <div class="shelf-group">
+          <button class="shelf-item" id="chatDemoBtn" onclick="openScreen('chat')">
+            <span class="title">晴空视觉与浪潮思考交互</span>
+            <svg class="wave-loader" viewBox="0 0 20 10" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+              <path class="wave-track" d="M1 6 C 4 1, 7 1, 10 5 C 13 9, 16 9, 19 4"/>
+              <path class="wave-flow" d="M1 6 C 4 1, 7 1, 10 5 C 13 9, 16 9, 19 4"/>
+            </svg>
+          </button>
+          <button class="shelf-item" onclick="openMode('code')">
+            <span class="title">MCP 服务沙箱权限校验</span>
+          </button>
+          <button class="shelf-item" onclick="openMode('docs')">
+            <span class="title">整理比赛路演 PPTX 摘要</span>
+          </button>
+        </div>
+
+        <div class="shelf-group-label">本地工作空间</div>
+        <div class="shelf-group">
+          <button class="shelf-item" onclick="openMode('code')">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+            <span class="title">dlow-pet-agent</span>
+          </button>
+          <button class="shelf-item" onclick="openMode('code')">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+            <span class="title">dlow-newapi</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="shelf-footer">
+        <button class="shelf-foot-btn" onclick="toast('插件、MCP 与技能商店')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          <span>插件与技能</span>
+        </button>
+        <div class="shelf-foot-row">
+          <span class="status-micro"><i></i>本地就绪</span>
+          <div style="display:flex;gap:2px;">
+            <button class="ghost-btn" title="本地提醒" onclick="toast('今日 15:30 比赛 Demo 彩排')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+            <button class="ghost-btn" title="设置" onclick="toast('模型、外观与权限设置')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Porcelain Canvas with Sunlit Glass Ocean -->
+    <main class="porcelain-canvas" id="canvas">
+      <div class="primary-stage">
+        <!-- ATMOSPHERE LAYER: Top-Right Morning Sunlight + Default Ocean Caustic Backdrop (Light Only) -->
+        <div class="ocean-atmosphere" id="oceanAtmo" aria-hidden="true">
+          <div class="custom-ocean-bg active" id="customOceanBg"></div>
+          <div class="sun-ray"></div>
+          <div class="paper-grain"></div>
+        </div>
+
+        <!-- Top Controls (Includes Thinking Wave Surge Demo + Custom Generated Image Tester!) -->
+        <div class="canvas-corner left">
+          <button class="ghost-btn" id="expandBtn" style="display:none;" title="展开侧栏">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+          </button>
+        </div>
+        <div class="canvas-corner right">
+          <button class="corner-pill" id="surgeBtn" title="演示 Agent 思考时的浪潮呼吸动效">
+            <svg width="13" height="13" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M1 7 C 4 2, 7 2, 10 6 C 13 10, 16 10, 19 5"/></svg>
+            <span id="surgeLabel">模拟浪潮思考态</span>
+          </button>
+          <label class="corner-pill" title="当前已启用默认晴空浅海背景，点击可上传自定义背景图预览羽化融合效果" style="cursor:pointer;">
+            <input type="file" id="bgFileInput" accept="image/*" hidden />
+            <span id="customImgLabel">自定义背景图</span>
+          </label>
+          <button class="ghost-btn" id="themeBtn" title="切换晴空浅海 / 深海月光">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+        </div>
+
+        <!-- SCREEN 1: HOME STAGE -->
+        <section class="screen active" id="screen-home">
+          <div class="fluid-home">
+            <div class="fluid-core">
+              <div class="hero-eyebrow">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 7.2L21.5 12l-7.3 2.8L12 22l-2.2-7.2L2.5 12l7.3-2.8z"/></svg>
+                <span>STAY CURIOUS</span>
+              </div>
+
+              <h1 class="fluid-title" id="fluidTitle">今天想探索什么？</h1>
+
+              <nav class="mode-dial" aria-label="工作模式">
+                <button class="mode-dial-btn active" data-mode="chat">对话</button>
+                <button class="mode-dial-btn" data-mode="code">编程</button>
+                <button class="mode-dial-btn" data-mode="docs">文档</button>
+                <button class="mode-dial-btn" data-mode="create">创作</button>
+                <span class="mode-indicator" id="modeIndicator"></span>
+              </nav>
+
+              <div class="island-wrap">
+                <div class="thinking-status-line" aria-live="polite">
+                  <svg class="wave-loader" viewBox="0 0 20 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                    <path class="wave-track" d="M1 6 C 4 1, 7 1, 10 5 C 13 9, 16 9, 19 4"/>
+                    <path class="wave-flow" d="M1 6 C 4 1, 7 1, 10 5 C 13 9, 16 9, 19 4"/>
+                  </svg>
+                  <span>正在思考并调度本地工具</span>
+                  <span class="thinking-dot"></span>
+                  <span class="mono" style="font-size:10.8px;color:var(--text-3);">GPT-6.1 Sol</span>
+                </div>
+                <div class="island-dock">
+                  <div class="island-context" id="islandContext"></div>
+                  <div class="island-body">
+                    <textarea class="island-input" id="homeInput" rows="2" placeholder="从一个问题开始，看看 AI 能为你做什么…"></textarea>
+                  </div>
+                  <div class="island-footer">
+                    <div class="island-tools">
+                      <button class="ghost-btn" title="添加附件或粘贴截图" onclick="toast('支持导入 DOCX / XLSX / PPTX 或 ⌘V 粘贴图片')">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                      </button>
+                      <button class="quiet-chip" onclick="toast('当前安全授权模式，可一键切换完全访问')">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        <span>安全授权</span>
+                      </button>
+                    </div>
+                    <div class="island-tools">
+                      <button class="quiet-chip" onclick="toast('已接入 DLOWAPI 满血模型：GPT-6.1 Sol')">
+                        <strong>GPT-6.1 Sol</strong>
+                        <span style="color:var(--text-3);">高</span>
+                      </button>
+                      <button class="ceramic-cta" id="homeSendBtn">
+                        <span id="homeSendLabel">开始体验</span>
+                        <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="tide-progress-bar"></div>
+                </div>
+              </div>
+
+              <div class="quick-phrases" id="quickPhrases"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SCREEN 2: ACTIVE CHAT (PURE FOCUS, OCEAN SOFTLY FADES OUT) -->
+        <section class="screen" id="screen-chat">
+          <div class="chat-scroll">
+            <div class="chat-col">
+              <div class="u-msg"><div class="u-bubble">看看进入对话后的专注阅读体验。</div></div>
+              <div class="a-prose">
+                <p>一旦进入对话，右上角晨光氛围会自动柔和退隐，把 100% 视觉专注度还给正文、代码 Diff 与文件产物；而执行思考时，输入坞底边的浪潮微光仍会安静陪伴。</p>
+                <p>点击左上「新对话」即可重新回到清爽的晴空日光欢迎画布，也可以点击右上角「试贴生图背景」实时预览自定义视觉图的羽化融合效果。</p>
+              </div>
+            </div>
+          </div>
+          <div class="chat-bottom">
+            <div class="island-dock">
+              <div class="island-body" style="padding:12px 16px 6px;"><textarea class="island-input" rows="1" style="min-height:30px;" placeholder="继续输入…"></textarea></div>
+              <div class="island-footer" style="padding:4px 10px 10px 12px;">
+                <button class="quiet-chip" onclick="openScreen('home')">← 返回晴空首页</button>
+                <button class="ceramic-cta" style="height:32px;padding:0 13px;" onclick="toast('已发送')">发送 ↑</button>
+              </div>
+              <div class="tide-progress-bar"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toastEl"></div>
+
+  <script>
+    const html = document.documentElement;
+    const canvas = document.getElementById('canvas');
+    const oceanAtmo = document.getElementById('oceanAtmo');
+    const customOceanBg = document.getElementById('customOceanBg');
+    const fluidTitle = document.getElementById('fluidTitle');
+    const islandContext = document.getElementById('islandContext');
+    const homeInput = document.getElementById('homeInput');
+    const homeSendLabel = document.getElementById('homeSendLabel');
+    const quickPhrases = document.getElementById('quickPhrases');
+    const modeIndicator = document.getElementById('modeIndicator');
+
+    const MODES = {
+      chat: {
+        title: '今天想探索什么？',
+        placeholder: '从一个问题开始，看看 AI 能为你做什么…',
+        cta: '开始体验',
+        ctx: '',
+        phrases: ['梳理一份产品路线图', '用浏览器调研最新竞品', '润色并精简一段文案']
+      },
+      code: {
+        title: '让想法，直接变成可运行的代码。',
+        placeholder: '描述要修改的功能、Bug 或重构目标，支持 @ 引用源码…',
+        cta: '开始构建',
+        ctx: '<span>📁 dlow-pet-agent · feat/pi-sdk · 本地命令已开启</span><button class="ctx-link" onclick="toast(\'打开右侧真实终端\')">打开终端 ↗</button>',
+        phrases: ['审查当前未提交改动', '跑通类型检查与测试', '重构组件并查看 Diff']
+      },
+      docs: {
+        title: '免装 Office，直接处理真实文档。',
+        placeholder: '拖入 DOCX / XLSX / PPTX，原文件保持不变，结果另存副本…',
+        cta: '开始处理',
+        ctx: '<span>DOCX · XLSX · PPTX · CSV · 本地解析预览</span><button class="ctx-link" onclick="toast(\'选择本地 Office 文件\')">导入文件 +</button>',
+        phrases: ['把要点整理成路演 PPTX', '清洗并统计 Excel 表格', '校对并改写 Word 报告']
+      },
+      create: {
+        title: '让想法，变成触手可及的作品。',
+        placeholder: '描述你想生成的画面、视频或画布构想…',
+        cta: '生成作品',
+        ctx: '<span style="color:var(--sun);">✦</span><span>生图 · 视频 · 画布 · 比例 16:9</span><button class="ctx-link" onclick="toast(\'接入 DLOWAPI 账号\')">接入账号 ↗</button>',
+        phrases: ['生成 16:9 晴空浅海视觉图', '做一张深海月光产品海报', '延展一套玻璃海浪桌面壁纸']
+      }
+    };
+
+    let tTimer;
+    function toast(msg) {
+      const el = document.getElementById('toastEl');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(tTimer);
+      tTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function openScreen(name) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(`screen-${name}`)?.classList.add('active');
+      oceanAtmo.classList.toggle('dimmed', name !== 'home');
+      document.getElementById('chatDemoBtn').classList.toggle('active', name === 'chat');
+    }
+
+    function openMode(mode) {
+      openScreen('home');
+      const cfg = MODES[mode];
+      fluidTitle.textContent = cfg.title;
+      homeInput.placeholder = cfg.placeholder;
+      homeSendLabel.textContent = cfg.cta;
+      islandContext.innerHTML = cfg.ctx;
+      islandContext.classList.toggle('visible', Boolean(cfg.ctx));
+      quickPhrases.innerHTML = cfg.phrases.map((p, i) =>
+        `${i > 0 ? '<span class="phrase-dot">·</span>' : ''}<button class="quick-phrase" onclick="homeInput.value='${p}';homeInput.focus();">${p}</button>`
+      ).join('');
+      document.querySelectorAll('.mode-dial-btn').forEach(b => {
+        const on = b.dataset.mode === mode;
+        b.classList.toggle('active', on);
+        if (on) requestAnimationFrame(() => {
+          modeIndicator.style.width = b.offsetWidth + 'px';
+          modeIndicator.style.transform = `translateX(${b.offsetLeft}px)`;
+        });
+      });
+    }
+
+    document.querySelectorAll('.mode-dial-btn').forEach(b => b.addEventListener('click', () => openMode(b.dataset.mode)));
+    document.getElementById('homeSendBtn').addEventListener('click', () => openScreen('chat'));
+
+    document.getElementById('collapseBtn').addEventListener('click', () => {
+      document.getElementById('tideFrame').classList.add('shelf-collapsed');
+      document.getElementById('expandBtn').style.display = 'grid';
+    });
+    document.getElementById('expandBtn').addEventListener('click', () => {
+      document.getElementById('tideFrame').classList.remove('shelf-collapsed');
+      document.getElementById('expandBtn').style.display = 'none';
+    });
+
+    document.getElementById('themeBtn').addEventListener('click', () => {
+      const dark = html.dataset.theme === 'ocean-light';
+      html.dataset.theme = dark ? 'ocean-dark' : 'ocean-light';
+      toast(dark ? '已切换：深海月光潮汐' : '已切换：晴空玻璃浅海');
+    });
+
+    document.getElementById('surgeBtn').addEventListener('click', function () {
+      const on = canvas.classList.toggle('is-thinking');
+      this.classList.toggle('active', on);
+      document.getElementById('surgeLabel').textContent = on ? '浪潮思考中…' : '模拟浪潮思考态';
+      toast(on ? '已开启浪潮思考态：输入坞底边潮汐流光 + 海浪呼吸指示' : '已恢复静谧待机态');
+    });
+
+    /* Local Generated Image Live Feather Previewer */
+    document.getElementById('bgFileInput').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      customOceanBg.style.backgroundImage = `url(${url})`;
+      customOceanBg.classList.add('active');
+      document.getElementById('customImgLabel').textContent = '已替换背景 (点此更换)';
+      toast('已将自定义背景图羽化融合进浅色画布！');
+    });
+
+    window.addEventListener('resize', () => {
+      const active = document.querySelector('.mode-dial-btn.active');
+      if (active) {
+        modeIndicator.style.width = active.offsetWidth + 'px';
+        modeIndicator.style.transform = `translateX(${active.offsetLeft}px)`;
+      }
+    });
+
+    openMode('chat');
+  </script>
+</body>
+</html>

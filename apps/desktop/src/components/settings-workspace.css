@@ -26,7 +26,7 @@
   display: flex;
   flex-direction: column;
   padding: 28px 14px 20px;
-  background: var(--bg-panel);
+  background: transparent;
   border-right: 1px solid var(--border);
   min-height: 0;
   min-width: 0;
@@ -49,7 +49,7 @@
   align-items: center;
   gap: 9px;
   padding: 10px 12px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 9px;
   color: var(--text-muted);
   margin: 0 4px 29px;
@@ -110,11 +110,13 @@
   background: var(--bg-hover);
 }
 .settings-category.selected {
-  background: var(--bg-selected);
+  background: var(--shelf-active-bg);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
   font-weight: 550;
 }
 .settings-category.selected > svg {
-  color: var(--text);
+  color: var(--accent);
 }
 .settings-search-empty {
   color: var(--text-muted);
