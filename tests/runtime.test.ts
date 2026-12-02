@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { RuntimeClient, requestFailure } from './helpers/runtime-client';
-import { mkdtempSync, readFileSync, rmSync, copyFileSync, constants, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, copyFileSync, cpSync, constants, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +24,8 @@ test('compiled runtime loads Office tools on demand and creates an editable file
     constants.COPYFILE_FICLONE,
   );
   copyFileSync(join(resources, 'runtime.mjs'), join(portable, 'runtime.mjs'));
+  // The portable runtime now includes its external production dependency tree.
+  cpSync(join(resources, 'node_modules'), join(portable, 'node_modules'), { recursive: true });
   const output = join(data, 'report.docx');
   let writes = 0;
   const runtime = new RuntimeClient(data, portable, (message) => {
@@ -113,7 +115,7 @@ test('compiled runtime loads Office tools on demand and creates an editable file
   );
   await runtime.request('submit', params);
   expect(writes).toBe(1);
-});
+}, 30000);
 
 function client(): RuntimeClient {
   const directory = mkdtempSync(join(tmpdir(), 'dlow-runtime-test-'));

@@ -240,7 +240,9 @@ try {
   assert.equal(calls.includes('send_message'), false);
   await page.locator('.message-assistant').last().hover();
   await page.getByRole('button', { name: '复制消息', exact: true }).last().click();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), chat.at(-1)!.text);
+  const copiedText = await page.evaluate(() => navigator.clipboard.readText());
+  // Windows clipboard APIs represent line breaks as CRLF.
+  assert.equal(copiedText.replace(/\r\n/g, '\n'), chat.at(-1)!.text);
   await theme('monochrome', 'dark');
   await shot('conversation-dark');
   await page.locator('.tool-group > summary').click();

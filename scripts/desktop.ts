@@ -138,13 +138,12 @@ if (mode === 'dev') {
           to: 'runtime',
           filter: ['**/*', '!web/**', '!node_modules{,/**/*}'],
         },
-        // Explicit roots prevent the application dependency collector from
-        // excluding the standalone Node worker's dependencies.
-        ...['node-pty', 'playwright-core'].map((name) => ({
-          from: join(desktop, 'resources/node_modules', name),
-          to: `runtime/node_modules/${name}`,
+        // Keep the entire hoisted tree, including worker/WASM transitive assets.
+        {
+          from: join(desktop, 'resources/node_modules'),
+          to: 'runtime/node_modules',
           filter: ['**/*', '!**/*.pdb'],
-        })),
+        },
       ],
       artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
       publish: null,
@@ -208,7 +207,11 @@ if (mode === 'dev') {
             `${configuration.productName}.app/Contents/Resources`,
           )
         : join(desktop, 'release/win-unpacked/resources');
-    for (const name of ['node-pty', 'playwright-core']) {
+    for (const name of [
+      'node-pty', 'playwright-core', '@earendil-works/pi-coding-agent',
+      '@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-tui',
+      'jiti', 'typebox',
+    ]) {
       if (!existsSync(join(packagedResources, 'runtime/node_modules', name, 'package.json')))
         throw new Error(`Standalone runtime dependency missing from package: ${name}`);
     }

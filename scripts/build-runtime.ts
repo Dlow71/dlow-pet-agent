@@ -9,6 +9,7 @@ const output = resolve(root, 'apps/desktop/resources');
 await mkdir(output, { recursive: true });
 await import('./prepare-browser');
 await import('./prepare-code-tools');
+await import('./prepare-runtime-dependencies');
 if (process.platform === 'darwin' || process.platform === 'win32') {
   await build({
     entryPoints: [resolve(root, process.platform === 'win32'
@@ -36,13 +37,19 @@ await build({
   target: 'node22',
   sourcemap: false,
   minify: true,
-  external: ['playwright-core'],
+  external: [
+    'playwright-core', '@earendil-works/pi-coding-agent', '@earendil-works/pi-agent-core',
+    '@earendil-works/pi-ai', '@earendil-works/pi-ai/*', '@earendil-works/pi-tui',
+    'typebox', 'typebox/*', 'jiti',
+  ],
   plugins: [
     {
-      name: 'pi-bundled-search-tools',
+      // M0 only relocates existing legacy imports. M1 replaces them with SDK exports.
+      name: 'external-pi-legacy-paths',
       setup(builder) {
-        builder.onResolve({ filter: /utils\/tools-manager\.js$/ }, () => ({
-          path: resolve(root, 'packages/agent-adapter/src/bundled-code-tools.ts'),
+        builder.onResolve({ filter: /node_modules\/@earendil-works\// }, (args) => ({
+          path: `./node_modules/${args.path.split('node_modules/').at(-1)}`,
+          external: true,
         }));
       },
     },

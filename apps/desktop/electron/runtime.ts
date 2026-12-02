@@ -32,7 +32,9 @@ export function workerEnvironment(resourceDir: string): NodeJS.ProcessEnv {
     'SHELL',
   ];
   for (const key of allowed) if (process.env[key]) env[key] = process.env[key];
-  env.PATH = [resourceDir, process.env.PATH ?? ''].join(delimiter);
+  env.PATH = [join(resourceDir, 'code-tools'), resourceDir, process.env.PATH ?? ''].join(delimiter);
+  env.DLOW_PET_RESOURCE_DIR = resourceDir;
+  env.PI_OFFLINE = '1';
   return env;
 }
 type Pending = {

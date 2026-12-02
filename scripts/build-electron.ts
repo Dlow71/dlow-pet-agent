@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { mkdir, writeFile, cp, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, relative, sep } from 'node:path';
 import { realpath } from 'node:fs/promises';
 const root = resolve(import.meta.dir, '..'),
   desktop = resolve(root, 'apps/desktop'),
@@ -20,7 +20,11 @@ const ptySource = await realpath(resolve(desktop, 'node_modules/node-pty'));
 const ptyOutput = resolve(desktop, 'resources/node_modules/node-pty');
 await cp(ptySource, ptyOutput, {
   recursive: true,
-  filter: (path) => !path.endsWith('.pdb') && !path.includes('/src/') && !path.includes('\\src\\'),
+  filter: (path) => {
+    const parts = relative(ptySource, path).split(sep);
+    return !/\.(pdb|map)$/i.test(path) && !parts.includes('src') &&
+      !(parts[0] === 'prebuilds' && parts[1] && parts[1] !== `${process.platform}-${process.arch}`);
+  },
 });
 // The npm prebuild archive can contain a non-executable macOS spawn helper.
 // Repair the bundled copy so both development and installed PTYs can launch.
