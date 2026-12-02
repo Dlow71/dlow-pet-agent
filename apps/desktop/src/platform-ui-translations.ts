@@ -1,4 +1,9 @@
 export const platformUiChinese: Record<string, string> = {
+  'Fork from here': '从此处分叉', 'Engine and security': '引擎与安全', 'Not loaded': '尚未加载',
+  'Key isolation active': '密钥隔离已启用', 'Waiting for a model request': '等待模型请求',
+  'Loaded extensions': '已加载扩展', 'Connected MCP servers': '已连接 MCP 服务', 'MCP tools': 'MCP 工具', 'Registered tools': '已注册工具', 'Refresh engine status': '刷新引擎状态',
+  'Coding tools': '内置编码工具', 'Office': 'Office', 'MCP tool': 'MCP 工具', 'Codemode script': 'Codemode 脚本', 'Collaborating agents': '协作子代理', 'Extension tool': '扩展工具', 'Built-in tool': '内置工具', 'Script': '脚本', 'Output': '输出',
+  'Package download exceeds redirect limit': '包下载跳转超过上限', 'Package redirect is missing a destination': '包下载跳转缺少目标地址', 'Pi package manifest or conventional loadable resources are required': '包必须包含 Pi 清单或约定目录中的可加载资源',
   'Search': '搜索', 'Update': '更新', 'Ready': '已就绪', 'Import': '导入', 'Save': '保存', 'Enable': '启用', 'Disable': '禁用',
   'Desktop compatible': '桌面兼容', 'Partial desktop support': '部分桌面兼容', 'Terminal only': '仅终端界面',
   'Plan first, approve before execution, and resume your checklist.': '先规划、审批后执行，可恢复计划清单。',

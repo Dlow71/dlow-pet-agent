@@ -9,11 +9,24 @@ import { ARCHIVE_LIMITS, createPackageArchive, readPackageArchive, safePackagePa
 
 type Resources = { extensions: string[]; skills: string[]; prompts: string[] };
 export type PackageView = { id: string; name: string; version: string; description: string; source: string; path: string; sha256: string; enabled: boolean; resources: Resources; disabled: string[]; compatibility: string; permissions: string[]; changelog: string; diagnostics: string[]; category?: string };
-const hostDependencies = new Set(['@earendil-works/pi-coding-agent', '@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-tui', 'typebox']);
+const hostDependencies = new Set(['@earendil-works/pi-coding-agent', '@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-tui', 'typebox', '@mariozechner/pi-coding-agent', '@mariozechner/pi-agent-core', '@mariozechner/pi-ai', '@mariozechner/pi-tui', '@sinclair/typebox']);
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 function url(value: string) { const u = new URL(value); assert(!u.username && !u.password && (u.protocol === 'https:' || u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)), 'Package URL must use HTTPS'); return u.toString(); }
-async function download(value: string, limit: number) {
-  const response = await fetch(url(value), { signal: AbortSignal.timeout(30000), redirect: 'error' });
+export async function download(value: string, limit: number) {
+  let target = url(value);
+  const signal = AbortSignal.timeout(30000);
+  let response: Response;
+  for (let redirects = 0; ; redirects++) {
+    response = await fetch(target, { signal, redirect: 'manual' });
+    if (![301, 302, 303, 307, 308].includes(response.status)) break;
+    await response.body?.cancel();
+    assert(redirects < 3, 'Package download exceeds redirect limit');
+    const location = response.headers.get('location'); assert(location, 'Package redirect is missing a destination');
+    const next = url(new URL(location, target).toString());
+    // Local registry fixtures may use HTTP, but a remote/CDN hop must stay HTTPS.
+    assert(new URL(next).protocol === 'https:' || new URL(target).protocol === 'http:', 'Package URL must use HTTPS');
+    target = next;
+  }
   assert(response.ok && response.body, 'Package download failed');
   const chunks: Buffer[] = []; let size = 0;
   for await (const part of response.body as any) { const chunk = Buffer.from(part); size += chunk.length; if (size > limit) { await response.body.cancel().catch(() => {}); throw new Error('Package download exceeds size limit'); } chunks.push(chunk); }
@@ -32,22 +45,24 @@ function folderFiles(root: string) {
 export function inspectPackage(files: Map<string, Buffer>) {
   let manifest: any; try { manifest = JSON.parse(files.get('package.json')!.toString()); } catch { throw new Error('Invalid package.json'); }
   assert(manifest && typeof manifest.name === 'string' && /^(?:@[a-z0-9_-]+\/)?[a-z0-9][a-z0-9._-]*$/.test(manifest.name) && manifest.name.length <= 214 && typeof manifest.version === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(manifest.version), 'Invalid package manifest');
-  assert(manifest.pi && typeof manifest.pi === 'object' && !Array.isArray(manifest.pi), 'Pi package manifest is required');
+  const explicit = Object.hasOwn(manifest, 'pi');
+  assert(!explicit || manifest.pi && typeof manifest.pi === 'object' && !Array.isArray(manifest.pi), 'Pi package manifest is required');
   const resources: Resources = { extensions: [], skills: [], prompts: [] };
   for (const type of Object.keys(resources) as (keyof Resources)[]) {
-    const paths = manifest.pi[type] ?? []; assert(Array.isArray(paths) && paths.every(p => typeof p === 'string'), 'Invalid Pi resource manifest');
+    const paths = explicit ? manifest.pi[type] ?? [] : [...files.keys()].some(p => p.startsWith(type + '/')) ? [type] : [];
+    assert(Array.isArray(paths) && paths.every(p => typeof p === 'string'), 'Invalid Pi resource manifest');
     for (const path of paths) {
       const clean = path.replace(/^\.\//, '').replace(/\/$/, ''); safePackagePath(clean.replace(/[?*]/g, 'x'));
       const glob = /[?*{[]/.test(clean);
       const matched = [...files.keys()].filter(file => file === clean || file.startsWith(clean + '/') || posix.matchesGlob(file, clean));
       assert(matched.length, 'Pi resource is missing');
-      if (type === 'extensions') resources[type].push(...matched.filter(p => /\.(?:[cm]?js|ts)$/.test(p) && !p.endsWith('.d.ts') && (glob || files.has(clean) || /(?:^|\/)index\.(?:[cm]?js|ts)$/.test(p))));
+      if (type === 'extensions') resources[type].push(...matched.filter(p => /\.(?:[cm]?js|ts)$/.test(p) && !p.endsWith('.d.ts') && (glob || files.has(clean) || /(?:^|\/)index\.(?:[cm]?js|ts)$/.test(p) || !explicit && posix.dirname(p) === 'extensions')));
       else if (type === 'skills') resources[type].push(...matched.filter(p => /(?:^|\/)SKILL\.md$/.test(p)).map(p => p.slice(0, -9)));
       else resources[type].push(...matched.filter(p => p.endsWith('.md')));
     }
     resources[type] = [...new Set(resources[type])];
   }
-  assert(Object.values(resources).some(r => r.length), 'Pi package has no loadable resources');
+  assert(Object.values(resources).some(r => r.length), explicit ? 'Pi package has no loadable resources' : 'Pi package manifest or conventional loadable resources are required');
   for (const path of files.keys()) {
     assert(!/(?:^|\/)(?:\.npmrc|bunfig\.toml|\.yarnrc(?:\.yml)?)$/i.test(path), 'Package-manager configuration must not be shipped in a plugin');
     assert(!/(?:^|\/)(?:node_modules|\.git)(?:\/|$)/i.test(path) && !/\.(?:node|dll|exe|so|dylib|bat|cmd|ps1|sh)$/i.test(path) && !/(?:^|\/)binding\.gyp$/i.test(path), 'Only portable JavaScript packages are supported');

@@ -13,6 +13,7 @@
 | 分支 | 技术栈与用途 |
 | --- | --- |
 | `main` | 当前产品主线：Electron、React、独立 Node / Pi Runtime；日常开发与构建以此为准。 |
+| `feat/pi-sdk-platform` | Pi SDK 1.6.1 平台升舱与 M4 终验分支：插件广场、MCP、会话分叉及引擎安全状态；尚未合并发布。 |
 | `codex/ui-refresh` | 本轮 Electron 界面和权限修复分支，其成果已纳入 `main`，保留作阶段参考。 |
 | `codex/electron-migration` | Electron 初次迁移完成时的基线，不含后续标签与浏览器授权修复。 |
 | `codex/tauri-preserved-20261201` | 迁移前完整 Tauri 2 / Rust 版本的保留分支，用于旧版对照与维护。 |
@@ -22,6 +23,12 @@
 历史分支不自动同步主线修复；不要将旧 Tauri 的构建、发布或更新配置直接用于 Electron 主线。
 
 ## v0.4 Electron 预览
+
+**2026-12-02 Pi SDK 平台更新（M4）**：`feat/pi-sdk-platform` 使用完整 Pi SDK **1.6.1**，支持通用扩展弹窗/Widget/状态栏/通知、Slash Commands、Steer/FollowUp、原生 MCP / Tool Search / Codemode。插件广场可离线安装随包的 `dlow-plan-mode` 和 `dlow-git-checkpoint`，也可在线检索 npm `pi-package`；安装校验 Tarball SHA，禁止生命周期脚本。没有 npm/git 也能安装自包含包；Git 快照的实际使用需要 Git，非 Git 目录仍可正常编辑和执行命令。外部依赖包需要本机 Bun/npm 或预打包版本。
+
+历史消息提供“从此处分叉”，工具卡片显示编码、Office/浏览器/Canvas、MCP 服务来源、Codemode 脚本、协作助手和扩展来源。顶部“引擎与安全”展示实际 SDK 版本、已加载扩展、MCP 连接和工具数量；Host Model Proxy 在宿主注入模型密钥，Runtime 仅持临时代理令牌。没有加载时显示“尚未加载”，可主动刷新。
+
+M4 的本机 Windows x64 验证、审计修复、最终安装包摘要和未验证边界见 [M4 终验与竞赛准备总报告](docs/milestones/m4-final-report.md)。本轮未在 macOS/Linux、其他架构或干净 Windows 虚拟机上复验；未做正式签名、公证、生产发布或自动升级。
 
 Tauri 版本保存在 `codex/tauri-preserved-20261201`，迁移在 `codex/electron-migration` 分支完成。Windows x64 已构建 NSIS 安装包，并对打包后的程序验证真实窗口、Pi 工具链、Word 生成与预览、取消、PTY 终端、提醒和网页隔离。macOS 已配置原生构建与 CI，尚未在本轮实机验收。完整记录见 [Electron 迁移与验收](docs/electron-migration.md)。
 
@@ -45,7 +52,7 @@ Tauri 版本保存在 `codex/tauri-preserved-20261201`，迁移在 `codex/electr
 
 - **应用更新**：Electron 预览版使用安装包手动升级，自动更新暂未启用。宿主已提供 electron-updater 接口；启用前需要新的 Electron 发布源、平台签名与真实升级验收。历史 Tauri 更新验证仅适用于保留分支。
 
-本版本是开发预览。完整 Pi CLI / AppShell、社区扩展宿主 / MCP 管理、会话分支恢复、自动撤销、截图快捷入口与翻译、定时唤醒 AI、计划 / 目标 / 完全授权模式、皮肤导入、更新回退与正式发行签名尚未交付。现成插件的兼容性取舍见 [本轮功能与验证](docs/workbench-enhancements.md)。
+本版本是开发预览。完整 Pi CLI / AppShell、复杂会话树图形界面、通用自动撤销、截图快捷入口与翻译、定时唤醒 AI、`dlow-goal-loop`、皮肤导入、更新回退与正式发行签名尚未交付。社区扩展中的终端专属组件会安全降级；兼容标识和权限摘要不代表操作系统沙箱。
 
 本次布局与一键接入的实现、真实联调及平台范围见 [2026-12-02 验收记录](docs/workbench-newapi-20261202.md)。
 
@@ -53,7 +60,7 @@ Tauri 版本保存在 `codex/tauri-preserved-20261201`，迁移在 `codex/electr
 
 macOS 构建配置提供 DMG / ZIP，Windows 提供 NSIS 安装程序。Node、浏览器与文件处理组件由构建流程装入应用；用户不运行终端、不安装开发工具、Chrome 或 WebView2。
 
-Windows 和 macOS 仍分别构建、签名和验收。Electron 统一 Chromium 渲染环境，不统一操作系统的权限、凭据、终端和签名规则。本轮已在 Apple Silicon macOS 验证原生窗口和打包应用，Windows x64 验收属于此前迁移轮次，本次改动未在 Windows 重测。macOS 最低配置为 13；Intel Mac、Windows ARM64、干净机器与全部系统版本尚未验收。
+Windows 和 macOS 仍分别构建、签名和验收。Electron 统一 Chromium 渲染环境，不统一操作系统的权限、凭据、终端和签名规则。M4 在本机 Windows x64 重测了原生窗口、最终 NSIS 构建及打包目录运行；此前 Apple Silicon macOS 的验证属于历史基线，不能替代本次平台升舱验收。macOS 最低配置为 13；Linux、Intel Mac、Windows ARM64、干净机器与全部系统版本尚未在 M4 验收。
 
 电脑控制是额外可选能力，要求已安装且已设置统一版 Computer Use 的官方 Codex 或 ChatGPT 应用，以及支持图片的模型；仅安装 Codex CLI 不够。截图会发送给当前模型服务并保存在对话中。该授权具有当前系统用户的广泛文件/网络权限，不是按应用隔离的沙箱。
 
@@ -103,7 +110,7 @@ Windows 预览安装包没有 Authenticode 签名。macOS 正式构建还要求 
 ## 数据与权限
 
 - Electron 主进程独占写入 `companion.sqlite`：提醒、设置、任务、会话索引和文件记录；沙箱渲染器通过受限 preload / IPC 访问。
-- Node 独占写入 `sessions/*.json`：消息、工具记录、请求去重与已加载能力。中断任务不自动重跑；当前预览版要求新建会话继续。
+- Node Runtime 独占写入 Pi 原生 `sessions/<id>.jsonl`：消息、树节点、工具记录、请求去重与能力状态；Host 只读投影，会话索引归 SQLite。旧 `.json` 保持只读回退，继续旧会话时保留原文件；中断任务可在原会话继续或分叉，不会自动重跑。
 - 工作空间由宿主独立保存，同一目录复用同一工作空间，一个工作空间可有多个对话；旧版会话目录自动迁移，对话与历史保留。命令权限由工作空间共享；旧绑定权限不一致时按关闭迁移。解绑对话不删除项目或其他对话。运行中不能切换目录或更改命令权限。文件编辑直接作用于项目，Office 导入与产物副本仍走独立文件库。源码编辑器支持 1 MiB 内的文本与保存冲突检查，未提供自动撤销。
 - 导入文件复制为应用内不可变快照，按会话隔离；产物位于应用私有文件库，只有真实写入并登记后才显示文件卡片。
 - 模型密钥默认保存到系统凭据库；可在设置中选择本机配置文件模式，以明文写入应用数据目录的 `credentials/model-keys.json`，macOS/Linux 使用目录 0700、文件 0600 权限。切换时重新输入 Key，不自动导出旧凭据。两种方式都按供应商身份和接口地址绑定，旧单配置保留原凭据槽；不进入浏览器存储或对话。

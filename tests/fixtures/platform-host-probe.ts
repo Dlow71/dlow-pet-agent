@@ -71,6 +71,7 @@ try {
     assert(ui.notifications.some(n => n.message === 'actual notification')); assert(ui.diagnostics.some(d => d.code === 'tui_only_feature'));
     assert.equal(host.snapshot().pendingExtensionUi?.length, 0);
     await send('Use demo_echo'); await terminal(); assert.equal(readFileSync(join(root, 'echo.txt'), 'utf8'), 'actual-hook');
+    assert(host.snapshot().sessions.find(s => s.id === sessionId)?.messages.some(m => m.tool?.name === 'demo_echo' && m.tool.category === 'extension' && m.tool.source === 'probe.ts'));
     await send('/hang'); await until(() => host.snapshot().pendingExtensionUi?.[0]?.title === 'Cancel fixture');
     await host.command('cancel_run'); await until(() => !host.mainBusy()); assert.equal(host.run?.status, 'cancelled'); assert.equal(host.snapshot().pendingExtensionUi?.length, 0);
     await send('/hang'); await until(() => !!host.snapshot().pendingExtensionUi?.length); host.runtime.stop(); assert.equal(host.snapshot().pendingExtensionUi?.length, 0); assert.equal(host.run?.status, 'interrupted');

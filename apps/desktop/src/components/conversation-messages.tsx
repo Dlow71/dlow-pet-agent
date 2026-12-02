@@ -6,6 +6,7 @@ import {
   Copy,
   FilePenLine,
   FileSearch,
+  GitFork,
   Globe,
   LoaderCircle,
   Pencil,
@@ -18,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import type { ChatMessage } from '@dlow-pet/contracts';
 import { MarkdownBody } from 'pi-web/components';
 import type { Host } from '../use-host';
+import { ToolBadge } from './tool-progress';
 
 const toolLabels: Record<string, [string, typeof Wrench]> = {
   read: ['Read file', FileSearch],
@@ -130,6 +132,7 @@ function ToolGroup({
                 </span>
                 <Icon size={14} />
                 <strong title={tool?.name}>{t(label)}</strong>
+                <ToolBadge tool={tool} />
                 <span className="tool-step-snippet">
                   {snippet ||
                     t(
@@ -143,6 +146,8 @@ function ToolGroup({
                 {elapsed != null && <time>{seconds(elapsed)}</time>}
                 <ChevronRight size={12} />
               </summary>
+              {tool?.script && <details className="tool-script"><summary>{t('Script')}</summary><pre>{tool.script}</pre></details>}
+              {tool?.category === 'codemode' && <span className="tool-category">{t('Output')}</span>}
               <pre>
                 {output || t(status === 'running' ? 'Waiting for output…' : 'No text output')}
               </pre>
@@ -169,6 +174,15 @@ export function ConversationMessages({
 }) {
   const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState('');
+  const [forking, setForking] = useState(false);
+  const busy = forking || ['starting', 'running'].includes(host.state?.run?.status ?? '');
+  const fork = async (message: ChatMessage) => {
+    if (!message.entryId || busy) return;
+    setForking(true);
+    try { await host.act('session_fork', { sessionId: host.state!.activeSessionId, entryId: message.entryId }); }
+    catch { /* Host displays the error and preserves the current conversation. */ }
+    finally { setForking(false); }
+  };
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => setCopied(''), [host.state?.activeSessionId]);
@@ -228,6 +242,7 @@ export function ConversationMessages({
           </div>
           {message.text && message.status !== 'streaming' && (
             <div className="message-actions">
+              {message.entryId && <button type="button" aria-label={t('Fork from here')} title={t('Fork from here')} disabled={busy} onClick={() => void fork(message)}><GitFork size={14} /></button>}
               <button
                 type="button"
                 aria-label={t(copied === message.id ? 'Copied' : 'Copy message')}

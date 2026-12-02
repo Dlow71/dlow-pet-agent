@@ -12,6 +12,7 @@ export type ModelRoute = {
 
 /** Credentials live only in this Host-owned registry, never in worker configuration. */
 export class ModelProxy {
+  get active() { return !!this.server && this.routes.size > 0; }
   private server?: Server;
   private starting?: Promise<void>;
   private routes = new Map<string, ModelRoute>();
@@ -67,7 +68,21 @@ export class ModelProxy {
           redirect: 'error',
         } as RequestInit);
         // Upstream error pages may echo request headers, including credentials.
-        if (!upstream.ok) { await upstream.body?.cancel(); res.writeHead(upstream.status).end('Model provider request failed'); return; }
+        if (!upstream.ok) {
+          let message = 'Model provider request failed';
+          if (/^application\/(?:[\w.-]+\+)?json(?:\s*;|$)/i.test(upstream.headers.get('content-type') ?? '') && upstream.body) {
+            const reader = upstream.body.getReader(), chunks: Uint8Array[] = []; let size = 0;
+            try {
+              while (size < 4096) { const part = await reader.read(); if (part.done) break; const chunk = part.value.subarray(0, 4096 - size); chunks.push(chunk); size += chunk.length; }
+              const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              const detail = typeof value?.error?.message === 'string' ? value.error.message : value?.message;
+              if (typeof detail === 'string' && detail.trim()) message = detail.replaceAll(route.apiKey, '[redacted]').slice(0, 300);
+            } catch { /* Invalid or truncated JSON retains the generic diagnostic. */ }
+            finally { await reader.cancel().catch(() => {}); }
+          } else await upstream.body?.cancel();
+          controller.abort();
+          res.writeHead(upstream.status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end(message); return;
+        }
         res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'text/event-stream', 'cache-control': 'no-store' });
         if (!upstream.body) { res.end(); return; }
         // Keep only a key-length suffix so an echoed credential spanning SSE chunks is removed.

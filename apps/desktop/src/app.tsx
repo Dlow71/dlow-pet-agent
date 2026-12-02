@@ -43,7 +43,7 @@ import { SettingsWorkspace } from './components/settings-workspace';
 import type { SettingsCategory } from './components/settings-page';
 import { ContextIndicator } from './components/context-indicator';
 import { skillUnavailable } from './components/skills-panel';
-import { ToolProgress } from './components/tool-progress';
+import { ToolProgress, EngineStatus } from './components/tool-progress';
 import { ConversationMessages } from './components/conversation-messages';
 import { ComposerOptions } from './components/composer-options';
 import { ComposerAttachments } from './components/composer-attachments';
@@ -450,6 +450,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               )}
             </div>
             <div className="topbar-right">
+              <EngineStatus host={host} />
               {['starting', 'failed'].includes(state.runtime.state) && <span className={`runtime-pill ${state.runtime.state}`}>
                 <span className="status-dot" />{t(runtimeLabels[state.runtime.state])}
               </span>}

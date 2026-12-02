@@ -1,5 +1,11 @@
 # DLOWAPI：项目进展、实现边界与后续计划
 
+**2026-12-02 M4 平台终验更新（优先于下文历史阶段描述）**：`feat/pi-sdk-platform` 已完成 Pi SDK 1.6.1 升舱及 M1–M3 审计修复：非 Git 快照放行与友好提示、宿主旧命名依赖/约定资源兼容和安全重定向、限量 JSON 模型错误脱敏。M4 增加工具分类与来源、可展开 Codemode 脚本、消息 Fork 入口和真实引擎安全状态。Host 独占 SQLite、凭据及信任，Runtime 独占 JSONL；旧 `.json` 只读回退。
+
+本机验证平台为 **Windows x64 / Node 22.22.0 / Bun 1.3.14 / Electron 44.7.0**。类型检查、生产构建、全量行为测试、Electron 宿主测试、真实窗口烟测、未签名 NSIS 构建及打包程序验收详见 [M4 终验与竞赛准备总报告](docs/milestones/m4-final-report.md)。打包 Runtime 和完整程序分别复制到仓库外验证，离线包走实际 Tarball SHA 安装/热加载，MCP 使用真实 stdio 子进程计算；正常退出检查自有 Runtime/MCP PID。
+
+本轮未验证 macOS/Linux、其他 CPU 架构、干净 Windows 安装/卸载、正式签名/公证、自动升级、生产 OAuth/HTTP MCP 和生产付费模型。NSIS 已构建；本轮运行验收对象是其 `win-unpacked` 同构打包目录，未执行系统级安装。此前 Mac 与生产账号记录保留为历史证据。复杂分支树、`dlow-goal-loop` 继续后置 P1；未推送、合并或发布。
+
 **2026-12-02 平台接入更新**：新增能力目录适配、聊天模型筛选、Canvas 一次性登录与自动配置、独立创作视图和 Pi 生图工具/结果回传。三项目本地完整流程及一次真实 gpt-image-2.6 生图已验证；新服务端接口尚未发布到线上。完整范围见 [平台接入记录](docs/platform-onboarding-20261202.md)。
 
 **2026-12-02 更新**：工作台改为纵向侧栏与居中输入区，macOS 标题栏融入应用表面；New API 登录后自动接入账户可用的非 default 供应商，优先选择 gpt-6.1-sol。专用普通测试账号在生产网关验证了 8 家供应商、62 条模型条目，以及真实 Pi 模型调用和宿主提醒写入。详情和验证边界见 [本轮记录](docs/workbench-newapi-20261202.md)。下文迁移阶段的“尚未验证 macOS / 真实账户”和旧导航描述属于历史状态。

@@ -1,0 +1,3280 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="glacier-tide" data-stage="framed">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DLOWAPI — 下一代本地优先桌面 AI 工作台 · 高保真设计原型</title>
+  <style>
+    /* =====================================================================
+       DLOWAPI DESIGN SYSTEM — TIDE ATELIER (晴空深海) & OBSIDIAN (暗曜精密)
+       Crafted for Competition Flagship Aesthetic
+       ===================================================================== */
+    :root {
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      --font-display: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "SFMono-Regular", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+      --radius-window: 16px;
+      --radius-canvas: 14px;
+      --radius-card: 12px;
+      --radius-control: 9px;
+      --radius-pill: 999px;
+
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-spring: cubic-bezier(0.22, 1.15, 0.36, 1);
+    }
+
+    /* ☀️ THEME 1: GLACIER TIDE (晴空瓷白 — 主站品牌原生旗舰版 · 默认) */
+    [data-theme="glacier-tide"] {
+      color-scheme: light;
+      --stage-bg: radial-gradient(75% 70% at 15% 10%, #d4f0ff 0%, #e7f6fe 44%, #f4fafe 100%);
+      --shell-bg: linear-gradient(180deg, #e8f5fc 0%, #eef7fd 48%, #e5f3fb 100%);
+      --canvas-bg: #ffffff;
+      --surface-1: #f5fafd;
+      --surface-2: #edf5fa;
+      --surface-raised: #ffffff;
+      --surface-glass: rgba(255, 255, 255, 0.82);
+      --surface-hover: rgba(10, 92, 120, 0.055);
+      --surface-active: #ffffff;
+      --active-shadow: 0 1px 3px rgba(9, 55, 74, 0.08), 0 0 0 1px rgba(10, 74, 99, 0.065);
+
+      --border-subtle: rgba(10, 68, 92, 0.085);
+      --border-default: rgba(10, 68, 92, 0.125);
+      --border-strong: rgba(10, 68, 92, 0.22);
+      --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+      --text-primary: #092c3a;
+      --text-secondary: #416475;
+      --text-muted: #7090a0;
+      --text-faint: #94aebc;
+
+      --brand: #0a6682;
+      --brand-hover: #075168;
+      --brand-ink: #ffffff;
+      --brand-soft: rgba(10, 102, 130, 0.09);
+      --brand-soft-border: rgba(10, 102, 130, 0.18);
+      --wave-cyan: #0ea5c6;
+      --wave-glow: rgba(14, 165, 198, 0.18);
+
+      --gold: #e5930b;
+      --gold-bright: #f5a623;
+      --gold-soft: rgba(245, 166, 35, 0.12);
+      --gold-border: rgba(245, 166, 35, 0.30);
+
+      --success: #0d8a5e;
+      --success-soft: rgba(13, 138, 94, 0.10);
+      --success-border: rgba(13, 138, 94, 0.22);
+      --danger: #cc3344;
+      --danger-soft: rgba(204, 51, 68, 0.09);
+      --danger-border: rgba(204, 51, 68, 0.22);
+
+      --user-bubble-bg: linear-gradient(135deg, #eaf6fc 0%, #e1f2fb 100%);
+      --user-bubble-border: rgba(14, 132, 168, 0.14);
+      --hero-aura: radial-gradient(64% 52% at 50% -4%, rgba(125, 211, 252, 0.32) 0%, rgba(186, 230, 253, 0.11) 46%, transparent 78%);
+      --dot-grid: rgba(10, 82, 108, 0.12);
+
+      --window-shadow: 0 28px 80px -18px rgba(8, 52, 72, 0.22), 0 4px 20px -4px rgba(8, 52, 72, 0.08), 0 0 0 1px rgba(10, 74, 99, 0.11);
+      --canvas-shadow: 0 4px 22px -6px rgba(9, 55, 74, 0.065), 0 1px 3px rgba(9, 55, 74, 0.035);
+      --composer-shadow: 0 14px 36px -10px rgba(9, 55, 74, 0.12), 0 2px 8px -2px rgba(9, 55, 74, 0.05), 0 0 0 1px rgba(10, 74, 99, 0.10);
+      --popover-shadow: 0 22px 54px -12px rgba(9, 50, 68, 0.20), 0 4px 12px -2px rgba(9, 50, 68, 0.07), 0 0 0 1px rgba(10, 74, 99, 0.10);
+
+      --term-bg: #0c1922;
+      --term-header: #10212c;
+      --term-text: #d7ebf5;
+      --term-muted: #6d8ea0;
+      --code-bg: #f6fafc;
+      --diff-add-bg: rgba(16, 185, 129, 0.095);
+      --diff-add-gutter: rgba(16, 185, 129, 0.16);
+      --diff-add-text: #066a47;
+      --diff-del-bg: rgba(239, 68, 68, 0.085);
+      --diff-del-gutter: rgba(239, 68, 68, 0.15);
+      --diff-del-text: #b4232c;
+    }
+
+    /* 🌙 THEME 2: ABYSSAL TIDE (深海潜航 — 品牌深色旗舰版) */
+    [data-theme="abyssal-tide"] {
+      color-scheme: dark;
+      --stage-bg: radial-gradient(75% 70% at 20% 8%, #0a2433 0%, #061017 55%, #04090d 100%);
+      --shell-bg: linear-gradient(180deg, #07131a 0%, #091720 55%, #071219 100%);
+      --canvas-bg: #0c1a23;
+      --surface-1: #10222e;
+      --surface-2: #152b39;
+      --surface-raised: #122532;
+      --surface-glass: rgba(15, 31, 42, 0.86);
+      --surface-hover: rgba(125, 211, 252, 0.065);
+      --surface-active: rgba(56, 189, 248, 0.115);
+      --active-shadow: inset 0 1px 0 rgba(165, 226, 255, 0.12), 0 0 0 1px rgba(56, 189, 248, 0.18);
+
+      --border-subtle: rgba(148, 214, 245, 0.085);
+      --border-default: rgba(148, 214, 245, 0.13);
+      --border-strong: rgba(148, 214, 245, 0.24);
+      --specular-top: inset 0 1px 0 rgba(165, 226, 255, 0.08);
+
+      --text-primary: #eaf5fb;
+      --text-secondary: #98b7c9;
+      --text-muted: #648498;
+      --text-faint: #446072;
+
+      --brand: #138cb0;
+      --brand-hover: #1aa3cc;
+      --brand-ink: #ffffff;
+      --brand-soft: rgba(56, 189, 248, 0.13);
+      --brand-soft-border: rgba(56, 189, 248, 0.26);
+      --wave-cyan: #38bdf8;
+      --wave-glow: rgba(56, 189, 248, 0.25);
+
+      --gold: #fbbf24;
+      --gold-bright: #fcd34d;
+      --gold-soft: rgba(251, 191, 36, 0.13);
+      --gold-border: rgba(251, 191, 36, 0.28);
+
+      --success: #34d399;
+      --success-soft: rgba(52, 211, 153, 0.12);
+      --success-border: rgba(52, 211, 153, 0.24);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --danger-border: rgba(248, 113, 113, 0.25);
+
+      --user-bubble-bg: linear-gradient(135deg, #132d3d 0%, #102736 100%);
+      --user-bubble-border: rgba(56, 189, 248, 0.18);
+      --hero-aura: radial-gradient(60% 48% at 50% -2%, rgba(14, 165, 233, 0.19) 0%, rgba(56, 189, 248, 0.05) 48%, transparent 76%);
+      --dot-grid: rgba(148, 214, 245, 0.11);
+
+      --window-shadow: 0 32px 90px -16px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(148, 214, 245, 0.14);
+      --canvas-shadow: 0 8px 28px -8px rgba(0, 0, 0, 0.45);
+      --composer-shadow: 0 16px 42px -12px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(148, 214, 245, 0.14), inset 0 1px 0 rgba(165, 226, 255, 0.09);
+      --popover-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.70), 0 0 0 1px rgba(148, 214, 245, 0.16);
+
+      --term-bg: #071016;
+      --term-header: #0b1821;
+      --term-text: #d7ebf5;
+      --term-muted: #648498;
+      --code-bg: #0a161e;
+      --diff-add-bg: rgba(16, 185, 129, 0.13);
+      --diff-add-gutter: rgba(16, 185, 129, 0.22);
+      --diff-add-text: #6ee7b7;
+      --diff-del-bg: rgba(248, 113, 113, 0.12);
+      --diff-del-gutter: rgba(248, 113, 113, 0.22);
+      --diff-del-text: #fca5a5;
+    }
+
+    /* ⬛ THEME 3: OBSIDIAN PRECISION (暗曜精密 — Linear × Codex 极客风) */
+    [data-theme="obsidian"] {
+      color-scheme: dark;
+      --stage-bg: radial-gradient(75% 70% at 50% 0%, #1a1d26 0%, #0c0d11 58%, #07080a 100%);
+      --shell-bg: #0c0d10;
+      --canvas-bg: #121418;
+      --surface-1: #171a20;
+      --surface-2: #1e222a;
+      --surface-raised: #191c23;
+      --surface-glass: rgba(22, 24, 30, 0.88);
+      --surface-hover: rgba(255, 255, 255, 0.055);
+      --surface-active: rgba(255, 255, 255, 0.085);
+      --active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+      --border-subtle: rgba(255, 255, 255, 0.065);
+      --border-default: rgba(255, 255, 255, 0.105);
+      --border-strong: rgba(255, 255, 255, 0.20);
+      --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+      --text-primary: #f2f4f8;
+      --text-secondary: #a1a8b5;
+      --text-muted: #6c7382;
+      --text-faint: #4b515e;
+
+      --brand: #f2f4f8;
+      --brand-hover: #dce1ea;
+      --brand-ink: #0c0d10;
+      --brand-soft: rgba(96, 165, 250, 0.13);
+      --brand-soft-border: rgba(96, 165, 250, 0.25);
+      --wave-cyan: #60a5fa;
+      --wave-glow: rgba(96, 165, 250, 0.22);
+
+      --gold: #f59e0b;
+      --gold-bright: #fbbf24;
+      --gold-soft: rgba(245, 158, 11, 0.13);
+      --gold-border: rgba(245, 158, 11, 0.28);
+
+      --success: #34d399;
+      --success-soft: rgba(52, 211, 153, 0.12);
+      --success-border: rgba(52, 211, 153, 0.24);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --danger-border: rgba(248, 113, 113, 0.24);
+
+      --user-bubble-bg: #1d2028;
+      --user-bubble-border: rgba(255, 255, 255, 0.09);
+      --hero-aura: radial-gradient(56% 45% at 50% 0%, rgba(96, 165, 250, 0.11) 0%, transparent 72%);
+      --dot-grid: rgba(255, 255, 255, 0.08);
+
+      --window-shadow: 0 32px 90px -16px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.11);
+      --canvas-shadow: 0 8px 28px -8px rgba(0, 0, 0, 0.5);
+      --composer-shadow: 0 16px 42px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      --popover-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.76), 0 0 0 1px rgba(255, 255, 255, 0.12);
+
+      --term-bg: #090a0d;
+      --term-header: #101217;
+      --term-text: #e2e6ef;
+      --term-muted: #6c7382;
+      --code-bg: #0e1015;
+      --diff-add-bg: rgba(16, 185, 129, 0.12);
+      --diff-add-gutter: rgba(16, 185, 129, 0.20);
+      --diff-add-text: #6ee7b7;
+      --diff-del-bg: rgba(248, 113, 113, 0.11);
+      --diff-del-gutter: rgba(248, 113, 113, 0.20);
+      --diff-del-text: #fca5a5;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow: hidden;
+    }
+    button, input, textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+      transition: background 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out), box-shadow 180ms var(--ease-out), transform 140ms var(--ease-out);
+    }
+    button:active { transform: translateY(0.5px); }
+    svg { display: block; flex-shrink: 0; }
+    code, pre, .mono { font-family: var(--font-mono); }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-default); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+
+    /* =====================================================================
+       PROTOTYPE STAGE WRAPPER & DESIGN REVIEW BAR
+       ===================================================================== */
+    .prototype-stage {
+      height: 100vh;
+      width: 100vw;
+      background: var(--stage-bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 58px 24px 20px;
+      position: relative;
+      transition: background 320ms var(--ease-out), padding 260ms var(--ease-out);
+    }
+    [data-stage="full"] .prototype-stage {
+      padding: 0;
+    }
+
+    /* Floating Design Review Controls (Top) */
+    .review-bar {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 900;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 6px;
+      border-radius: 999px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid var(--border-default);
+      box-shadow: var(--popover-shadow);
+      font-size: 12px;
+      white-space: nowrap;
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+    }
+    [data-stage="full"] .review-bar {
+      top: 8px;
+      opacity: 0.32;
+    }
+    [data-stage="full"] .review-bar:hover {
+      opacity: 1;
+    }
+    .review-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border-default);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+    .review-label {
+      padding: 0 8px 0 10px;
+      font-weight: 600;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .review-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      color: var(--text-secondary);
+      font-weight: 500;
+      font-size: 12px;
+    }
+    .review-pill:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+    }
+    .review-pill.active {
+      background: var(--brand);
+      color: var(--brand-ink);
+      box-shadow: 0 1px 4px rgba(10, 60, 82, 0.22);
+    }
+    .theme-swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 0, 0, 0.14);
+    }
+
+    /* =====================================================================
+       DESKTOP APPLICATION WINDOW FRAME
+       ===================================================================== */
+    .app-window {
+      width: min(1440px, 100%);
+      height: min(880px, 100%);
+      border-radius: var(--radius-window);
+      background: var(--shell-bg);
+      box-shadow: var(--window-shadow);
+      display: flex;
+      overflow: hidden;
+      position: relative;
+      transition: border-radius 260ms var(--ease-out), width 260ms var(--ease-out), height 260ms var(--ease-out), background 300ms var(--ease-out);
+    }
+    [data-stage="full"] .app-window {
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    /* =====================================================================
+       SIDEBAR (PURIFIED 3-ZONE ARCHITECTURE)
+       ===================================================================== */
+    .sidebar {
+      width: 256px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 10px 10px;
+      position: relative;
+      transition: width 240ms var(--ease-out), padding 240ms var(--ease-out), opacity 180ms ease;
+      user-select: none;
+    }
+    .app-window.sidebar-collapsed .sidebar {
+      width: 0;
+      padding-left: 0;
+      padding-right: 0;
+      opacity: 0;
+      overflow: hidden;
+    }
+
+    /* macOS Window Controls + Collapse */
+    .sidebar-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 32px;
+      padding: 0 6px 0 8px;
+      margin-bottom: 10px;
+    }
+    .traffic-lights {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .traffic-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.14);
+    }
+    .traffic-dot.close { background: #ff5f57; }
+    .traffic-dot.min { background: #febc2e; }
+    .traffic-dot.max { background: #28c840; }
+
+    .brand-mini {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+    .brand-mini img {
+      width: 18px;
+      height: 18px;
+      object-fit: contain;
+    }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+      position: relative;
+    }
+    .icon-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+    }
+    .icon-btn.active {
+      background: var(--surface-active);
+      color: var(--brand);
+      box-shadow: var(--active-shadow);
+    }
+
+    /* Top Primary Action Row: New Chat + Cmd+K Trigger */
+    .sidebar-actions {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 12px;
+      padding: 0 2px;
+    }
+    .btn-new-chat {
+      flex: 1;
+      height: 35px;
+      padding: 0 11px;
+      border-radius: 10px;
+      background: var(--surface-active);
+      color: var(--text-primary);
+      box-shadow: var(--active-shadow);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 560;
+    }
+    .btn-new-chat:hover {
+      box-shadow: 0 3px 10px rgba(10, 60, 82, 0.10), 0 0 0 1px var(--border-strong);
+    }
+    .btn-new-chat .kbd {
+      margin-left: auto;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .btn-cmd-k {
+      width: 35px;
+      height: 35px;
+      border-radius: 10px;
+      background: var(--surface-hover);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .btn-cmd-k:hover {
+      background: var(--surface-active);
+      color: var(--text-primary);
+      border-color: var(--border-default);
+    }
+
+    /* 4 Core Views Navigation */
+    .nav-primary {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-bottom: 14px;
+    }
+    .nav-btn {
+      height: 33px;
+      padding: 0 10px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      width: 100%;
+    }
+    .nav-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+    }
+    .nav-btn.active {
+      background: var(--surface-active);
+      color: var(--text-primary);
+      font-weight: 580;
+      box-shadow: var(--active-shadow);
+    }
+    .nav-btn.active svg { color: var(--brand); }
+    [data-theme="abyssal-tide"] .nav-btn.active svg,
+    [data-theme="obsidian"] .nav-btn.active svg { color: var(--wave-cyan); }
+    .nav-badge {
+      margin-left: auto;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: var(--gold-soft);
+      color: var(--gold);
+      border: 1px solid var(--gold-border);
+    }
+
+    /* Workspace & Thread List */
+    .sidebar-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 2px 2px 10px;
+    }
+    .section-eyebrow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+    }
+    .ws-group { margin-bottom: 12px; }
+    .ws-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 8px;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ws-header:hover { background: var(--surface-hover); color: var(--text-primary); }
+    .ws-branch {
+      margin-left: auto;
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      background: var(--surface-hover);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+    .thread-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-top: 2px;
+      padding-left: 6px;
+    }
+    .thread-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      text-align: left;
+      width: 100%;
+      position: relative;
+    }
+    .thread-item:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+    }
+    .thread-item.active {
+      background: var(--surface-active);
+      color: var(--text-primary);
+      font-weight: 540;
+      box-shadow: var(--active-shadow);
+    }
+    .thread-title {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .thread-meta {
+      font-size: 10.5px;
+      color: var(--text-faint);
+      flex-shrink: 0;
+    }
+
+    /* Live Status Pulses */
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .pulse-dot.running {
+      background: var(--wave-cyan);
+      box-shadow: 0 0 0 3px var(--wave-glow);
+      animation: breathe 2s ease-in-out infinite;
+    }
+    .pulse-dot.waiting {
+      background: var(--gold-bright);
+      box-shadow: 0 0 0 3px var(--gold-soft);
+      animation: breathe 1.8s ease-in-out infinite;
+    }
+    .pulse-dot.idle {
+      background: var(--border-strong);
+      width: 5px;
+      height: 5px;
+      margin: 0 1px;
+    }
+    @keyframes breathe {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.86); }
+    }
+
+    /* Purified Sidebar Footer (Replaces messy 6-icon strip!) */
+    .sidebar-footer {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .account-capsule {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 8px;
+      border-radius: 11px;
+      background: var(--surface-hover);
+      border: 1px solid var(--border-subtle);
+    }
+    .account-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-default);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+    .account-avatar img { width: 19px; height: 19px; object-fit: contain; }
+    .online-dot {
+      position: absolute;
+      right: 1px;
+      bottom: 1px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 0 1.5px var(--surface-raised);
+    }
+    .account-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .account-info strong {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      line-height: 1.25;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .account-info small {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      line-height: 1.3;
+    }
+    .account-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .bell-dot {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--gold-bright);
+      box-shadow: 0 0 0 1.5px var(--surface-raised);
+    }
+
+    /* =====================================================================
+       ELEVATED MAIN CANVAS (PORCELAIN / ABYSSAL CARD)
+       ===================================================================== */
+    .main-canvas {
+      flex: 1;
+      min-width: 0;
+      margin: 7px 7px 7px 0;
+      border-radius: var(--radius-canvas);
+      background: var(--canvas-bg);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--canvas-shadow), var(--specular-top);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+      transition: margin 240ms var(--ease-out), background 280ms var(--ease-out);
+    }
+    .app-window.sidebar-collapsed .main-canvas {
+      margin-left: 7px;
+    }
+
+    /* Topbar */
+    .topbar {
+      height: 48px;
+      min-height: 48px;
+      padding: 0 14px 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+      background: transparent;
+      z-index: 10;
+      gap: 12px;
+    }
+    .topbar.borderless { border-bottom-color: transparent; }
+    .topbar.borderless .topbar-title { display: none; }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .topbar-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .topbar-crumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    /* Split-Stage Quick Dock in Topbar (Puts PTY / Browser / Diff Front & Center!) */
+    .split-dock {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      gap: 2px;
+      border-radius: 9px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+    }
+    .split-dock-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 530;
+      color: var(--text-secondary);
+    }
+    .split-dock-btn:hover {
+      color: var(--text-primary);
+      background: var(--surface-hover);
+    }
+    .split-dock-btn.active {
+      background: var(--surface-raised);
+      color: var(--brand);
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(9, 45, 62, 0.12), 0 0 0 1px var(--brand-soft-border);
+    }
+    [data-theme="abyssal-tide"] .split-dock-btn.active,
+    [data-theme="obsidian"] .split-dock-btn.active {
+      color: var(--wave-cyan);
+    }
+
+    /* Workbench Split Body */
+    .canvas-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+      overflow: hidden;
+    }
+    .view-pane {
+      flex: 1;
+      min-width: 0;
+      display: none;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+    .view-pane.active { display: flex; }
+
+    /* =====================================================================
+       VIEW 1: WELCOME COMMAND STAGE (BRAND HERO MOMENT!)
+       ===================================================================== */
+    .welcome-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 32px 44px;
+      position: relative;
+      overflow-y: auto;
+    }
+    .welcome-stage::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--hero-aura);
+      pointer-events: none;
+    }
+    .welcome-inner {
+      width: min(720px, 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      z-index: 1;
+    }
+    /* Signature Pill Directly Inherited from Main Website! */
+    .brand-sparkle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 30px;
+      padding: 0 13px;
+      border-radius: 999px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 4px 16px -4px rgba(10, 62, 84, 0.09);
+      font-size: 12px;
+      font-weight: 560;
+      color: var(--text-secondary);
+      margin-bottom: 20px;
+    }
+    .sparkle-star {
+      color: var(--gold-bright);
+      display: inline-flex;
+      align-items: center;
+    }
+    .welcome-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(28px, 3vw, 36px);
+      font-weight: 680;
+      letter-spacing: -0.032em;
+      line-height: 1.22;
+      color: var(--text-primary);
+      text-align: center;
+    }
+    .welcome-sub {
+      margin: 10px 0 28px;
+      font-size: 14px;
+      color: var(--text-secondary);
+      text-align: center;
+      max-width: 520px;
+      line-height: 1.6;
+    }
+    .welcome-cards {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 20px;
+    }
+    .starter-card {
+      text-align: left;
+      padding: 13px 13px 12px;
+      border-radius: 12px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      position: relative;
+      overflow: hidden;
+    }
+    .starter-card:hover {
+      background: var(--surface-raised);
+      border-color: var(--brand-soft-border);
+      box-shadow: 0 8px 22px -8px rgba(10, 62, 84, 0.12);
+      transform: translateY(-2px);
+    }
+    .starter-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+      display: grid;
+      place-items: center;
+      color: var(--brand);
+    }
+    [data-theme="abyssal-tide"] .starter-icon,
+    [data-theme="obsidian"] .starter-icon { color: var(--wave-cyan); }
+    .starter-card strong {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      line-height: 1.3;
+    }
+    .starter-card span {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+    .welcome-foot-mark {
+      margin-top: 26px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      font-weight: 600;
+      color: var(--text-faint);
+      font-family: var(--font-mono);
+    }
+    .welcome-foot-mark img { width: 14px; height: 14px; opacity: 0.85; }
+
+    /* =====================================================================
+       FLOATING COMMAND DECK (COMPOSER — WEBSITE DNA UPGRADED FOR PRO AGENT)
+       ===================================================================== */
+    .composer-wrap {
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 8px 24px 16px;
+      flex-shrink: 0;
+    }
+    .welcome-inner .composer-wrap {
+      padding: 0;
+      max-width: 100%;
+    }
+    .command-deck {
+      border-radius: 18px;
+      background: var(--surface-raised);
+      box-shadow: var(--composer-shadow);
+      overflow: hidden;
+      transition: box-shadow 200ms var(--ease-out), border-color 200ms var(--ease-out);
+    }
+    .command-deck:focus-within {
+      box-shadow: 0 14px 38px -10px rgba(10, 102, 130, 0.18), 0 0 0 1.5px var(--brand), 0 0 0 4px var(--brand-soft);
+    }
+    .deck-context-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--surface-1);
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .context-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      font-weight: 530;
+      color: var(--text-primary);
+    }
+    .context-chip.branch {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: transparent;
+      border-color: transparent;
+      padding: 2px 4px;
+    }
+    .deck-input-area {
+      padding: 13px 16px 8px;
+    }
+    .deck-textarea {
+      width: 100%;
+      min-height: 46px;
+      max-height: 150px;
+      border: 0;
+      outline: 0;
+      resize: none;
+      background: transparent;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-primary);
+    }
+    .deck-textarea::placeholder { color: var(--text-faint); }
+    .deck-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px 10px 12px;
+      gap: 8px;
+    }
+    .deck-tools-left,
+    .deck-tools-right {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .deck-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 520;
+      color: var(--text-secondary);
+      background: transparent;
+    }
+    .deck-pill:hover {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+    }
+    .deck-pill.model-pill {
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+    }
+    .reasoning-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 1.5px;
+      height: 10px;
+    }
+    .reasoning-bars i {
+      display: block;
+      width: 2.5px;
+      border-radius: 1px;
+      background: var(--brand);
+    }
+    [data-theme="abyssal-tide"] .reasoning-bars i,
+    [data-theme="obsidian"] .reasoning-bars i { background: var(--wave-cyan); }
+    .reasoning-bars i:nth-child(1) { height: 4px; }
+    .reasoning-bars i:nth-child(2) { height: 7px; }
+    .reasoning-bars i:nth-child(3) { height: 10px; }
+    .reasoning-bars i.off { background: var(--border-strong); opacity: 0.45; }
+
+    .ctx-ring {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 0 6px;
+    }
+    .btn-send {
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 10px;
+      background: var(--brand);
+      color: var(--brand-ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 3px 10px -2px rgba(10, 80, 105, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    .btn-send:hover { background: var(--brand-hover); }
+    .deck-footnote {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 4px 0;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .perm-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    .perm-badge:hover { background: var(--surface-hover); color: var(--text-primary); }
+
+    /* =====================================================================
+       VIEW 2: ACTIVE AGENT CHAT + EXECUTION TIMELINE (CODEX / CLAUDE KILLER)
+       ===================================================================== */
+    .mission-hud {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 20px;
+      background: var(--surface-1);
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 12px;
+      gap: 12px;
+    }
+    .hud-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .hud-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .hud-stats {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+    }
+    .diff-stat {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 99px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+    }
+    .diff-stat .add { color: var(--success); }
+    .diff-stat .del { color: var(--danger); }
+    .hud-action {
+      font-size: 11.5px;
+      font-weight: 560;
+      color: var(--brand);
+      padding: 3px 9px;
+      border-radius: 7px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-soft-border);
+    }
+    [data-theme="abyssal-tide"] .hud-action,
+    [data-theme="obsidian"] .hud-action { color: var(--wave-cyan); }
+    .hud-action:hover { filter: brightness(1.06); }
+
+    .chat-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 24px 12px;
+    }
+    .chat-stream {
+      max-width: 740px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    /* User Bubble */
+    .msg-user {
+      display: flex;
+      justify-content: flex-end;
+    }
+    .msg-user-bubble {
+      max-width: 82%;
+      padding: 11px 16px;
+      border-radius: 16px 16px 5px 16px;
+      background: var(--user-bubble-bg);
+      border: 1px solid var(--user-bubble-border);
+      color: var(--text-primary);
+      font-size: 13.8px;
+      line-height: 1.65;
+      box-shadow: 0 2px 8px -4px rgba(10, 62, 84, 0.08);
+    }
+
+    /* Assistant Turn Container */
+    .msg-assistant {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .assistant-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .assistant-avatar {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      display: grid;
+      place-items: center;
+    }
+    .assistant-avatar img { width: 14px; height: 14px; }
+    .assistant-header strong { color: var(--text-primary); font-weight: 600; font-size: 12.5px; }
+    .model-tag {
+      font-size: 10.5px;
+      font-family: var(--font-mono);
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+    }
+
+    /* Thinking Block */
+    .thinking-block {
+      border-radius: 11px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-1);
+      overflow: hidden;
+    }
+    .thinking-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 540;
+      color: var(--text-secondary);
+      text-align: left;
+    }
+    .thinking-trigger:hover { background: var(--surface-hover); color: var(--text-primary); }
+    .thinking-trigger .chev { margin-left: auto; transition: transform 180ms var(--ease-out); }
+    .thinking-block.open .thinking-trigger .chev { transform: rotate(90deg); }
+    .thinking-body {
+      display: none;
+      padding: 0 14px 12px 30px;
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: var(--text-muted);
+      border-left: 2px solid var(--gold-border);
+      margin: 0 0 10px 18px;
+    }
+    .thinking-block.open .thinking-body { display: block; }
+
+    /* Structured Execution Timeline */
+    .exec-timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding-left: 14px;
+      border-left: 1.5px solid var(--border-default);
+      margin-left: 10px;
+    }
+    .exec-node {
+      position: relative;
+    }
+    .exec-node::before {
+      content: "";
+      position: absolute;
+      left: -19.5px;
+      top: 11px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--canvas-bg);
+      border: 2px solid var(--success);
+    }
+    .exec-node.gold::before { border-color: var(--gold-bright); }
+    .exec-node.cyan::before { border-color: var(--wave-cyan); }
+
+    /* Compact Read File Chips */
+    .file-chips-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 3px 0;
+    }
+    .step-label {
+      font-size: 12px;
+      font-weight: 560;
+      color: var(--text-secondary);
+      margin-right: 2px;
+    }
+    .file-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 25px;
+      padding: 0 8px;
+      border-radius: 7px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-primary);
+    }
+    .file-chip:hover {
+      border-color: var(--brand-soft-border);
+      background: var(--brand-soft);
+      color: var(--brand);
+    }
+    [data-theme="abyssal-tide"] .file-chip:hover,
+    [data-theme="obsidian"] .file-chip:hover { color: var(--wave-cyan); }
+
+    /* Parallel Subagents Strip */
+    .subagent-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .subagent-card {
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .subagent-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--gold-soft);
+      color: var(--gold);
+      margin-left: auto;
+      white-space: nowrap;
+    }
+    .subagent-badge.done {
+      background: var(--success-soft);
+      color: var(--success);
+    }
+
+    /* Code Edit Diff Card */
+    .tool-card {
+      border-radius: 11px;
+      border: 1px solid var(--border-default);
+      background: var(--surface-raised);
+      overflow: hidden;
+      box-shadow: 0 2px 10px -4px rgba(10, 52, 72, 0.06);
+    }
+    .tool-card-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--surface-1);
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 12px;
+    }
+    .tool-card-head .path {
+      font-family: var(--font-mono);
+      font-weight: 560;
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tool-card-head .actions {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .mini-link-btn {
+      font-size: 11px;
+      font-weight: 550;
+      color: var(--text-secondary);
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-raised);
+    }
+    .mini-link-btn:hover { color: var(--brand); border-color: var(--brand-soft-border); }
+    [data-theme="abyssal-tide"] .mini-link-btn:hover,
+    [data-theme="obsidian"] .mini-link-btn:hover { color: var(--wave-cyan); }
+
+    /* High-craft Diff Table */
+    .diff-body {
+      font-family: var(--font-mono);
+      font-size: 11.8px;
+      line-height: 1.6;
+      background: var(--code-bg);
+      overflow-x: auto;
+    }
+    .diff-line {
+      display: grid;
+      grid-template-columns: 36px 20px minmax(0, 1fr);
+      padding-right: 12px;
+      white-space: pre;
+    }
+    .diff-ln {
+      text-align: right;
+      padding: 0 8px 0 4px;
+      color: var(--text-faint);
+      user-select: none;
+      font-size: 11px;
+    }
+    .diff-sign { text-align: center; user-select: none; font-weight: 600; }
+    .diff-line.add { background: var(--diff-add-bg); color: var(--diff-add-text); }
+    .diff-line.add .diff-ln { background: var(--diff-add-gutter); color: var(--diff-add-text); }
+    .diff-line.del { background: var(--diff-del-bg); color: var(--diff-del-text); }
+    .diff-line.del .diff-ln { background: var(--diff-del-gutter); color: var(--diff-del-text); }
+    .diff-line.ctx { color: var(--text-secondary); }
+
+    /* Mini Terminal Card */
+    .mini-term {
+      border-radius: 11px;
+      overflow: hidden;
+      border: 1px solid rgba(148, 214, 245, 0.14);
+      background: var(--term-bg);
+      color: var(--term-text);
+    }
+    .mini-term-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      background: var(--term-header);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+    .exit-ok {
+      margin-left: auto;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 99px;
+      background: rgba(52, 211, 153, 0.16);
+      color: #6ee7b7;
+    }
+    .mini-term-out {
+      padding: 10px 14px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.6;
+      color: #b7d3e3;
+    }
+    .mini-term-out .ok { color: #34d399; }
+    .mini-term-out .dim { color: var(--term-muted); }
+
+    /* Prose & Artifact Delivery Card */
+    .assistant-prose {
+      font-size: 14px;
+      line-height: 1.72;
+      color: var(--text-primary);
+    }
+    .assistant-prose p { margin: 0 0 10px; }
+    .assistant-prose code {
+      font-size: 12.5px;
+      padding: 1.5px 5.5px;
+      border-radius: 5px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-subtle);
+      color: var(--brand);
+    }
+    [data-theme="abyssal-tide"] .assistant-prose code,
+    [data-theme="obsidian"] .assistant-prose code { color: var(--wave-cyan); }
+
+    .artifact-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-default);
+    }
+    .artifact-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-soft-border);
+      color: var(--brand);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+    [data-theme="abyssal-tide"] .artifact-icon,
+    [data-theme="obsidian"] .artifact-icon { color: var(--wave-cyan); }
+    .artifact-meta { flex: 1; min-width: 0; }
+    .artifact-meta strong { display: block; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+    .artifact-meta span { font-size: 11.5px; color: var(--text-muted); }
+
+    /* =====================================================================
+       RIGHT SPLIT-STAGE PANEL (TERMINAL / LIVE BROWSER / DIFF)
+       ===================================================================== */
+    .split-panel {
+      width: 44%;
+      min-width: 360px;
+      max-width: 560px;
+      border-left: 1px solid var(--border-subtle);
+      background: var(--canvas-bg);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transition: width 240ms var(--ease-out);
+    }
+    .split-panel.hidden { display: none; }
+    .split-header {
+      height: 40px;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--surface-1);
+    }
+    .split-tabs {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .split-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 540;
+      color: var(--text-secondary);
+    }
+    .split-tab:hover { background: var(--surface-hover); color: var(--text-primary); }
+    .split-tab.active {
+      background: var(--surface-raised);
+      color: var(--text-primary);
+      box-shadow: 0 1px 2px rgba(9, 45, 62, 0.07), 0 0 0 1px var(--border-subtle);
+    }
+    .split-content {
+      flex: 1;
+      min-height: 0;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .split-content.active { display: flex; }
+
+    /* PTY Terminal Panel */
+    .pty-shell {
+      flex: 1;
+      background: var(--term-bg);
+      color: var(--term-text);
+      padding: 14px 16px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      overflow-y: auto;
+    }
+    .pty-prompt { color: #38bdf8; font-weight: 600; }
+    .pty-path { color: #fbbf24; }
+    .pty-cursor {
+      display: inline-block;
+      width: 7px;
+      height: 14px;
+      background: #38bdf8;
+      vertical-align: -2px;
+      animation: blink 1.1s steps(2, start) infinite;
+    }
+    @keyframes blink { to { opacity: 0; } }
+
+    /* Live Browser Preview Panel */
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--canvas-bg);
+    }
+    .browser-url {
+      flex: 1;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .browser-stage {
+      flex: 1;
+      padding: 18px;
+      background: linear-gradient(160deg, #e5f5fd 0%, #f5fbff 60%, #dff2fc 100%);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .preview-mock-card {
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid rgba(10, 74, 99, 0.09);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 12px 30px -10px rgba(9, 55, 74, 0.12);
+      color: #092c3a;
+    }
+
+    /* =====================================================================
+       VIEW 3: CREATIVE STUDIO (THE BEFORE-VS-AFTER SHOWSTOPPER!)
+       ===================================================================== */
+    .studio-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--canvas-bg);
+      gap: 12px;
+    }
+    .segmented-control {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      gap: 2px;
+    }
+    .seg-btn {
+      height: 28px;
+      padding: 0 13px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 540;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .seg-btn:hover { color: var(--text-primary); }
+    .seg-btn.active {
+      background: var(--surface-raised);
+      color: var(--text-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(9, 45, 62, 0.09), 0 0 0 1px var(--border-subtle);
+    }
+    .studio-connect-banner {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 6px 4px 12px;
+      border-radius: 999px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+    .studio-connect-banner.connected {
+      background: var(--success-soft);
+      border-color: var(--success-border);
+    }
+    .studio-connect-btn {
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--brand);
+      color: var(--brand-ink);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .studio-canvas {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+      background-image: radial-gradient(var(--dot-grid) 1.2px, transparent 1.2px);
+      background-size: 22px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 24px;
+    }
+    .studio-canvas::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--hero-aura);
+      pointer-events: none;
+    }
+    .studio-gallery {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      align-content: center;
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .art-node {
+      border-radius: 16px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-default);
+      box-shadow: var(--composer-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+      cursor: pointer;
+    }
+    .art-node:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--popover-shadow);
+    }
+    .art-thumb {
+      height: 175px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: flex-end;
+      padding: 12px;
+    }
+    .art-thumb.wave-1 {
+      background: linear-gradient(135deg, #063852 0%, #0d7ea2 45%, #38d2d9 85%, #e0f7ff 100%);
+    }
+    .art-thumb.wave-2 {
+      background: linear-gradient(145deg, #0b192c 0%, #164e63 48%, #f59e0b 100%);
+    }
+    .art-thumb.wave-3 {
+      background: linear-gradient(135deg, #e0f2fe 0%, #7dd3fc 42%, #0284c7 88%, #082f49 100%);
+    }
+    .art-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(8, 24, 34, 0.52);
+      backdrop-filter: blur(8px);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    .art-meta {
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .art-meta strong { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+    .art-meta span { font-size: 11.5px; color: var(--text-muted); }
+
+    .studio-dock {
+      position: relative;
+      z-index: 2;
+      width: min(740px, 100%);
+      margin: 16px auto 0;
+      border-radius: 16px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid var(--border-default);
+      box-shadow: var(--composer-shadow);
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .studio-dock input {
+      flex: 1;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      font-size: 13.5px;
+      padding: 4px 6px;
+    }
+    .studio-dock input::placeholder { color: var(--text-muted); }
+    .studio-chip {
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 8px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      font-weight: 550;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    /* =====================================================================
+       VIEW 4: WORKSPACE CODE & GIT DIFF EXPLORER
+       ===================================================================== */
+    .workspace-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+    }
+    .ws-tree {
+      border-right: 1px solid var(--border-subtle);
+      background: var(--surface-1);
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+    }
+    .tree-file {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      text-align: left;
+    }
+    .tree-file:hover { background: var(--surface-hover); color: var(--text-primary); }
+    .tree-file.active {
+      background: var(--surface-raised);
+      color: var(--text-primary);
+      box-shadow: var(--active-shadow);
+    }
+    .git-flag {
+      margin-left: auto;
+      font-size: 10.5px;
+      font-weight: 700;
+      width: 17px;
+      height: 17px;
+      border-radius: 4px;
+      display: grid;
+      place-items: center;
+    }
+    .git-flag.M { color: var(--gold); background: var(--gold-soft); }
+    .git-flag.A { color: var(--success); background: var(--success-soft); }
+
+    .ws-editor {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .ws-editor-bar {
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* =====================================================================
+       VIEW 5: PLUGINS, MCP & SKILLS MARKETPLACE
+       ===================================================================== */
+    .market-page {
+      flex: 1;
+      overflow-y: auto;
+      padding: 26px 32px 32px;
+    }
+    .market-inner {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+    .page-hero {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .page-hero h1 {
+      margin: 4px 0 6px;
+      font-size: 24px;
+      font-weight: 680;
+      letter-spacing: -0.03em;
+    }
+    .page-hero p { margin: 0; color: var(--text-secondary); font-size: 13.5px; }
+    .market-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+    .plugin-card {
+      padding: 16px;
+      border-radius: 14px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--canvas-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .plugin-card:hover {
+      border-color: var(--brand-soft-border);
+      transform: translateY(-2px);
+      transition: transform 180ms var(--ease-out), border-color 180ms ease;
+    }
+    .plugin-head {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .plugin-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      display: grid;
+      place-items: center;
+      color: var(--brand);
+    }
+    [data-theme="abyssal-tide"] .plugin-logo,
+    [data-theme="obsidian"] .plugin-logo { color: var(--wave-cyan); }
+    .plugin-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+    .tag-pill {
+      font-size: 10.5px;
+      font-weight: 560;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+    .tag-pill.native {
+      background: var(--success-soft);
+      border-color: var(--success-border);
+      color: var(--success);
+    }
+    .plugin-foot {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .install-btn {
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--brand);
+      color: var(--brand-ink);
+    }
+    .install-btn.installed {
+      background: var(--surface-1);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-default);
+    }
+
+    /* =====================================================================
+       GLOBAL CMD+K SPOTLIGHT COMMAND PALETTE
+       ===================================================================== */
+    .cmd-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(6, 20, 30, 0.36);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 13vh;
+    }
+    .cmd-overlay.open { display: flex; animation: fadeIn 140ms ease; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .cmd-modal {
+      width: min(580px, calc(100vw - 32px));
+      border-radius: 16px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(28px) saturate(180%);
+      border: 1px solid var(--border-default);
+      box-shadow: var(--popover-shadow);
+      overflow: hidden;
+      animation: popIn 180ms var(--ease-spring);
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .cmd-input-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .cmd-input-row input {
+      flex: 1;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      font-size: 14.5px;
+    }
+    .cmd-list {
+      max-height: 340px;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    .cmd-group-title {
+      padding: 6px 10px 4px;
+      font-size: 10.5px;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .cmd-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 9px;
+      font-size: 13px;
+      color: var(--text-primary);
+      text-align: left;
+    }
+    .cmd-item:hover, .cmd-item.focused {
+      background: var(--brand-soft);
+      color: var(--brand);
+    }
+    [data-theme="abyssal-tide"] .cmd-item:hover,
+    [data-theme="obsidian"] .cmd-item:hover { color: var(--wave-cyan); }
+    .cmd-item small {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+    .cmd-footer {
+      padding: 8px 14px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 11px;
+      color: var(--text-muted);
+      background: var(--surface-1);
+    }
+
+    /* Reminder Popover */
+    .reminder-popover {
+      position: absolute;
+      left: 12px;
+      bottom: 62px;
+      width: 280px;
+      z-index: 300;
+      border-radius: 14px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(22px);
+      border: 1px solid var(--border-default);
+      box-shadow: var(--popover-shadow);
+      padding: 12px;
+      display: none;
+    }
+    .reminder-popover.open { display: block; animation: popIn 160ms var(--ease-spring); }
+    .reminder-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 8px;
+      border-radius: 9px;
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      margin-top: 8px;
+      font-size: 12px;
+    }
+
+    /* Toast */
+    .proto-toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 1200;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--text-primary);
+      color: var(--canvas-bg);
+      font-size: 12.5px;
+      font-weight: 560;
+      box-shadow: var(--popover-shadow);
+      transition: opacity 180ms ease, transform 220ms var(--ease-out);
+    }
+    .proto-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 1080px) {
+      .welcome-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .studio-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .market-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .split-panel { min-width: 300px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- ===================================================================
+       FLOATING DESIGN REVIEW BAR (Switch Themes / Views / Stage Instantly)
+       =================================================================== -->
+  <div class="review-bar" role="toolbar" aria-label="设计稿审查控制栏">
+    <span class="review-label">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--gold-bright)"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+      原型预览
+    </span>
+    <button class="review-pill" data-jump="welcome">✨ 欢迎指挥台</button>
+    <button class="review-pill active" data-jump="chat">⚡ Agent 执行流</button>
+    <button class="review-pill" data-jump="studio">🎨 创作 Studio</button>
+    <button class="review-pill" data-jump="workspace">📁 代码与 Diff</button>
+    <button class="review-pill" data-jump="plugins">🧩 插件与技能</button>
+    <span class="review-divider"></span>
+    <button class="review-pill active" data-set-theme="glacier-tide">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#e2f4fd,#0a6682)"></span>晴空瓷白
+    </button>
+    <button class="review-pill" data-set-theme="abyssal-tide">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#07131a,#38bdf8)"></span>深海潜航
+    </button>
+    <button class="review-pill" data-set-theme="obsidian">
+      <span class="theme-swatch" style="background:linear-gradient(135deg,#0c0d10,#a1a8b5)"></span>暗曜精密
+    </button>
+    <span class="review-divider"></span>
+    <button class="review-pill" id="toggleStageBtn" title="切换全屏 / 展示框">⛶ 全屏体验</button>
+  </div>
+
+  <!-- ===================================================================
+       PROTOTYPE STAGE
+       =================================================================== -->
+  <div class="prototype-stage">
+    <div class="app-window" id="appWindow">
+
+      <!-- ========================== SIDEBAR ========================== -->
+      <aside class="sidebar">
+        <div class="sidebar-chrome">
+          <div class="traffic-lights">
+            <span class="traffic-dot close"></span>
+            <span class="traffic-dot min"></span>
+            <span class="traffic-dot max"></span>
+          </div>
+          <div class="brand-mini">
+            <span>DLOWAPI</span>
+          </div>
+          <button class="icon-btn" id="collapseSidebarBtn" title="收起侧栏">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-actions">
+          <button class="btn-new-chat" data-nav="welcome">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            新对话
+            <span class="kbd">⌘N</span>
+          </button>
+          <button class="btn-cmd-k" id="openCmdK" title="快速搜索与命令 (⌘K)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+        </div>
+
+        <nav class="nav-primary" aria-label="主导航">
+          <button class="nav-btn active" data-nav="chat">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+            <span>对话</span>
+          </button>
+          <button class="nav-btn" data-nav="workspace">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/></svg>
+            <span>工作空间</span>
+          </button>
+          <button class="nav-btn" data-nav="studio">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+            <span>创作</span>
+            <span class="nav-badge">Studio</span>
+          </button>
+          <button class="nav-btn" data-nav="plugins">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.315 8.685a.98.98 0 0 1 .837-.276c.47.07.802.48.968.925a2.501 2.501 0 1 0 3.214-3.214c-.446-.166-.855-.497-.925-.968a.979.979 0 0 1 .276-.837l1.61-1.61a2.404 2.404 0 0 1 1.705-.707c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+            <span>插件与技能</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-scroll">
+          <div class="section-eyebrow">
+            <span>工作空间与线程</span>
+            <button class="icon-btn" style="width:20px;height:20px" title="添加项目文件夹" onclick="showToast('将打开系统文件夹选择器添加工作空间')">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+
+          <div class="ws-group">
+            <div class="ws-header" data-nav="workspace">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m6 9 6 6 6-6"/></svg>
+              <span>dlow-pet-agent</span>
+              <span class="ws-branch">feat/pi-sdk</span>
+            </div>
+            <div class="thread-list">
+              <button class="thread-item active" data-nav="chat">
+                <span class="pulse-dot running" title="Pi Runtime 活跃"></span>
+                <span class="thread-title">升级桌面端晴空深海设计系统</span>
+                <span class="thread-meta tabular">刚刚</span>
+              </button>
+              <button class="thread-item" data-nav="chat" onclick="showToast('已切换到会话：插件市场安装器测试')">
+                <span class="pulse-dot waiting" title="等待审批"></span>
+                <span class="thread-title">验证 MCP 服务沙箱权限与单测</span>
+                <span class="thread-meta tabular">14m</span>
+              </button>
+              <button class="thread-item" data-nav="chat" onclick="showToast('已切换到会话：Q4 产品演示文稿')">
+                <span class="pulse-dot idle"></span>
+                <span class="thread-title">整理比赛路演 PPTX 与数据表</span>
+                <span class="thread-meta tabular">2h</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="ws-group">
+            <div class="ws-header">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m6 9 6 6 6-6"/></svg>
+              <span>个人对话</span>
+            </div>
+            <div class="thread-list">
+              <button class="thread-item" data-nav="welcome">
+                <span class="pulse-dot idle"></span>
+                <span class="thread-title">用浏览器调研竞品视觉细节</span>
+                <span class="thread-meta tabular">昨天</span>
+              </button>
+              <button class="thread-item" data-nav="studio">
+                <span class="pulse-dot idle"></span>
+                <span class="thread-title">主站海浪品牌视觉海报探索</span>
+                <span class="thread-meta tabular">周二</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Purified Bottom Profile & Utility Capsule -->
+        <div class="sidebar-footer">
+          <div class="account-capsule">
+            <div class="account-avatar">
+              <span style="font-size:12px;font-weight:700;letter-spacing:-0.02em;color:var(--brand);">D</span>
+              <span class="online-dot"></span>
+            </div>
+            <div class="account-info">
+              <strong>DLOWAPI Pro</strong>
+              <small>Pi Runtime · 本地就绪</small>
+            </div>
+            <div class="account-actions">
+              <button class="icon-btn" id="reminderBtn" title="本地提醒 (2 条待办)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                <span class="bell-dot"></span>
+              </button>
+              <button class="icon-btn" title="外观与模型设置 (⌘,)" onclick="showToast('支持一键切换晴空瓷白 / 深海潜航 / 暗曜精密与模型供应商')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Local Reminders Popover -->
+        <div class="reminder-popover" id="reminderPopover">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <strong style="font-size:12.5px;">本地提醒 · 离线可运行</strong>
+            <button class="mini-link-btn" onclick="showToast('打开新建提醒浮窗')">+ 新建</button>
+          </div>
+          <div class="reminder-item">
+            <span class="pulse-dot waiting" style="margin-top:4px;"></span>
+            <div>
+              <strong style="display:block;font-size:12px;">15:30 彩排比赛 3 分钟 Demo</strong>
+              <span style="color:var(--text-muted);font-size:11px;">今日 · 由本地宿主独立调度</span>
+            </div>
+          </div>
+          <div class="reminder-item">
+            <span class="pulse-dot running" style="margin-top:4px;"></span>
+            <div>
+              <strong style="display:block;font-size:12px;">检查 Windows / macOS 预览安装包</strong>
+              <span style="color:var(--text-muted);font-size:11px;">今日 18:00</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ========================== ELEVATED MAIN CANVAS ========================== -->
+      <div class="main-canvas">
+        <header class="topbar" id="mainTopbar">
+          <div class="topbar-left">
+            <button class="icon-btn" id="expandSidebarBtn" style="display:none;" title="展开侧栏">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+            </button>
+            <span class="topbar-title" id="topbarTitle">升级桌面端晴空深海设计系统</span>
+            <span class="topbar-crumb" id="topbarCrumb">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+              dlow-pet-agent
+            </span>
+          </div>
+
+          <div class="topbar-right">
+            <!-- Promoted Split-Stage Dock: Right-hand Terminal / Browser / Diff -->
+            <div class="split-dock" role="group" aria-label="右侧联动工作台">
+              <button class="split-dock-btn active" data-split="terminal" title="打开真实 PTY 终端">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                终端
+              </button>
+              <button class="split-dock-btn" data-split="browser" title="打开隔离实时浏览器预览">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                浏览器
+              </button>
+              <button class="split-dock-btn" data-split="diff" title="打开代码变更检视">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M12 11v6M9 14h6"/></svg>
+                Diff
+              </button>
+            </div>
+            <button class="icon-btn" id="quickThemeBtn" title="日 / 夜一键切换">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="canvas-body">
+          <!-- ==================== VIEW 1: WELCOME STAGE ==================== -->
+          <section class="view-pane" id="view-welcome">
+            <div class="welcome-stage">
+              <div class="welcome-inner">
+                <div class="brand-sparkle-pill">
+                  <span class="sparkle-star">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+                  </span>
+                  <span>最新满血模型 · 本地优先全栈 Agent 工作台</span>
+                </div>
+
+                <h1 class="welcome-title">下一个想法，现在就开始。</h1>
+                <p class="welcome-sub">读写真实代码仓库、执行本地终端、操控专用浏览器、免装 Office 生成文档，或进入画布创作——全部在一个窗口完成。</p>
+
+                <!-- Floating Command Deck -->
+                <div class="composer-wrap">
+                  <div class="command-deck">
+                    <div class="deck-context-strip">
+                      <span class="context-chip">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                        dlow-pet-agent
+                      </span>
+                      <span class="context-chip branch">feat/pi-sdk-platform</span>
+                      <span style="margin-left:auto;color:var(--text-muted);font-size:11px;">支持粘贴图片 · @文件 · /技能</span>
+                    </div>
+                    <div class="deck-input-area">
+                      <textarea class="deck-textarea" id="welcomeInput" rows="2" placeholder="从一个问题或项目任务开始，看看 Agent 能为你做什么…"></textarea>
+                    </div>
+                    <div class="deck-toolbar">
+                      <div class="deck-tools-left">
+                        <button class="icon-btn" title="添加附件或文档 (DOCX/XLSX/PPTX/图片)" onclick="showToast('支持 DOCX / XLSX / PPTX / 图片直接粘贴与解析')">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                        </button>
+                        <button class="deck-pill" onclick="showToast('输入 @ 引用项目源码文件')">@ 文件</button>
+                        <button class="deck-pill" onclick="showToast('输入 / 唤起内置技能与 Prompt 模板')">/ 技能</button>
+                      </div>
+                      <div class="deck-tools-right">
+                        <button class="deck-pill model-pill" onclick="showToast('已接入 DLOWAPI 满血模型池：GPT-6.1 Sol / Claude / Gemini')">
+                          <span class="sparkle-star">✦</span>
+                          <span>GPT-6.1 Sol</span>
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <button class="deck-pill" title="推理深度：高" onclick="showToast('切换推理深度：低 / 中 / 高 / 极致')">
+                          <span class="reasoning-bars"><i></i><i></i><i></i></span>
+                          <span>高推理</span>
+                        </button>
+                        <button class="btn-send" id="welcomeSendBtn">
+                          <span>开始体验</span>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 4 High-Value Showcase Starter Cards -->
+                <div class="welcome-cards">
+                  <button class="starter-card" data-nav="chat">
+                    <span class="starter-icon">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                    </span>
+                    <strong>代码重构与验证</strong>
+                    <span>多文件修改、行级 Diff 审阅并自动跑通测试</span>
+                  </button>
+                  <button class="starter-card" data-nav="chat">
+                    <span class="starter-icon">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                    </span>
+                    <strong>免装 Office 办公</strong>
+                    <span>直接改写 Word / Excel / PPT 并导出副本</span>
+                  </button>
+                  <button class="starter-card" onclick="switchView('chat'); openSplit('browser');">
+                    <span class="starter-icon">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    </span>
+                    <strong>专用浏览器调研</strong>
+                    <span>右侧实时可视预览，自动抓取与交互填表</span>
+                  </button>
+                  <button class="starter-card" data-nav="studio">
+                    <span class="starter-icon" style="color:var(--gold);">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+                    </span>
+                    <strong>多模态画布创作</strong>
+                    <span>生图、视频与节点画布，灵感即刻落地</span>
+                  </button>
+                </div>
+
+                <div class="welcome-foot-mark">
+                  <span>DLOWAPI / STAY CURIOUS</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== VIEW 2: ACTIVE AGENT CHAT ==================== -->
+          <section class="view-pane active" id="view-chat">
+            <!-- Live Mission HUD (Devin / Codex level mission clarity) -->
+            <div class="mission-hud">
+              <div class="hud-left">
+                <span class="hud-status">
+                  <span class="pulse-dot running"></span>
+                  任务已完成 · 6 步工具调用
+                </span>
+                <span class="hud-stats tabular">
+                  <span>修改 3 个文件</span>
+                  <span class="diff-stat"><span class="add">+142</span><span class="del">-38</span></span>
+                  <span>耗时 8.4s</span>
+                </span>
+              </div>
+              <button class="hud-action" onclick="openSplit('diff')">审阅全部 Diff →</button>
+            </div>
+
+            <div class="chat-scroll" id="chatScroll">
+              <div class="chat-stream" id="chatStream">
+                <!-- User Turn -->
+                <div class="msg-user">
+                  <div class="msg-user-bubble">
+                    把桌面端默认皮肤升级成和主站一致的「晴空瓷白 / 深海潜航」双态设计系统，顺便重构工具调用卡片为行级 Diff 视图，跑通 `typecheck` 和单测，并生成一份本次改动的路演摘要 PPTX。
+                  </div>
+                </div>
+
+                <!-- Assistant Turn -->
+                <div class="msg-assistant">
+                  <div class="assistant-header">
+                    <span class="assistant-avatar" style="color:var(--brand);">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+                    </span>
+                    <strong>DLOWAPI Agent</strong>
+                    <span class="model-tag">gpt-6.1-sol · high</span>
+                    <span class="tabular" style="margin-left:auto;">13:41</span>
+                  </div>
+
+                  <!-- Collapsible Thinking Block -->
+                  <div class="thinking-block" id="thinkingBlock">
+                    <button class="thinking-trigger" onclick="this.parentElement.classList.toggle('open')">
+                      <span class="sparkle-star">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+                      </span>
+                      <span>已完成架构分析与色彩对比度校核 · 2.4s</span>
+                      <svg class="chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                    <div class="thinking-body">
+                      1. 读取 `theme.css` 与 `appearance.ts`，将默认调色盘由死灰 monochrome 升级为 Glacier Tide（80% 瓷白阅读画布 + 15% 冰川晴空外壳 + 5% 深海墨青与星芒金点睛）。<br/>
+                      2. 并行派发 2 个只读子代理检查暗色模式 WCAG 对比度与现有测试选择器兼容性。<br/>
+                      3. 改写 `conversation-messages.tsx` 的工具步展示，执行 `bun run typecheck` 验证，并调用 Office 工具输出演示文稿。
+                    </div>
+                  </div>
+
+                  <!-- Structured Execution Timeline -->
+                  <div class="exec-timeline">
+                    <!-- Step 1: Compact Read Chips -->
+                    <div class="exec-node">
+                      <div class="file-chips-row">
+                        <span class="step-label">读取 3 个核心文件</span>
+                        <button class="file-chip" onclick="openSplit('diff')">theme.css</button>
+                        <button class="file-chip" onclick="openSplit('diff')">workbench.css</button>
+                        <button class="file-chip" onclick="openSplit('diff')">appearance.ts</button>
+                      </div>
+                    </div>
+
+                    <!-- Step 2: Parallel Subagents Showcase -->
+                    <div class="exec-node gold">
+                      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;font-weight:560;">并行协作子代理 · 2 个只读任务</div>
+                      <div class="subagent-strip">
+                        <div class="subagent-card">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+                          <span>校验日/夜双态 WCAG 对比度</span>
+                          <span class="subagent-badge done">AAA ✓</span>
+                        </div>
+                        <div class="subagent-card">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+                          <span>核查 UI 选择器回归测试</span>
+                          <span class="subagent-badge done">14/14 ✓</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Step 3: Syntax-Highlighted Inline Diff Card -->
+                    <div class="exec-node">
+                      <div class="tool-card">
+                        <div class="tool-card-head">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                          <span class="path">apps/desktop/src/theme.css</span>
+                          <span class="diff-stat"><span class="add">+68</span><span class="del">-22</span></span>
+                          <div class="actions">
+                            <button class="mini-link-btn" onclick="openSplit('diff')">在右侧查看完整 Diff</button>
+                          </div>
+                        </div>
+                        <div class="diff-body">
+                          <div class="diff-line ctx"><span class="diff-ln">4</span><span class="diff-sign"> </span><span>:root, [data-theme='light'] {</span></div>
+                          <div class="diff-line del"><span class="diff-ln">5</span><span class="diff-sign">-</span><span>  --bg: #fafaf9; --bg-panel: #f0f0ee;</span></div>
+                          <div class="diff-line del"><span class="diff-ln">6</span><span class="diff-sign">-</span><span>  --accent: #202020; --border: #dedede;</span></div>
+                          <div class="diff-line add"><span class="diff-ln">5</span><span class="diff-sign">+</span><span>  --bg: #ffffff; --bg-panel: linear-gradient(180deg, #e8f5fc, #e5f3fb);</span></div>
+                          <div class="diff-line add"><span class="diff-ln">6</span><span class="diff-sign">+</span><span>  --accent: #0a6682; --gold: #f5a623; --border: rgba(10, 68, 92, 0.09);</span></div>
+                          <div class="diff-line ctx"><span class="diff-ln">7</span><span class="diff-sign"> </span><span>  --text: #092c3a; --text-muted: #7090a0;</span></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Step 4: Mini Terminal Run Card -->
+                    <div class="exec-node cyan">
+                      <div class="mini-term">
+                        <div class="mini-term-head">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                          <span>$ bun run typecheck && bun test ./tests/sidebar-ui-check.ts</span>
+                          <span class="exit-ok tabular">Exit 0 · 1.9s</span>
+                        </div>
+                        <div class="mini-term-out">
+                          <div><span class="ok">✓</span> tsc --noEmit (desktop + electron + runtime) <span class="dim">0 errors</span></div>
+                          <div><span class="ok">✓</span> 14 pass · 0 fail · sidebar &amp; split-stage checks verified</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Assistant Final Prose -->
+                  <div class="assistant-prose">
+                    <p>已将桌面端默认主题升级为 <code>Glacier Tide · 晴空瓷白</code>，同步精调了 <code>Abyssal Tide · 深海潜航</code> 与 <code>Obsidian · 暗曜精密</code>。侧边栏底部已整合为统一状态胶囊，所有工具调用与 Diff 卡片均支持一键联动右侧工作台。</p>
+                  </div>
+
+                  <!-- Real Office Artifact Card -->
+                  <div class="artifact-card">
+                    <div class="artifact-icon">PPTX</div>
+                    <div class="artifact-meta">
+                      <strong>DLOWAPI_UI_Redesign_Pitch.pptx</strong>
+                      <span class="tabular">12 页路演摘要 · 1.4 MB · 已保存至本地文件库（免装 Office 可预览）</span>
+                    </div>
+                    <button class="mini-link-btn" onclick="openSplit('browser')">应用内预览</button>
+                    <button class="install-btn" style="height:26px;font-size:11.5px;padding:0 10px;" onclick="showToast('已导出 PPTX 副本至下载目录')">导出</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Floating Command Deck -->
+            <div class="composer-wrap">
+              <div class="command-deck">
+                <div class="deck-input-area">
+                  <textarea class="deck-textarea" id="chatInput" rows="1" placeholder="继续下达指令，例如「打开右侧实时预览检查效果」或输入 /skill…"></textarea>
+                </div>
+                <div class="deck-toolbar">
+                  <div class="deck-tools-left">
+                    <button class="icon-btn" title="添加附件或粘贴图片" onclick="showToast('支持拖入或 ⌘V 粘贴图片与 Office 文件')">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                    </button>
+                    <button class="deck-pill" onclick="showToast('已打开工作空间文件引用 @')">@ 引用</button>
+                    <button class="deck-pill" onclick="openCmdPalette()">⌘K 命令</button>
+                  </div>
+                  <div class="deck-tools-right">
+                    <button class="deck-pill model-pill" onclick="showToast('切换模型：GPT-6.1 Sol / Claude Sonnet / Gemini Pro')">
+                      <span class="sparkle-star">✦</span>
+                      <span>GPT-6.1 Sol</span>
+                    </button>
+                    <button class="deck-pill" title="推理深度">
+                      <span class="reasoning-bars"><i></i><i></i><i></i></span>
+                    </button>
+                    <span class="ctx-ring tabular" title="上下文占用 24%">
+                      <svg width="15" height="15" viewBox="0 0 20 20">
+                        <circle cx="10" cy="10" r="7" fill="none" stroke="var(--border-default)" stroke-width="2.2"/>
+                        <circle cx="10" cy="10" r="7" fill="none" stroke="var(--brand)" stroke-width="2.2" stroke-dasharray="44" stroke-dashoffset="33" transform="rotate(-90 10 10)"/>
+                      </svg>
+                      24%
+                    </span>
+                    <button class="btn-send" id="chatSendBtn" style="padding:0 11px;">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="deck-footnote">
+                <button class="perm-badge" onclick="showToast('当前权限：按任务确认写入与站点操作（点击可切换完全访问）')">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  安全授权模式 · 本地命令已开启
+                </button>
+                <span>Enter 发送 · Shift+Enter 换行</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== VIEW 3: CREATIVE STUDIO ==================== -->
+          <section class="view-pane" id="view-studio">
+            <div class="studio-toolbar">
+              <div class="segmented-control" role="tablist">
+                <button class="seg-btn active" data-studio-tab="image">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                  生图
+                </button>
+                <button class="seg-btn" data-studio-tab="video">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                  视频
+                </button>
+                <button class="seg-btn" data-studio-tab="canvas">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+                  画布
+                </button>
+                <button class="seg-btn" data-studio-tab="assets">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  素材
+                </button>
+              </div>
+
+              <!-- Non-blocking Connection Pill (Replaces the gloomy full-screen login wall!) -->
+              <div class="studio-connect-banner" id="studioBanner">
+                <span class="sparkle-star">✦</span>
+                <span id="studioBannerText">连接 DLOWAPI 账号，解锁云端生图与视频引擎</span>
+                <button class="studio-connect-btn" id="studioConnectBtn">一键接入 ↗</button>
+              </div>
+            </div>
+
+            <div class="studio-canvas">
+              <div style="position:relative;z-index:1;width:100%;max-width:960px;margin:auto;">
+                <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:14px;">
+                  <div>
+                    <div style="font-size:11px;font-weight:650;letter-spacing:0.08em;color:var(--brand);text-transform:uppercase;">CREATIVE CANVAS · STUDIO</div>
+                    <h2 style="margin:4px 0 0;font-size:20px;font-weight:660;letter-spacing:-0.025em;color:var(--text-primary);">让想法，变成触手可及的作品。</h2>
+                  </div>
+                  <span style="font-size:12px;color:var(--text-muted);">点击任意画布节点载入工作流</span>
+                </div>
+              <div class="studio-gallery">
+                <article class="art-node" onclick="showToast('已载入示例 Prompt 至底部创作坞，可直接二次生成')">
+                  <div class="art-thumb wave-1">
+                    <svg style="position:absolute;inset:0;width:100%;height:100%;opacity:0.45;pointer-events:none;" viewBox="0 0 400 220" preserveAspectRatio="none"><path d="M-20 160 C 80 70, 170 210, 280 110 C 340 55, 390 120, 430 85 L430 240 L-20 240 Z" fill="rgba(255,255,255,0.28)"/><path d="M-20 190 C 90 120, 210 225, 320 135 C 365 98, 405 140, 430 120 L430 240 L-20 240 Z" fill="rgba(224,247,255,0.34)"/><circle cx="318" cy="54" r="34" fill="rgba(255,255,255,0.18)"/></svg>
+                    <span class="art-tag" style="position:relative;z-index:1;">16:9 · 品牌视觉</span>
+                  </div>
+                  <div class="art-meta">
+                    <strong>晴空冰川与液态海浪光影</strong>
+                    <span>主站 Hero 风格延展 · 可直接引用进对话</span>
+                  </div>
+                </article>
+                <article class="art-node" onclick="showToast('已载入示例 Prompt 至底部创作坞')">
+                  <div class="art-thumb wave-2">
+                    <svg style="position:absolute;inset:0;width:100%;height:100%;opacity:0.5;pointer-events:none;" viewBox="0 0 400 220" preserveAspectRatio="none"><circle cx="290" cy="70" r="78" fill="rgba(251,191,36,0.28)"/><rect x="44" y="34" width="128" height="128" rx="24" transform="rotate(14 108 98)" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/><path d="M0 175 Q 160 110 400 185 L400 220 L0 220 Z" fill="rgba(7,19,26,0.35)"/></svg>
+                    <span class="art-tag" style="position:relative;z-index:1;">4K · 深海星芒</span>
+                  </div>
+                  <div class="art-meta">
+                    <strong>深海潜航玻璃态产品海报</strong>
+                    <span>暗色模式高光渲染 · 3D 玻璃材质</span>
+                  </div>
+                </article>
+                <article class="art-node" onclick="showToast('已载入示例 Prompt 至底部创作坞')">
+                  <div class="art-thumb wave-3">
+                    <svg style="position:absolute;inset:0;width:100%;height:100%;opacity:0.55;pointer-events:none;" viewBox="0 0 400 220" preserveAspectRatio="none"><circle cx="90" cy="60" r="68" fill="rgba(255,255,255,0.38)"/><path d="M0 130 C 120 40, 230 190, 400 75 L400 220 L0 220 Z" fill="rgba(10,102,130,0.28)"/><circle cx="310" cy="140" r="46" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.35)" stroke-width="1.5"/></svg>
+                    <span class="art-tag" style="position:relative;z-index:1;">UI 灵感 · 实时画布</span>
+                  </div>
+                  <div class="art-meta">
+                    <strong>极简空气感桌面壁纸系列</strong>
+                    <span>与 DLOWAPI 客户端无缝适配</span>
+                  </div>
+                </article>
+              </div>
+              </div>
+
+              <!-- Floating Studio Prompt Bar -->
+              <div class="studio-dock">
+                <span class="sparkle-star" style="padding-left:4px;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+                </span>
+                <input type="text" placeholder="描述你想生成的画面、分镜或画布概念，Agent 会自动保存产物回传对话…" />
+                <button class="studio-chip" onclick="showToast('切换画幅：16:9 / 1:1 / 9:16')">16:9</button>
+                <button class="studio-chip" onclick="showToast('切换生图引擎：Flux Pro / Imagen / Wan Video')">HD 生图</button>
+                <button class="btn-send" style="height:32px;padding:0 14px;" onclick="showToast('已提交创作任务！生成结果将直接出现在画布节点中')">
+                  <span>生成</span>
+                  <span>✦</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== VIEW 4: WORKSPACE CODE & GIT DIFF ==================== -->
+          <section class="view-pane" id="view-workspace">
+            <div class="workspace-grid">
+              <div class="ws-tree">
+                <div class="section-eyebrow" style="padding-left:4px;">
+                  <span>变更文件 (3)</span>
+                  <span class="ws-branch">feat/pi-sdk</span>
+                </div>
+                <button class="tree-file active">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/></svg>
+                  theme.css
+                  <span class="git-flag M">M</span>
+                </button>
+                <button class="tree-file" onclick="showToast('切换查看 workbench.css 差异')">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/></svg>
+                  workbench.css
+                  <span class="git-flag M">M</span>
+                </button>
+                <button class="tree-file" onclick="showToast('切换查看 command-palette.tsx')">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/></svg>
+                  command-palette.tsx
+                  <span class="git-flag A">A</span>
+                </button>
+
+                <div class="section-eyebrow" style="margin-top:14px;padding-left:4px;"><span>项目目录</span></div>
+                <div class="tree-file" style="opacity:0.75;">▸ apps/desktop/electron</div>
+                <div class="tree-file" style="opacity:0.75;">▸ packages/agent-adapter</div>
+                <div class="tree-file" style="opacity:0.75;">▸ packages/builtin-packages</div>
+              </div>
+
+              <div class="ws-editor">
+                <div class="ws-editor-bar">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <strong class="mono" style="font-size:13px;">apps/desktop/src/theme.css</strong>
+                    <span class="diff-stat"><span class="add">+68</span><span class="del">-22</span></span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <button class="mini-link-btn" onclick="openSplit('terminal')">在终端跑测试</button>
+                    <button class="install-btn" data-nav="chat">带此文件去对话 ↗</button>
+                  </div>
+                </div>
+                <div class="diff-body" style="flex:1;overflow:auto;padding:12px 0;">
+                  <div class="diff-line ctx"><span class="diff-ln">1</span><span class="diff-sign"> </span><span>/* DLOWAPI Tide Atelier — Brand Native Design Tokens */</span></div>
+                  <div class="diff-line ctx"><span class="diff-ln">2</span><span class="diff-sign"> </span><span>:root, [data-theme='light'] {</span></div>
+                  <div class="diff-line del"><span class="diff-ln">3</span><span class="diff-sign">-</span><span>  --bg: #f8fbfc;</span></div>
+                  <div class="diff-line del"><span class="diff-ln">4</span><span class="diff-sign">-</span><span>  --bg-panel: #edf4f7;</span></div>
+                  <div class="diff-line del"><span class="diff-ln">5</span><span class="diff-sign">-</span><span>  --accent: #1a6fad;</span></div>
+                  <div class="diff-line add"><span class="diff-ln">3</span><span class="diff-sign">+</span><span>  --bg: #ffffff;</span></div>
+                  <div class="diff-line add"><span class="diff-ln">4</span><span class="diff-sign">+</span><span>  --bg-panel: linear-gradient(180deg, #e8f5fc 0%, #e5f3fb 100%);</span></div>
+                  <div class="diff-line add"><span class="diff-ln">5</span><span class="diff-sign">+</span><span>  --accent: #0a6682;</span></div>
+                  <div class="diff-line add"><span class="diff-ln">6</span><span class="diff-sign">+</span><span>  --accent-sparkle: #f5a623;</span></div>
+                  <div class="diff-line add"><span class="diff-ln">7</span><span class="diff-sign">+</span><span>  --border-hairline: rgba(10, 68, 92, 0.085);</span></div>
+                  <div class="diff-line ctx"><span class="diff-ln">8</span><span class="diff-sign"> </span><span>  --text: #092c3a;</span></div>
+                  <div class="diff-line ctx"><span class="diff-ln">9</span><span class="diff-sign"> </span><span>  --text-muted: #7090a0;</span></div>
+                  <div class="diff-line ctx"><span class="diff-ln">10</span><span class="diff-sign"> </span><span>}</span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== VIEW 5: PLUGINS & SKILLS ==================== -->
+          <section class="view-pane" id="view-plugins">
+            <div class="market-page">
+              <div class="market-inner">
+                <div class="page-hero">
+                  <div>
+                    <div style="font-size:11px;font-weight:650;letter-spacing:0.08em;color:var(--brand);text-transform:uppercase;">EXTENSIONS · MCP · SKILLS</div>
+                    <h1>打造你的专属 Agent 工具箱</h1>
+                    <p>发现经过桌面端原生适配的扩展包、MCP 服务与可复用技能，所有权限透明可控。</p>
+                  </div>
+                  <div class="segmented-control">
+                    <button class="seg-btn active">发现插件</button>
+                    <button class="seg-btn" onclick="showToast('已切换：已安装插件 (4)')">已安装</button>
+                    <button class="seg-btn" onclick="showToast('已切换：MCP 服务管理')">MCP 服务</button>
+                    <button class="seg-btn" onclick="showToast('已切换：技能与 Prompt 模板')">技能</button>
+                  </div>
+                </div>
+
+                <div class="market-grid">
+                  <article class="plugin-card">
+                    <div class="plugin-head">
+                      <div class="plugin-logo">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                      </div>
+                      <div>
+                        <strong style="display:block;font-size:13.5px;">Plan &amp; Architecture Kit</strong>
+                        <span class="mono" style="font-size:11px;color:var(--text-muted);">v1.4.2 · 官方精选</span>
+                      </div>
+                    </div>
+                    <p style="margin:0;font-size:12.5px;color:var(--text-secondary);line-height:1.55;">自动拆解复杂工程目标、生成结构化实施计划与阶段校验清单。</p>
+                    <div class="plugin-tags">
+                      <span class="tag-pill native">桌面原生兼容</span>
+                      <span class="tag-pill">只读工作区</span>
+                    </div>
+                    <div class="plugin-foot">
+                      <span class="tabular">★ 4.9 · 12.4k</span>
+                      <button class="install-btn installed" onclick="toggleInstall(this)">已安装</button>
+                    </div>
+                  </article>
+
+                  <article class="plugin-card">
+                    <div class="plugin-head">
+                      <div class="plugin-logo">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                      </div>
+                      <div>
+                        <strong style="display:block;font-size:13.5px;">Deep Web Research MCP</strong>
+                        <span class="mono" style="font-size:11px;color:var(--text-muted);">v2.1.0 · MCP 服务</span>
+                      </div>
+                    </div>
+                    <p style="margin:0;font-size:12.5px;color:var(--text-secondary);line-height:1.55;">配合内置 Playwright 专用浏览器，多源检索并自动汇总带引用报告。</p>
+                    <div class="plugin-tags">
+                      <span class="tag-pill native">桌面原生兼容</span>
+                      <span class="tag-pill">受控网络</span>
+                    </div>
+                    <div class="plugin-foot">
+                      <span class="tabular">★ 4.8 · 8.9k</span>
+                      <button class="install-btn" onclick="toggleInstall(this)">安装插件</button>
+                    </div>
+                  </article>
+
+                  <article class="plugin-card">
+                    <div class="plugin-head">
+                      <div class="plugin-logo" style="color:var(--gold);">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                      </div>
+                      <div>
+                        <strong style="display:block;font-size:13.5px;">Executive Deck Studio</strong>
+                        <span class="mono" style="font-size:11px;color:var(--text-muted);">v1.2.0 · 办公技能</span>
+                      </div>
+                    </div>
+                    <p style="margin:0;font-size:12.5px;color:var(--text-secondary);line-height:1.55;">一键将代码架构或调研结论排版为高质感 PPTX 与 Excel 数据看板。</p>
+                    <div class="plugin-tags">
+                      <span class="tag-pill native">桌面原生兼容</span>
+                      <span class="tag-pill">文件产物</span>
+                    </div>
+                    <div class="plugin-foot">
+                      <span class="tabular">★ 4.9 · 6.2k</span>
+                      <button class="install-btn" onclick="toggleInstall(this)">安装插件</button>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== RIGHT SPLIT-STAGE PANEL ==================== -->
+          <aside class="split-panel" id="splitPanel">
+            <div class="split-header">
+              <div class="split-tabs">
+                <button class="split-tab active" data-split-tab="terminal">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  PTY 终端
+                </button>
+                <button class="split-tab" data-split-tab="browser">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/></svg>
+                  实时预览
+                </button>
+                <button class="split-tab" data-split-tab="diff">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/></svg>
+                  Diff (3)
+                </button>
+              </div>
+              <button class="icon-btn" id="closeSplitBtn" title="收起右侧工作台">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+
+            <!-- Split Tab 1: Real PTY Terminal -->
+            <div class="split-content active" id="split-terminal">
+              <div class="pty-shell">
+                <div><span class="pty-prompt">dlow-pet-agent</span> <span class="pty-path">git:(feat/pi-sdk-platform)</span></div>
+                <div style="margin-top:4px;">$ bun run typecheck</div>
+                <div style="color:#6ee7b7;">✓ apps/desktop typecheck passed (420ms)</div>
+                <div style="color:#6ee7b7;">✓ electron host typecheck passed (310ms)</div>
+                <div style="color:#6ee7b7;">✓ packages/agent-adapter passed (280ms)</div>
+                <div style="margin-top:10px;">$ bun test ./tests/sidebar-ui-check.ts</div>
+                <div style="color:#98b7c9;">bun test v1.3.14</div>
+                <div style="color:#6ee7b7;">(pass) sidebar layout renders purified 3-zone structure</div>
+                <div style="color:#6ee7b7;">(pass) theme switches glacier-tide ↔ abyssal-tide ↔ obsidian</div>
+                <div style="color:#6ee7b7;">(pass) split panel syncs terminal &amp; isolated web preview</div>
+                <div style="margin-top:8px;color:#fbbf24;">14 pass, 0 fail · Ran in 1.18s</div>
+                <div style="margin-top:12px;"><span class="pty-prompt">dlow-pet-agent</span> <span class="pty-path">git:(feat/pi-sdk-platform)</span> $ <span class="pty-cursor"></span></div>
+              </div>
+            </div>
+
+            <!-- Split Tab 2: Live Isolated Browser Preview -->
+            <div class="split-content" id="split-browser">
+              <div class="browser-bar">
+                <div class="browser-url">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  <span>http://127.0.0.1:1420/preview</span>
+                </div>
+                <button class="icon-btn" title="刷新预览" onclick="showToast('已刷新隔离 WebContentsView 预览')">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                </button>
+              </div>
+              <div class="browser-stage">
+                <div class="preview-mock-card">
+                  <div style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#0a6682;background:#e8f6fd;padding:3px 9px;border-radius:99px;margin-bottom:10px;">
+                    <span style="color:#f5a623;">✦</span> 实时预览已联动 · WebContentsView
+                  </div>
+                  <h3 style="margin:0 0 6px;font-size:17px;letter-spacing:-0.02em;">DLOWAPI 晴空深海品牌体系</h3>
+                  <p style="margin:0 0 14px;font-size:12.5px;color:#446676;line-height:1.6;">AI 浪潮不该是少数人的特权——从官网到桌面原生工作台，保持 100% 统一的品牌呼吸感与工程精密感。</p>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <span style="padding:5px 10px;border-radius:8px;background:#0a6682;color:#fff;font-size:11.5px;font-weight:600;">深海青 #0A6682</span>
+                    <span style="padding:5px 10px;border-radius:8px;background:#e8f5fc;color:#092c3a;font-size:11.5px;font-weight:600;">晴空冰雾 #E8F5FC</span>
+                    <span style="padding:5px 10px;border-radius:8px;background:rgba(245,166,35,0.16);color:#b46900;font-size:11.5px;font-weight:600;">✦ 星芒金 #F5A623</span>
+                  </div>
+                </div>
+                <div class="preview-mock-card" style="padding:13px 16px;font-size:12px;color:#416475;">
+                  <strong>隔离会话保护：</strong>此网页运行在独立 Electron WebContentsView 分区中，不共享日常浏览器 Cookie。
+                </div>
+              </div>
+            </div>
+
+            <!-- Split Tab 3: Code Diff Inspector -->
+            <div class="split-content" id="split-diff">
+              <div style="padding:10px 14px;border-bottom:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;font-size:12px;">
+                <span class="mono" style="font-weight:600;">theme.css</span>
+                <span class="diff-stat"><span class="add">+68</span><span class="del">-22</span></span>
+              </div>
+              <div class="diff-body" style="flex:1;overflow:auto;padding:8px 0;">
+                <div class="diff-line ctx"><span class="diff-ln">12</span><span class="diff-sign"> </span><span>[data-theme='dark'] {</span></div>
+                <div class="diff-line del"><span class="diff-ln">13</span><span class="diff-sign">-</span><span>  --bg: #1b1c1e;</span></div>
+                <div class="diff-line del"><span class="diff-ln">14</span><span class="diff-sign">-</span><span>  --bg-panel: #151618;</span></div>
+                <div class="diff-line del"><span class="diff-ln">15</span><span class="diff-sign">-</span><span>  --border: #333538;</span></div>
+                <div class="diff-line add"><span class="diff-ln">13</span><span class="diff-sign">+</span><span>  --bg: #0c1a23;</span></div>
+                <div class="diff-line add"><span class="diff-ln">14</span><span class="diff-sign">+</span><span>  --bg-panel: #07131a;</span></div>
+                <div class="diff-line add"><span class="diff-ln">15</span><span class="diff-sign">+</span><span>  --border: rgba(148, 214, 245, 0.11);</span></div>
+                <div class="diff-line add"><span class="diff-ln">16</span><span class="diff-sign">+</span><span>  --accent: #38bdf8;</span></div>
+                <div class="diff-line add"><span class="diff-ln">17</span><span class="diff-sign">+</span><span>  --gold: #fbbf24;</span></div>
+                <div class="diff-line ctx"><span class="diff-ln">18</span><span class="diff-sign"> </span><span>}</span></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       GLOBAL CMD+K SPOTLIGHT COMMAND PALETTE
+       =================================================================== -->
+  <div class="cmd-overlay" id="cmdOverlay" role="dialog" aria-modal="true" aria-label="全局命令面板">
+    <div class="cmd-modal">
+      <div class="cmd-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" id="cmdSearchInput" placeholder="搜索对话、切换主题、唤起技能或打开右侧终端…" autocomplete="off" />
+        <span class="mono" style="font-size:11px;color:var(--text-muted);padding:2px 6px;border-radius:5px;border:1px solid var(--border-subtle);">ESC</span>
+      </div>
+      <div class="cmd-list" id="cmdList">
+        <div class="cmd-group-title">快捷跳转</div>
+        <button class="cmd-item" data-cmd="view:welcome"><span>✨ 打开新对话指挥台</span><small>⌘N</small></button>
+        <button class="cmd-item" data-cmd="view:chat"><span>⚡ 返回活跃 Agent 执行流</span><small>对话</small></button>
+        <button class="cmd-item" data-cmd="view:studio"><span>🎨 进入多模态创作 Studio</span><small>画布</small></button>
+        <button class="cmd-item" data-cmd="view:workspace"><span>📁 打开项目文件与 Git Diff</span><small>代码</small></button>
+        <button class="cmd-item" data-cmd="view:plugins"><span>🧩 浏览插件、MCP 与技能商店</span><small>扩展</small></button>
+        <div class="cmd-group-title">工作台联动</div>
+        <button class="cmd-item" data-cmd="split:terminal"><span>⌘ 在右侧打开真实 PTY 终端</span><small>Terminal</small></button>
+        <button class="cmd-item" data-cmd="split:browser"><span>🌐 在右侧打开隔离浏览器预览</span><small>Browser</small></button>
+        <div class="cmd-group-title">外观皮肤实时切换</div>
+        <button class="cmd-item" data-cmd="theme:glacier-tide"><span>☀️ 切换到「晴空瓷白」Glacier Tide</span><small>主站默认</small></button>
+        <button class="cmd-item" data-cmd="theme:abyssal-tide"><span>🌙 切换到「深海潜航」Abyssal Tide</span><small>品牌深色</small></button>
+        <button class="cmd-item" data-cmd="theme:obsidian"><span>⬛ 切换到「暗曜精密」Obsidian</span><small>极客暗色</small></button>
+      </div>
+      <div class="cmd-footer">
+        <span>↑↓ 选择</span>
+        <span>↵ 执行</span>
+        <span>Esc 关闭</span>
+        <span style="margin-left:auto;">DLOWAPI Command Palette</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-toast" id="protoToast"></div>
+
+  <script>
+    const html = document.documentElement;
+    const appWindow = document.getElementById('appWindow');
+    const splitPanel = document.getElementById('splitPanel');
+    const topbar = document.getElementById('mainTopbar');
+    const topbarTitle = document.getElementById('topbarTitle');
+    const topbarCrumb = document.getElementById('topbarCrumb');
+    const cmdOverlay = document.getElementById('cmdOverlay');
+    const cmdSearchInput = document.getElementById('cmdSearchInput');
+    const reminderPopover = document.getElementById('reminderPopover');
+
+    const viewTitles = {
+      welcome: { title: '新对话', crumb: 'dlow-pet-agent', borderless: true, split: false },
+      chat: { title: '升级桌面端晴空深海设计系统', crumb: 'dlow-pet-agent', borderless: false, split: true },
+      studio: { title: '创作 Studio', crumb: 'Canvas Engine', borderless: false, split: false },
+      workspace: { title: '工作空间 · dlow-pet-agent', crumb: 'feat/pi-sdk-platform', borderless: false, split: false },
+      plugins: { title: '插件、MCP 与技能', crumb: '4 已启用', borderless: false, split: false },
+    };
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('protoToast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    function setTheme(theme) {
+      html.dataset.theme = theme;
+      document.querySelectorAll('[data-set-theme]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.setTheme === theme);
+      });
+    }
+
+    function switchView(view) {
+      document.querySelectorAll('.view-pane').forEach(p => p.classList.remove('active'));
+      const target = document.getElementById(`view-${view}`);
+      if (target) target.classList.add('active');
+
+      document.querySelectorAll('[data-jump]').forEach(b => b.classList.toggle('active', b.dataset.jump === view));
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.nav === view || (view === 'welcome' && b.dataset.nav === 'chat')));
+
+      const meta = viewTitles[view] || viewTitles.chat;
+      topbarTitle.textContent = meta.title;
+      topbarCrumb.textContent = meta.crumb;
+      topbar.classList.toggle('borderless', !!meta.borderless);
+
+      if (meta.split) {
+        splitPanel.classList.remove('hidden');
+      } else {
+        splitPanel.classList.add('hidden');
+        document.querySelectorAll('.split-dock-btn').forEach(b => b.classList.remove('active'));
+      }
+      reminderPopover.classList.remove('open');
+    }
+
+    function openSplit(kind) {
+      splitPanel.classList.remove('hidden');
+      document.querySelectorAll('.split-content').forEach(c => c.classList.remove('active'));
+      document.getElementById(`split-${kind}`)?.classList.add('active');
+      document.querySelectorAll('.split-tab').forEach(t => t.classList.toggle('active', t.dataset.splitTab === kind));
+      document.querySelectorAll('.split-dock-btn').forEach(b => b.classList.toggle('active', b.dataset.split === kind));
+    }
+
+    // Bind navigation buttons
+    document.querySelectorAll('[data-nav]').forEach(btn => {
+      btn.addEventListener('click', () => switchView(btn.dataset.nav));
+    });
+    document.querySelectorAll('[data-jump]').forEach(btn => {
+      btn.addEventListener('click', () => switchView(btn.dataset.jump));
+    });
+    document.querySelectorAll('[data-set-theme]').forEach(btn => {
+      btn.addEventListener('click', () => setTheme(btn.dataset.setTheme));
+    });
+
+    // Split panel controls
+    document.querySelectorAll('.split-dock-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.split;
+        const isActive = btn.classList.contains('active') && !splitPanel.classList.contains('hidden');
+        if (isActive) {
+          splitPanel.classList.add('hidden');
+          btn.classList.remove('active');
+        } else {
+          openSplit(kind);
+        }
+      });
+    });
+    document.querySelectorAll('.split-tab').forEach(tab => {
+      tab.addEventListener('click', () => openSplit(tab.dataset.splitTab));
+    });
+    document.getElementById('closeSplitBtn').addEventListener('click', () => {
+      splitPanel.classList.add('hidden');
+      document.querySelectorAll('.split-dock-btn').forEach(b => b.classList.remove('active'));
+    });
+
+    // Sidebar collapse
+    const collapseBtn = document.getElementById('collapseSidebarBtn');
+    const expandBtn = document.getElementById('expandSidebarBtn');
+    collapseBtn.addEventListener('click', () => {
+      appWindow.classList.add('sidebar-collapsed');
+      expandBtn.style.display = 'inline-flex';
+    });
+    expandBtn.addEventListener('click', () => {
+      appWindow.classList.remove('sidebar-collapsed');
+      expandBtn.style.display = 'none';
+    });
+
+    // Quick Day/Night cycle
+    document.getElementById('quickThemeBtn').addEventListener('click', () => {
+      const order = ['glacier-tide', 'abyssal-tide', 'obsidian'];
+      const next = order[(order.indexOf(html.dataset.theme) + 1) % order.length];
+      setTheme(next);
+      const names = { 'glacier-tide': '☀️ 晴空瓷白', 'abyssal-tide': '🌙 深海潜航', obsidian: '⬛ 暗曜精密' };
+      showToast(`已切换外观：${names[next]}`);
+    });
+
+    // Stage framed / full toggle
+    const toggleStageBtn = document.getElementById('toggleStageBtn');
+    toggleStageBtn.addEventListener('click', () => {
+      const isFull = html.dataset.stage === 'full';
+      html.dataset.stage = isFull ? 'framed' : 'full';
+      toggleStageBtn.textContent = isFull ? '⛶ 全屏体验' : '❐ 窗口舞台';
+    });
+
+    // Reminder popover
+    document.getElementById('reminderBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      reminderPopover.classList.toggle('open');
+    });
+    document.addEventListener('click', (e) => {
+      if (!reminderPopover.contains(e.target)) reminderPopover.classList.remove('open');
+    });
+
+    // Studio segmented tabs & connect simulation
+    document.querySelectorAll('[data-studio-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-studio-tab]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        showToast(`已切换创作模式：${btn.textContent.trim()}`);
+      });
+    });
+    const studioConnectBtn = document.getElementById('studioConnectBtn');
+    const studioBanner = document.getElementById('studioBanner');
+    const studioBannerText = document.getElementById('studioBannerText');
+    studioConnectBtn.addEventListener('click', () => {
+      const connected = studioBanner.classList.toggle('connected');
+      studioBannerText.textContent = connected ? '已连接 DLOWAPI 创作引擎 · 满血多模态就绪' : '连接 DLOWAPI 账号，解锁云端生图与视频引擎';
+      studioConnectBtn.textContent = connected ? '已连接 ✓' : '一键接入 ↗';
+      showToast(connected ? '已演示：接入 DLOWAPI 创作账号成功' : '已切回未登录非阻断引导态');
+    });
+
+    // Interactive chat send demo
+    function appendDemoMessage(text) {
+      if (!text.trim()) return;
+      switchView('chat');
+      const stream = document.getElementById('chatStream');
+      const userEl = document.createElement('div');
+      userEl.className = 'msg-user';
+      userEl.innerHTML = `<div class="msg-user-bubble"></div>`;
+      userEl.querySelector('.msg-user-bubble').textContent = text;
+      stream.appendChild(userEl);
+
+      const botEl = document.createElement('div');
+      botEl.className = 'msg-assistant';
+      botEl.innerHTML = `
+        <div class="assistant-header">
+          <span class="assistant-avatar" style="color:var(--brand);"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg></span>
+          <strong>DLOWAPI Agent</strong>
+          <span class="model-tag">gpt-6.1-sol</span>
+        </div>
+        <div class="assistant-prose"><p>收到指令！这是原型交互预览——正式接入 Pi Runtime 后，这里会实时流式展示工具时间线、行级代码 Diff 与右侧联动预览。</p></div>
+      `;
+      stream.appendChild(botEl);
+      const scroll = document.getElementById('chatScroll');
+      scroll.scrollTop = scroll.scrollHeight;
+    }
+
+    document.getElementById('welcomeSendBtn').addEventListener('click', () => {
+      const inp = document.getElementById('welcomeInput');
+      const val = inp.value.trim() || '帮我审查当前项目的架构并优化首屏加载速度';
+      inp.value = '';
+      appendDemoMessage(val);
+    });
+    document.getElementById('chatSendBtn').addEventListener('click', () => {
+      const inp = document.getElementById('chatInput');
+      if (!inp.value.trim()) return showToast('请输入一条消息试试实时对话流效果');
+      appendDemoMessage(inp.value);
+      inp.value = '';
+    });
+    document.getElementById('chatInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById('chatSendBtn').click();
+      }
+    });
+
+    function toggleInstall(btn) {
+      const installed = btn.classList.toggle('installed');
+      btn.textContent = installed ? '已安装' : '安装插件';
+      showToast(installed ? '插件已启用（替代原原生 confirm 弹窗）' : '已卸载该插件');
+    }
+
+    // Global Cmd+K Command Palette
+    function openCmdPalette() {
+      cmdOverlay.classList.add('open');
+      cmdSearchInput.value = '';
+      filterCmd('');
+      setTimeout(() => cmdSearchInput.focus(), 20);
+    }
+    function closeCmdPalette() {
+      cmdOverlay.classList.remove('open');
+    }
+    function filterCmd(q) {
+      const term = q.trim().toLowerCase();
+      document.querySelectorAll('.cmd-item').forEach(item => {
+        item.style.display = !term || item.textContent.toLowerCase().includes(term) ? 'flex' : 'none';
+      });
+    }
+
+    document.getElementById('openCmdK').addEventListener('click', openCmdPalette);
+    cmdOverlay.addEventListener('click', (e) => { if (e.target === cmdOverlay) closeCmdPalette(); });
+    cmdSearchInput.addEventListener('input', (e) => filterCmd(e.target.value));
+    document.querySelectorAll('.cmd-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const [type, val] = item.dataset.cmd.split(':');
+        if (type === 'view') switchView(val);
+        if (type === 'split') { switchView('chat'); openSplit(val); }
+        if (type === 'theme') setTheme(val);
+        closeCmdPalette();
+      });
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        cmdOverlay.classList.contains('open') ? closeCmdPalette() : openCmdPalette();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        switchView('welcome');
+      } else if (e.key === 'Escape' && cmdOverlay.classList.contains('open')) {
+        closeCmdPalette();
+      }
+    });
+  </script>
+</body>
+</html>

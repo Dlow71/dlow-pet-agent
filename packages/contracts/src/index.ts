@@ -91,6 +91,8 @@ export interface Settings {
 
 export interface ChatMessage {
   id: string;
+  /** Native Pi message entry, resolved by Runtime; never a renderer-generated UUID. */
+  entryId?: string;
   role: 'user' | 'assistant' | 'tool';
   text: string;
   createdAt: number;
@@ -100,6 +102,9 @@ export interface ChatMessage {
     callId: string;
     runId?: string;
     name: string;
+    category?: 'coding' | 'office' | 'browser' | 'canvas' | 'mcp' | 'codemode' | 'subagent' | 'extension' | 'builtin';
+    source?: string;
+    script?: string;
     startedAt?: number;
     completedAt?: number;
     durationMs?: number;
@@ -202,6 +207,8 @@ export interface RunSnapshot {
 }
 
 export interface HostSnapshot {
+  engine?: { sdkVersion: string; extensionCount: number; toolCount: number; mcpServerCount: number; mcpToolCount: number };
+  modelProxyActive?: boolean;
   marketplaceProgress?: string;
   pendingExtensionUi?: ExtensionUiRequestMessage[];
   projectTrustRequests?: ProjectTrustRequest[];

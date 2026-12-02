@@ -56,3 +56,31 @@ test('provider diagnostics and pasted credentials are removed before the Runtime
   expect(JSON.stringify(input)).not.toContain('account-token');
   expect((input as any).proxyToken).toBe(route.proxyToken);
 });
+
+test('provider errors are bounded JSON messages, fully redacted, with no upstream headers', async () => {
+  const cases = [
+    ['application/json', JSON.stringify({ error: { message: 'invalid host-error-key and host-error-key' } }), 'invalid [redacted] and [redacted]'],
+    ['application/problem+json; charset=utf-8', JSON.stringify({ message: 'x'.repeat(500) + 'host-error-key' }), 'x'.repeat(300)],
+    ['text/html', '<h1>host-error-key</h1>', 'Model provider request failed'],
+    ['application/json', JSON.stringify({ error: { message: 42 } }), 'Model provider request failed'],
+    ['application/json', JSON.stringify({ message: 'x'.repeat(5000) + 'host-error-key' }), 'Model provider request failed'],
+    ['application/json', '{invalid host-error-key', 'Model provider request failed'],
+  ];
+  let current = cases[0];
+  const origin = await upstream(async (req, res) => { for await (const _ of req) {} res.writeHead(429, { 'content-type': current[0], 'x-secret': 'host-error-key' }); res.end(current[1]); });
+  const proxy = new ModelProxy(); cleanups.push(() => proxy.close());
+  const route = await proxy.register({ baseUrl: origin, apiKey: 'host-error-key' });
+  for (current of cases) {
+    const response = await fetch(route.proxyBaseUrl + '/responses', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${route.proxyToken}` } });
+    expect(response.status).toBe(429); expect(response.headers.get('x-secret')).toBeNull();
+    const text = await response.text(); expect(text).toBe(current[2]); expect(text).not.toContain('host-error-key'); expect(text.length).toBeLessThanOrEqual(300);
+  }
+});
+
+test('provider JSON errors stop reading at 4 KiB even when the upstream never ends', async () => {
+  const origin = await upstream(async (req, res) => { for await (const _ of req) {} res.writeHead(400, { 'content-type': 'application/json' }); res.write('{"message":"' + 'x'.repeat(10000)); });
+  const proxy = new ModelProxy(); cleanups.push(() => proxy.close());
+  const route = await proxy.register({ baseUrl: origin, apiKey: 'host-limit-key' });
+  const response = await fetch(route.proxyBaseUrl + '/responses', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${route.proxyToken}` }, signal: AbortSignal.timeout(2000) });
+  expect(await response.text()).toBe('Model provider request failed');
+});

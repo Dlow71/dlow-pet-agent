@@ -117,6 +117,7 @@ export class Host extends EventEmitter {
   private trustRequests = new Map<string, { request: ProjectTrustRequest; settle: (value: boolean) => void }>();
   private extensionUi: ExtensionUiView = { statuses: {}, widgets: {}, notifications: [], diagnostics: [] };
   private runtimeCommands: HostSnapshot['runtimeCommands'] = [];
+  private engine: HostSnapshot['engine'];
   run: RunSnapshot | null = null;
   sideChat?: { id: string; running: boolean };
   updating = false;
@@ -267,9 +268,12 @@ export class Host extends EventEmitter {
       projectTrustRequests: [...this.trustRequests.values()].map(p => p.request),
       extensionUi: this.extensionUi,
       runtimeCommands: this.runtimeCommands,
+      engine: ['ready', 'busy'].includes(this.runtime.status.state) ? this.engine : undefined,
+      modelProxyActive: this.modelProxy.active,
     };
   }
   private event(e: DomainEvent) {
+    if (e.type === 'resources.commands' && e.payload.engine) this.engine = e.payload.engine as HostSnapshot['engine'];
     if (e.type === 'resources.commands' && Array.isArray(e.payload.commands)) this.runtimeCommands = e.payload.commands as HostSnapshot['runtimeCommands'];
     const ui = this.extensionUi;
     if (e.type.startsWith('extension.') || e.type === 'queue.updated') {

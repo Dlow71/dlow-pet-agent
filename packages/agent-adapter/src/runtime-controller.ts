@@ -43,6 +43,7 @@ import { createDlowRemindersExtension } from './extensions/dlow-reminders';
 import { createDlowSubagentsExtension } from './extensions/dlow-subagents';
 import type { DlowToolState } from './extensions/dlow-tools';
 import { openSession, readSession, persistSession, sessionFile, forkSession } from './session-store';
+import { toolObservability } from './tool-observability';
 
 export async function startRuntime(rpcWrite: (text: string) => unknown) {
 const dataDir = resolve(process.argv[2] ?? '.local');
@@ -61,6 +62,14 @@ let cached: { signature: string; session: AgentSession; loader: DefaultResourceL
 let management: { session: AgentSession; loader: DefaultResourceLoader; bridge: ExtensionUiBridge; platform: ReturnType<typeof nativePlatform>; cwd: string; trusted: boolean } | undefined;
 function createBridge() { return new ExtensionUiBridge(request => send(request), emit); }
 function createPlatform(bridge: ExtensionUiBridge) { return nativePlatform(agentDir, bridge, url => { void callHost('open_external_url', { url }, randomUUID()).catch(error => emit('extension.diagnostic', { level: 'error', message: String(error) })); }); }
+async function publishResources(context: { session: AgentSession; loader: DefaultResourceLoader; platform: ReturnType<typeof nativePlatform> }, sessionId?: string) {
+  const resources = platformCommands(context.session, context.loader);
+  const mcp = await context.platform.status(context.session);
+  const connected = mcp.servers.filter(s => s.state === 'connected');
+  const result = { ...resources, engine: { ...resources.engine, mcpServerCount: connected.length, mcpToolCount: connected.reduce((n, s) => n + s.toolCount, 0) } };
+  emit('resources.commands', result, sessionId);
+  return result;
+}
 async function resourceSession(params: Record<string, unknown>) {
   if (active) throw new Error('Wait for the current task before changing resources');
   const cwd = resolve(String(params.cwd ?? cached?.cwd ?? dataDir));
@@ -500,7 +509,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     const { session } = await createAgentSession({ cwd, agentDir, modelRuntime, model, thinkingLevel: thinking as never, resourceLoader: loader, settingsManager, sessionManager: manager, noTools: 'builtin' });
     cached = { signature, session, loader, tools: toolState, policy, skills, bridge, platform, cwd, trusted: input.projectTrusted === true };
     await bindPlatformSession(session, bridge, message => emit('extension.diagnostic', { level: 'error', message }, sessionId, runId));
-    emit('resources.commands', platformCommands(session, loader), sessionId);
+    await publishResources(cached, sessionId);
   } else {
     const previous = new Set(cached.tools.tools.keys());
     const external = cached.session.getActiveToolNames().filter(name => !previous.has(name));
@@ -634,6 +643,12 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         }
         persist(document, proxyToken);
         emit('message.committed', { message }, sessionId, runId);
+        // Pi appends the native entry immediately after notifying public listeners.
+        // Resolve by object identity after that append, never by display text or ordinal.
+        queueMicrotask(() => {
+          const entry = manager.getBranch().find(e => e.type === 'message' && e.message === event.message);
+          if (entry) { message.entryId = entry.id; persist(document, proxyToken); emit('message.committed', { message }, sessionId, runId); }
+        });
       }
     }
     if (event.type === 'tool_execution_start') {
@@ -647,6 +662,8 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
           callId: event.toolCallId,
           runId,
           name: event.toolName,
+          ...toolObservability(event.toolName, session.getAllTools().find(t => t.name === event.toolName)),
+          ...(event.toolName === 'codemode' && typeof (event.args as any)?.code === 'string' ? { script: String((event.args as any).code).replaceAll(proxyToken, '[redacted]').slice(0, 16000) } : {}),
           startedAt: Date.now(),
           status: 'running',
         },
@@ -759,6 +776,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     if (last?.role === 'assistant' && last.stopReason === 'aborted' && !active?.cancelled)
       throw new Error('Model request was interrupted');
     const status = active?.cancelled ? 'cancelled' : 'completed';
+    await publishResources(cached!, sessionId);
     document.agentMessages = agent.state.messages;
     document.requests[runId] = { status };
     persist(document, proxyToken);
@@ -832,8 +850,9 @@ input.on('line', async (line) => {
           if (!['reconnect', 'login', 'logout'].includes(String(params.action)) || !/^[a-zA-Z0-9_.-]+$/.test(String(params.server))) throw new Error('Invalid MCP action');
           await context.platform.invoke(context.session, String(params.action), String(params.server));
         }
-        result = request.method.startsWith('mcp_') ? await context.platform.status(context.session) : platformCommands(context.session, context.loader);
-        emit(request.method.startsWith('mcp_') ? 'mcp.status_changed' : 'resources.commands', result as Record<string, unknown>);
+        const resources = await publishResources(context);
+        result = request.method.startsWith('mcp_') ? await context.platform.status(context.session) : resources;
+        if (request.method.startsWith('mcp_')) emit('mcp.status_changed', result as Record<string, unknown>);
         break;
       }
       case 'steer':

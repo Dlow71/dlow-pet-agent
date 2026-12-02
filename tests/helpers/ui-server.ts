@@ -28,6 +28,7 @@ const METHODS = new Set([
   'select_session',
   'set_session_archived',
   'send_message',
+  'session_fork',
   'editor_text', 'list_commands', 'reload_resources', 'resolve_extension_ui', 'resolve_project_trust',
   'dismiss_extension_notification', 'mcp_config', 'mcp_status', 'mcp_action', 'steer', 'follow_up',
   'cancel_run',

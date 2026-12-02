@@ -1,4 +1,4 @@
-import { createMcpExtension, createCodemodeExtension, createToolSearchExtension, type AgentSession, type DefaultResourceLoader, type ExtensionAPI, type InlineExtension, type ExtensionCommandContext, type RegisteredCommand } from '@earendil-works/pi-coding-agent';
+import { VERSION, createMcpExtension, createCodemodeExtension, createToolSearchExtension, type AgentSession, type DefaultResourceLoader, type ExtensionAPI, type InlineExtension, type ExtensionCommandContext, type RegisteredCommand } from '@earendil-works/pi-coding-agent';
 import type { RuntimeCommandView, McpServerStatusView } from '@dlow-pet/contracts';
 import { ExtensionUiBridge } from './extension-ui-bridge';
 import { join } from 'node:path';
@@ -53,11 +53,11 @@ export async function bindPlatformSession(session: AgentSession, bridge: Extensi
     },
   });
 }
-export function platformCommands(session: AgentSession, loader: DefaultResourceLoader): { commands: RuntimeCommandView[]; diagnostics: unknown[] } {
+export function platformCommands(session: AgentSession, loader: DefaultResourceLoader) {
   const commands: RuntimeCommandView[] = [
     ...session.extensionRunner.getRegisteredCommands().map(c => ({ name: c.invocationName, description: c.description ?? '', source: 'extension' as const })),
     ...session.promptTemplates.map(p => ({ name: p.name, description: p.description, source: 'prompt' as const })),
     ...loader.getSkills().skills.map(s => ({ name: `skill:${s.name}`, description: s.description, source: 'skill' as const })),
   ];
-  return { commands: [...new Map(commands.map(c => [c.name, c])).values()], diagnostics: [...loader.getExtensions().errors, ...loader.getExtensions().warnings ?? [], ...loader.getSkills().diagnostics, ...loader.getPrompts().diagnostics] };
+  return { commands: [...new Map(commands.map(c => [c.name, c])).values()], diagnostics: [...loader.getExtensions().errors, ...loader.getExtensions().warnings ?? [], ...loader.getSkills().diagnostics, ...loader.getPrompts().diagnostics], engine: { sdkVersion: VERSION, extensionCount: loader.getExtensions().extensions.length, toolCount: session.getAllTools().length } };
 }

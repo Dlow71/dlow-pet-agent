@@ -72,6 +72,9 @@ test('native compaction, fork and navigation preserve an append-only session tre
   await runtime.request('side_chat_close', { id: side.id });
   const entries = before.trim().split('\n').map(line => JSON.parse(line));
   const user = entries.find(e => e.type === 'message' && e.message.role === 'user');
+  const projected = projectSessionJsonl(before);
+  expect(projected.messages.find((m: any) => m.text === 'Remember target 123.')?.entryId).toBe(user.id);
+  expect(projected.messages.every((m: any) => !m.entryId || entries.some(e => e.id === m.entryId && e.type === 'message'))).toBe(true);
   const forkId = randomUUID();
   const fork = await runtime.request('session_fork', { sessionId, entryId: user.id, newSessionId: forkId });
   expect(fork.sessionId).toBe(forkId);

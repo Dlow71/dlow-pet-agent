@@ -2,9 +2,9 @@ import { chromium } from 'playwright-core';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { createServer, type ServerResponse } from 'node:http';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
+import { resolve, join, dirname } from 'node:path';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { ownProcessTree } from '../apps/desktop/electron/process-tree';
@@ -16,6 +16,7 @@ const packagedIndex = process.argv.indexOf('--packaged');
 const executable =
   packagedIndex >= 0 ? resolve(process.argv[packagedIndex + 1]) : require('electron');
 const dataDir = mkdtempSync(join(tmpdir(), 'dlow-electron-native-'));
+mkdirSync(resolve('.local/m4-evidence'), { recursive: true });
 const portServer = createServer();
 await new Promise<void>((r) => portServer.listen(0, '127.0.0.1', r));
 const port = (portServer.address() as any).port;
@@ -25,6 +26,9 @@ let browserCalls = 0;
 let browserAccessMode = 'default';
 let cancelledStreamClosed = false;
 let fixtureError: unknown;
+let mcpCalls = 0;
+const mcpMarker = join(dataDir, 'mcp-actual.txt'), mcpPid = join(dataDir, 'mcp-pid.txt');
+const runtimePids = new Set<number>();
 function chunk(res: ServerResponse, delta: unknown, finish: string | null = null) {
   res.write(
     `data: ${JSON.stringify({ id: 'native-fixture', object: 'chat.completion.chunk', created: 1700000000, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
@@ -45,6 +49,13 @@ const site = createServer((req, res) => {
     const latestUser = JSON.stringify(
       request.messages.filter((m: any) => m.role === 'user').at(-1)?.content,
     );
+    if (latestUser.includes('NATIVE_MCP_TEST')) {
+      if (mcpCalls++ === 0) {
+        assert(request.tools.some((t: any) => t.function.name === 'mcp__native__add'));
+        chunk(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'native-mcp', type: 'function', function: { name: 'mcp__native__add', arguments: '{"a":19,"b":23}' } }] }); chunk(res, {}, 'tool_calls');
+      } else { assert(JSON.stringify(request.messages).includes('actual sum=42')); chunk(res, { role: 'assistant', content: 'Native MCP returned actual sum=42.' }); chunk(res, {}, 'stop'); }
+      res.end('data: [DONE]\n\n'); return;
+    }
     if (latestUser.includes('NATIVE_BROWSER_TEST')) {
       if (browserAccessMode === 'full') {
         const instructions = JSON.stringify(request.messages.filter((m: any) => m.role === 'system'));
@@ -179,6 +190,7 @@ try {
     for (;;) {
       if (fixtureError) throw fixtureError;
       const state = await invoke('get_snapshot');
+      if (state.runtime.pid) runtimePids.add(state.runtime.pid);
       if (predicate(state)) return state;
       if (Date.now() > deadline)
         throw new Error(`Host state did not settle: ${JSON.stringify(state.run)}`);
@@ -251,6 +263,20 @@ try {
     settings: { ...changedReasoning.settings, provider: { ...changedReasoning.settings.provider, reasoning: beforeReasoning } }, apiKey: null,
   });
   assert.equal(providerCalls, 0, 'Inspecting controls never calls the model');
+  const catalog = await invoke('marketplace'); assert.equal(catalog.packages.length, 2);
+  for (const item of catalog.packages) {
+    const installed = await invoke('marketplace', { action: 'install', source: item.source, confirmed: true });
+    assert.equal(installed.sha256, item.sha256);
+  }
+  const commands = (await invoke('list_commands')).commands;
+  for (const name of ['plan', 'checkpoints', 'rollback']) assert(commands.some((c: any) => c.name === name));
+  for (const command of ['/plan', '/plan off', '/checkpoints', '/rollback']) {
+    await invoke('send_message', { sessionId: snapshot.activeSessionId, requestId: randomUUID(), message: command });
+    const state = await waitSnapshot(s => s.run && !['starting', 'running'].includes(s.run.status)); assert.equal(state.run.status, 'completed', state.run.error); assert.equal(state.pendingExtensionUi.length, 0);
+  }
+  const mcpScript = join(dataDir, 'mcp-server.mjs'); writeFileSync(mcpScript, readFileSync(resolve('tests/fixtures/mcp-server.mjs')));
+  const runtimeResources = packagedIndex >= 0 ? join(dirname(executable), 'resources/runtime') : resolve('apps/desktop/resources');
+  await invoke('mcp_config', { action: 'save', server: 'native', config: { command: join(runtimeResources, process.platform === 'win32' ? 'node.exe' : 'node'), args: [mcpScript, mcpMarker, mcpPid], exposure: 'direct' } });
 
   const message = {
     sessionId: snapshot.activeSessionId,
@@ -271,6 +297,27 @@ try {
   assert(!JSON.stringify(completed).includes('native-fixture-key'));
   await invoke('send_message', message);
   assert.equal(providerCalls, 3, 'A retried request must not run the provider twice');
+  const sourcePath = join(dataDir, 'sessions', snapshot.activeSessionId + '.jsonl');
+  const beforeFork = readFileSync(sourcePath, 'utf8');
+  const assistant = page.locator('.message-assistant').filter({ hasText: 'The real Word document was created.' });
+  await assistant.getByRole('button', { name: 'Fork from here', exact: true }).click();
+  const forked = await waitSnapshot(s => s.activeSessionId !== snapshot.activeSessionId);
+  const forkSession = forked.sessions.find((s: any) => s.id === forked.activeSessionId);
+  assert(forkSession.messages.some((m: any) => m.text === 'The real Word document was created.'));
+  assert.equal(readFileSync(sourcePath, 'utf8'), beforeFork, 'Fork never rewrites the original JSONL');
+  await invoke('select_session', { id: snapshot.activeSessionId });
+  await invoke('send_message', { ...message, requestId: randomUUID(), message: 'NATIVE_MCP_TEST' });
+  const mcpCompleted = await waitSnapshot(s => s.run && !['starting', 'running'].includes(s.run.status));
+  assert.equal(mcpCompleted.run.status, 'completed', mcpCompleted.run.error); assert.equal(readFileSync(mcpMarker, 'utf8'), '42\n');
+  await invoke('mcp_status');
+  const engine = (await invoke('get_snapshot')).engine;
+  assert.equal(engine.sdkVersion, '1.6.1'); assert(engine.extensionCount >= 9); assert.equal(engine.mcpServerCount, 1); assert.equal(engine.mcpToolCount, 1);
+  assert((await invoke('get_snapshot')).modelProxyActive);
+  for (const notification of (await invoke('get_snapshot')).extensionUi.notifications) await invoke('dismiss_extension_notification', { id: notification.id });
+  for (const group of await page.locator('.tool-group').all()) await group.locator(':scope > summary').click();
+  await page.locator('.engine-status > summary').click(); await page.getByText('Key isolation active', { exact: true }).waitFor();
+  await page.screenshot({ path: resolve('.local/m4-evidence/native-engine-and-fork.png') });
+  await page.locator('.engine-status > summary').click();
   await page.evaluate(() => {
     (window as any).__modelDelta = '';
     (window as any).dlowDesktop.on('domain-event', (event: any) => {
@@ -426,12 +473,24 @@ try {
   while (child.exitCode === null && Date.now() < quitEnd)
     await new Promise((r) => setTimeout(r, 50));
   assert.equal(child.exitCode, 0, output);
+  if (existsSync(mcpPid)) runtimePids.add(Number(readFileSync(mcpPid, 'utf8')));
+  for (const pid of runtimePids) {
+    let alive = true; const deadline = Date.now() + 5000;
+    while (alive && Date.now() < deadline) { try { process.kill(pid, 0); await new Promise(r => setTimeout(r, 50)); } catch { alive = false; } }
+    assert(!alive, `Owned runtime/MCP process ${pid} must exit with the application`);
+  }
   console.log(
     JSON.stringify({
       passed: true,
       packaged: packagedIndex >= 0,
       checks: [
         'real-window',
+        'offline-two-package-SHA-install-and-hot-reload',
+        'non-Git-checkpoint-friendly-commands',
+        'message-action-native-session-fork-preserves-source',
+        'real-stdio-MCP-actual-sum-42',
+        'live-engine-proxy-extension-and-MCP-status',
+        'no-owned-runtime-or-MCP-process-after-quit',
         'model-picker-and-continuous-reasoning',
         'sandboxed-preload',
         'IPC-whitelist',

@@ -34,7 +34,11 @@ for (const mode of ['direct', 'deferred', 'codemode']) {
       expect(runtime.events.find(e => e.runId === requestId && ['run.completed', 'run.failed'].includes(e.type))?.type).toBe('run.completed');
       expect(readFileSync(marker, 'utf8')).toBe('42\n');
       expect(JSON.stringify(bodies)).toContain('actual sum=42');
+      const display = runtime.events.filter(e => e.type === 'message.started' && e.payload.message?.tool).map(e => e.payload.message.tool);
+      expect(display.some(t => mode === 'codemode' ? t.category === 'codemode' && t.script.includes('tools.mcp__fixture__add') : t.category === 'mcp' && t.source === 'fixture')).toBe(true);
       const status = await runtime.request('mcp_status'); expect(status.servers[0]).toMatchObject({ name: 'fixture', state: 'connected', exposure: mode, toolCount: 1 });
+      const engine = runtime.events.filter(e => e.type === 'resources.commands').at(-1)?.payload.engine;
+      expect(engine).toMatchObject({ sdkVersion: '1.6.1', mcpServerCount: 1, mcpToolCount: 1 });
       if (mode !== 'direct') expect(bodies[0].tools.some((t: any) => t.function.name === 'mcp__fixture__add')).toBe(false);
       expect(JSON.stringify(runtime.writes)).not.toContain('host-mcp-only-key');
     } finally { await runtime.close(); server.closeAllConnections(); server.close(); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
