@@ -202,6 +202,7 @@ export interface RunSnapshot {
 }
 
 export interface HostSnapshot {
+  marketplaceProgress?: string;
   pendingExtensionUi?: ExtensionUiRequestMessage[];
   projectTrustRequests?: ProjectTrustRequest[];
   extensionUi?: ExtensionUiView;

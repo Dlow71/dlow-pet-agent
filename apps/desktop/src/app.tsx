@@ -21,6 +21,7 @@ import {
   Minus,
   Palette,
   Plus,
+  Puzzle,
   Power,
   Settings2,
   ShieldCheck,
@@ -65,17 +66,19 @@ import { TerminalPanel } from './components/terminal-panel';
 import { EmbeddedBrowserPanel } from './components/embedded-browser-panel';
 import { TemporaryChatPanel } from './components/temporary-chat-panel';
 import { ResizableSidePanel } from './components/resizable-side-panel';
+import { MarketplacePanel } from './components/marketplace-panel';
 import { NewSideTab, SidePanelLauncher, sidePanelTools, type SidePanelKind } from './components/side-panel-launcher';
 import './components/side-panel.css';
 
 type Tab =
-  'overview' | 'chat' | 'workspace' | 'files' | 'canvas' | 'account' | 'reminders' | 'appearance' | 'settings';
+  'overview' | 'chat' | 'workspace' | 'files' | 'canvas' | 'marketplace' | 'account' | 'reminders' | 'appearance' | 'settings';
 const navigation = [
   { id: 'overview', label: 'Overview', icon: Home },
   { id: 'chat', label: 'Conversations', icon: MessageCircle },
   { id: 'workspace', label: 'Workspace', icon: FolderCode },
   { id: 'files', label: 'Files', icon: Files },
   { id: 'canvas', label: 'Create', icon: Sparkles },
+  { id: 'marketplace', label: 'Plugins', icon: Puzzle },
   { id: 'account', label: 'Account', icon: UserRound },
   { id: 'reminders', label: 'Reminders', icon: Bell },
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -609,6 +612,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               </>
             )}
             {tab === 'chat' && chatElement}
+            {tab === 'marketplace' && <MarketplacePanel host={host} onUseSkill={name => { setPrompt({ id: crypto.randomUUID(), text: (name.startsWith('/') ? name : `/skill:${name}`) + ' ', sessionId: state.activeSessionId }); navigate('chat'); }} />}
             {tab === 'files' && (
               <>
                 <div className="page-heading">

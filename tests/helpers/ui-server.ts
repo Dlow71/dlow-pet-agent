@@ -5,6 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 
 export type UiBridge = (method: string, args: Record<string, unknown>) => Promise<unknown>;
 const METHODS = new Set([
+  'marketplace',
   'get_snapshot',
   'choose_skill',
   'refresh_skills',

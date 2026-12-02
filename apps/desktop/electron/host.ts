@@ -1,6 +1,7 @@
 import { ModelProxy, runtimeModelInput } from './model-proxy';
 import { ProjectTrust } from './project-trust';
 import { McpConfig } from './mcp-config';
+import { Marketplace } from './marketplace';
 import { EventEmitter } from 'node:events';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join, basename, relative, isAbsolute } from 'node:path';
@@ -21,6 +22,7 @@ import { Account, fetchJson, providerUsage } from './account';
 import { assert, id, Serial, text, uuid, errorText, atomicWrite, hash } from './util';
 
 export const HOST_COMMANDS = new Set([
+  'marketplace',
   'get_snapshot',
   'resolve_extension_ui', 'resolve_project_trust', 'dismiss_extension_notification',
   'list_commands', 'reload_resources', 'mcp_status', 'mcp_action', 'mcp_config', 'check_project_trust', 'open_external_url', 'editor_text',
@@ -109,6 +111,8 @@ export class Host extends EventEmitter {
   readonly account: Account;
   readonly projectTrust: ProjectTrust;
   readonly mcpConfig: McpConfig;
+  readonly marketplace: Marketplace;
+  private marketplaceProgress = '';
   private pendingExtensionUi = new Map<string, { request: ExtensionUiRequestMessage; timer: ReturnType<typeof setTimeout> }>();
   private trustRequests = new Map<string, { request: ProjectTrustRequest; settle: (value: boolean) => void }>();
   private extensionUi: ExtensionUiView = { statuses: {}, widgets: {}, notifications: [], diagnostics: [] };
@@ -134,6 +138,7 @@ export class Host extends EventEmitter {
     this.store = new Store(dataDir);
     this.projectTrust = new ProjectTrust(this.store, resources);
     this.mcpConfig = new McpConfig(dataDir);
+    this.marketplace = new Marketplace(this.store, resources, phase => { this.marketplaceProgress = phase; this.changed(); });
     this.credentials = credentials ?? new Credentials(dataDir);
     this.settings = new SettingsStore(this.store, this.credentials);
     this.vault = new Vault(this.store);
@@ -244,6 +249,7 @@ export class Host extends EventEmitter {
   }
   snapshot(): HostSnapshot {
     return {
+      marketplaceProgress: this.marketplaceProgress,
       appVersion: this.version,
       settings: this.settings.get(),
       skills: this.skills.catalog(),
@@ -800,6 +806,21 @@ export class Host extends EventEmitter {
           }
           case 'open_external_url': return this.openExternal(args.url);
           case 'editor_text': return this.runtime.request('editor_text', { text: String(args.text ?? '').slice(0, 16000) });
+          case 'marketplace': {
+            if (!args.action || args.action === 'discover') return this.marketplace.discover(String(args.query ?? '').slice(0, 200), args.online === true);
+            if (args.action === 'installed') return this.marketplace.installed();
+            this.idle();
+            if (args.action === 'curated_url') { this.marketplace.configureCurated(String(args.url ?? '')); return this.marketplace.discover(); }
+            if (['install', 'update'].includes(args.action)) assert(args.confirmed === true, 'Package execution requires approval');
+            let result;
+            if (args.action === 'install') result = await this.marketplace.install(text(args.source, 4096, 'Package source'), args.digest);
+            else if (args.action === 'update') result = await this.marketplace.update(args.id);
+            else result = this.marketplace.change(args.id, args.action, args.resource, args.value);
+            this.marketplaceProgress = 'Reloading'; this.changed();
+            try { await this.runtime.request('reload_resources', await this.resourceParams()); }
+            catch (error) { this.marketplaceProgress = 'Reload failed'; this.changed(); throw error; }
+            this.marketplaceProgress = 'Ready'; this.changed(); return result;
+          }
           case 'mcp_config':
             if (!args.action) return this.mcpConfig.view();
             this.idle(); this.mcpConfig.change(args.action, args);

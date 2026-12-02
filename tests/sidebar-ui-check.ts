@@ -233,7 +233,8 @@ try {
     'Search and navigation should leave projects near the top',
   );
   assert.ok(geometry.groups.height > 590, 'Projects own most of the sidebar height');
-  assert.equal(await rail.locator('.rail-button').count(), 9);
+  assert.equal(await rail.locator('.rail-button').count(), 10);
+  assert.equal(await rail.getByRole('button', { name: 'Plugins', exact: true }).count(), 1);
   const home = rail.getByRole('button', { name: 'Overview', exact: true });
   assert.equal(await home.isVisible(), true);
   await home.click();

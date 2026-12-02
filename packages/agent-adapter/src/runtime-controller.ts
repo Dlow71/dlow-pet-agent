@@ -51,6 +51,11 @@ const instanceId = randomUUID();
 let sequence = 0;
 let hostDisconnected = false;
 const agentDir = join(dataDir, 'pi-agent');
+function mergePackageSkills(base: ReturnType<typeof loadHostSkills>, cwd: string, bindings: SkillBinding[]) {
+  const host = loadHostSkills(cwd, agentDir, bindings);
+  const packageRoot = join(agentDir, 'packages') + (process.platform === 'win32' ? '\\' : '/');
+  return { skills: [...host.skills, ...base.skills.filter(skill => resolve(skill.filePath).startsWith(packageRoot) && !host.skills.some(s => s.name === skill.name))], diagnostics: [...host.diagnostics, ...base.diagnostics] };
+}
 const managers = new Map<string, SessionManager>();
 let cached: { signature: string; session: AgentSession; loader: DefaultResourceLoader; tools: DlowToolState; policy: PolicyState; skills: { current: SkillBinding[] }; bridge: ExtensionUiBridge; platform: ReturnType<typeof nativePlatform>; cwd: string; trusted: boolean } | undefined;
 let management: { session: AgentSession; loader: DefaultResourceLoader; bridge: ExtensionUiBridge; platform: ReturnType<typeof nativePlatform>; cwd: string; trusted: boolean } | undefined;
@@ -68,7 +73,7 @@ async function resourceSession(params: Record<string, unknown>) {
   const platform = createPlatform(bridge);
   const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: trusted });
   const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noContextFiles: true, packageCommandOutput: 'capture', extensionFactories: platform.extensions,
-    skillsOverride: () => loadHostSkills(cwd, agentDir, (params.skills ?? []) as SkillBinding[]),
+    skillsOverride: base => mergePackageSkills(base, cwd, (params.skills ?? []) as SkillBinding[]),
   });
   await loader.reload();
   const modelRuntime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, allowModelNetwork: false, refreshOnCreate: false });
@@ -489,7 +494,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager,
       packageCommandOutput: 'capture', systemPrompt, noContextFiles: true,
       extensionFactories: [...platform.extensions, createDlowPolicyExtension(policy), createDlowRemindersExtension(toolState), createDlowCapabilitiesExtension(toolState), createDlowSubagentsExtension(toolState)],
-      skillsOverride: () => loadHostSkills(cwd, agentDir, skills.current),
+      skillsOverride: base => mergePackageSkills(base, cwd, skills.current),
     });
     await loader.reload();
     const { session } = await createAgentSession({ cwd, agentDir, modelRuntime, model, thinkingLevel: thinking as never, resourceLoader: loader, settingsManager, sessionManager: manager, noTools: 'builtin' });
