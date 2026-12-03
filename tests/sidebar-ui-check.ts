@@ -233,7 +233,7 @@ try {
     geometry.groups.y < 290,
     'Search and navigation should leave projects near the top',
   );
-  assert.ok(geometry.groups.height > 590, 'Projects own most of the sidebar height');
+  assert.ok(geometry.groups.height > geometry.sidebar.height * 0.6, 'Conversations retain most of the sidebar below the window toolbar');
   assert.equal(await rail.locator('.rail-primary .rail-button').count(), 2);
   await page.getByRole('button',{name:'More tools'}).click();
   const home = page.getByRole('button', { name: 'Overview', exact: true });

@@ -1,0 +1,199 @@
+:root {
+  --window-toolbar-height: 48px;
+  --window-control-size: 32px;
+}
+.app-shell {
+  position: relative;
+}
+.app-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--window-toolbar-height);
+  background: var(--frame-gradient, var(--bg-panel));
+  border-bottom: 1px solid var(--border-hairline);
+  pointer-events: none;
+  z-index: 4;
+}
+.app-shell > .workspace,
+[data-native-chrome] .app-shell > .workspace {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.app-shell > .sidebar,
+[data-native-chrome='mac'] .app-shell > .sidebar {
+  padding-top: var(--window-toolbar-height);
+}
+.app-shell .topbar {
+  height: var(--window-toolbar-height);
+  min-height: var(--window-toolbar-height);
+  padding-inline: 20px;
+  border: 0;
+  background: transparent;
+  gap: 8px;
+  z-index: 10;
+}
+.toolbar-leading {
+  flex: 1;
+  overflow: hidden;
+}
+.toolbar-leading .toolbar-title {
+  font-size: 0.933333rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.app-shell .topbar .icon-button {
+  width: var(--window-control-size);
+  height: var(--window-control-size);
+  flex-shrink: 0;
+  border-radius: 8px;
+  color: var(--text-muted);
+  -webkit-app-region: no-drag;
+}
+.app-shell .topbar .icon-button:hover,
+.app-shell .topbar .icon-button.active {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.app-shell .topbar .icon-button > svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.65;
+}
+.app-shell .topbar .sidebar-mobile-toggle {
+  position: fixed;
+  left: 12px;
+  top: calc((var(--window-toolbar-height) - var(--window-control-size)) / 2);
+  z-index: 11;
+}
+[data-native-chrome='mac'] .app-shell .topbar .sidebar-mobile-toggle {
+  left: 88px;
+}
+.app-shell .topbar-right {
+  gap: 4px !important;
+  padding-left: 0;
+}
+.app-shell .workbench-body {
+  margin: 0 8px 8px 0;
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: var(--canvas-shadow);
+}
+.app-shell.sidebar-collapsed .workbench-body {
+  margin-left: 8px;
+}
+.app-shell.sidebar-collapsed .topbar,
+.app-shell.compact-shell .topbar {
+  padding-left: 56px;
+}
+[data-native-chrome='mac'] :is(.sidebar-collapsed, .compact-shell) .topbar {
+  padding-left: 136px;
+}
+[data-native-chrome='mac'] .compact-shell .topbar {
+  padding-left: 104px;
+}
+[data-native-chrome='mac'] .native-window-titlebar {
+  height: var(--window-toolbar-height);
+  width: 88px;
+  z-index: 5;
+}
+[data-native-chrome='mac'] .settings-navigation {
+  padding-top: 56px;
+}
+[data-native-chrome='win'] .app-shell .topbar {
+  padding-right: 150px;
+}
+[data-native-chrome='win'] .app-shell.has-side-panel .topbar {
+  padding-right: 150px;
+}
+[data-native-chrome='win'] .workbench-side-panel > header {
+  padding-right: 10px;
+}
+.app-shell .topbar::after {
+  display: none;
+}
+.conversation-resources {
+  margin-left: 0;
+  gap: 4px;
+}
+.conversation-resources-trigger {
+  position: relative;
+}
+.resource-count {
+  position: absolute;
+  right: 0;
+  top: -2px;
+  font-size: 9px;
+  line-height: 13px;
+  min-width: 13px;
+  padding: 0 2px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--bg-panel);
+}
+.sidebar-tools-list .engine-status {
+  border-top: 1px solid var(--border-hairline);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.sidebar-tools-list .engine-status > summary {
+  min-height: 38px;
+  padding: 8px 10px;
+  gap: 10px;
+  font-size: inherit;
+}
+.sidebar-tools-list .engine-status > summary > span {
+  display: inline;
+}
+.sidebar-tools-list .engine-status-popover {
+  position: static;
+  width: 100%;
+  max-width: none;
+  margin-top: 4px;
+  box-shadow: none;
+  padding: 12px;
+}
+.sidebar-tools-list .engine-status-popover dl > div {
+  align-items: flex-start;
+  gap: 8px;
+}
+.sidebar-tools-list .engine-status-popover dd {
+  overflow-wrap: anywhere;
+}
+.sidebar-tools-popover {
+  overflow-y: auto;
+}
+.app-shell.session-sidebar-open .topbar {
+  z-index: 130;
+}
+@media (max-width: 1279px) {
+  .app-shell.has-side-panel .topbar {
+    padding-left: 56px;
+  }
+  [data-native-chrome='mac'] .has-side-panel .topbar {
+    padding-left: 136px;
+  }
+}
+@media (max-width: 760px) {
+  .app-shell .topbar {
+    padding-left: 56px;
+    padding-right: 12px;
+  }
+  .app-shell .workbench-body {
+    margin: 0;
+    border-radius: 12px 12px 0 0;
+  }
+  .app-shell.session-sidebar-open .toolbar-leading {
+    visibility: hidden;
+  }
+  .app-shell.session-sidebar-open .sidebar-mobile-toggle {
+    visibility: visible;
+  }
+  .workbench-side-panel {
+    inset-block-start: var(--window-toolbar-height);
+  }
+}

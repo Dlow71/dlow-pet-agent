@@ -4,8 +4,8 @@
 }
 .sidebar-brand-name {
   font-size: 0.93rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: 650;
+  letter-spacing: -0.025em;
 }
 .sidebar-brand-name::after {
   display: none;
@@ -147,4 +147,20 @@
     width: 27px;
     height: 28px;
   }
+}
+
+.sidebar-brand-byline {
+  margin-left: 2px;
+  color: var(--text-muted);
+  font-size: 0.633333rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.brand-byline {
+  margin-left: 5px;
+  color: var(--text-muted);
+  font-size: 0.666667rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
 }

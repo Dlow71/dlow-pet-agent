@@ -1,3 +1,4 @@
+import { openMoreTools } from '../tests/helpers/navigation.ts';
 import { chromium } from 'playwright-core';
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
@@ -235,6 +236,22 @@ try {
     }
     await page.evaluate(() => document.documentElement.classList.remove('dark'));
   }
+  if (process.platform === 'darwin' && process.env.DLOW_VERIFY_TITLEBAR === '1') {
+    const center = await page.locator('.topbar').evaluate(el => { const r=el.getBoundingClientRect(); return r.y+r.height/2; });
+    await page.evaluate(y => { const dot=document.createElement('div'); dot.id='titlebar-alignment-reference'; Object.assign(dot.style,{position:'fixed',left:'180px',top:`${y-2}px`,width:'4px',height:'4px',background:'#ff00ff',zIndex:'99999',pointerEvents:'none'});document.body.append(dot); },center);
+    await page.screenshot({ path: resolve('.local/m4-evidence/titlebar-dom-reference.png') });
+    const alignmentArgs = [resolve('tests/helpers/mac-titlebar-alignment.swift'), String(child.pid), resolve('.local/m4-evidence/titlebar-alignment.png'), String(await page.evaluate(() => innerWidth))];
+    const alignment = await new Promise<string>((resolve, reject) => {
+      const probe = spawn('swift', alignmentArgs, { stdio: ['ignore','pipe','pipe'] });
+      let output = '';
+      probe.stdout.on('data', value => output += value);
+      probe.stderr.on('data', value => output += value);
+      probe.once('error', reject);
+      probe.once('exit', code => code === 0 ? resolve(output) : reject(new Error(output)));
+    });
+    console.log(alignment);
+    await page.locator('#titlebar-alignment-reference').evaluate(el=>el.remove());
+  }
   const snapshot = await invoke('get_snapshot');
   const chinese = snapshot.settings.language === 'zh';
   await page.getByRole('button', { name: chinese ? '更多工具' : 'More tools', exact: true }).click();
@@ -352,9 +369,11 @@ try {
   assert((await invoke('get_snapshot')).modelProxyActive);
   for (const notification of (await invoke('get_snapshot')).extensionUi.notifications) await invoke('dismiss_extension_notification', { id: notification.id });
   for (const group of await page.locator('.tool-group').all()) await group.locator(':scope > summary').click();
+  await openMoreTools(page);
   await page.locator('.engine-status > summary').click(); await page.getByText('Key isolation active', { exact: true }).waitFor();
   await page.screenshot({ path: resolve('.local/m4-evidence/native-engine-and-fork.png') });
   await page.locator('.engine-status > summary').click();
+  await page.keyboard.press('Escape');
   await page.evaluate(() => {
     (window as any).__modelDelta = '';
     (window as any).dlowDesktop.on('domain-event', (event: any) => {

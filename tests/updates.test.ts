@@ -352,11 +352,11 @@ test('prepare-update-feed generates electron.yml and electron-mac.yml pointing t
     const winBytes = Buffer.from('fake-win-nsis-installer-payload');
     const macZipBytes = Buffer.from('fake-mac-zip-payload');
     const macDmgBytes = Buffer.from('fake-mac-dmg-payload');
-    writeFileSync(join(releaseDir, 'DLOWAPI-0.5.0-win-x64.exe'), winBytes);
-    writeFileSync(join(releaseDir, 'DLOWAPI-0.5.0-win-x64.exe.blockmap'), 'win-blockmap');
-    writeFileSync(join(releaseDir, 'DLOWAPI-0.5.0-mac-arm64.zip'), macZipBytes);
-    writeFileSync(join(releaseDir, 'DLOWAPI-0.5.0-mac-arm64.zip.blockmap'), 'mac-blockmap');
-    writeFileSync(join(releaseDir, 'DLOWAPI-0.5.0-mac-arm64.dmg'), macDmgBytes);
+    writeFileSync(join(releaseDir, 'Waven-0.5.0-win-x64.exe'), winBytes);
+    writeFileSync(join(releaseDir, 'Waven-0.5.0-win-x64.exe.blockmap'), 'win-blockmap');
+    writeFileSync(join(releaseDir, 'Waven-0.5.0-mac-arm64.zip'), macZipBytes);
+    writeFileSync(join(releaseDir, 'Waven-0.5.0-mac-arm64.zip.blockmap'), 'mac-blockmap');
+    writeFileSync(join(releaseDir, 'Waven-0.5.0-mac-arm64.dmg'), macDmgBytes);
 
     const baseUrl = buildCnbDownloadBaseUrl('dlow/releases', 'v0.5.0');
     expect(baseUrl).toBe('https://cnb.cool/dlow/releases/-/releases/download/v0.5.0/');
@@ -380,22 +380,22 @@ test('prepare-update-feed generates electron.yml and electron-mac.yml pointing t
     const expectedWinSha512 = createHash('sha512').update(winBytes).digest('base64');
     expect(winYaml).toContain('version: 0.5.0');
     expect(winYaml).toContain(
-      'url: https://cnb.cool/dlow/releases/-/releases/download/v0.5.0/DLOWAPI-0.5.0-win-x64.exe',
+      'url: https://cnb.cool/dlow/releases/-/releases/download/v0.5.0/Waven-0.5.0-win-x64.exe',
     );
     expect(winYaml).toContain(`sha512: ${expectedWinSha512}`);
     expect(winYaml).toContain('  1. 新增顶栏更新胶囊');
 
     const macYaml = readFileSync(join(result.directory, 'electron-mac.yml'), 'utf8');
-    expect(macYaml).toContain('DLOWAPI-0.5.0-mac-arm64.zip');
-    expect(macYaml).toContain('DLOWAPI-0.5.0-mac-arm64.dmg');
+    expect(macYaml).toContain('Waven-0.5.0-mac-arm64.zip');
+    expect(macYaml).toContain('Waven-0.5.0-mac-arm64.dmg');
 
     const parsedMac = parseUpdateManifestYaml(macYaml, 'https://updates.example.test/dlowapi/', false, 'arm64');
     expect(parsedMac?.preferredDownloadUrl).toBe(
-      'https://cnb.cool/dlow/releases/-/releases/download/v0.5.0/DLOWAPI-0.5.0-mac-arm64.dmg',
+      'https://cnb.cool/dlow/releases/-/releases/download/v0.5.0/Waven-0.5.0-mac-arm64.dmg',
     );
 
     // Missing blockmap must fail by default.
-    rmSync(join(releaseDir, 'DLOWAPI-0.5.0-win-x64.exe.blockmap'));
+    rmSync(join(releaseDir, 'Waven-0.5.0-win-x64.exe.blockmap'));
     await expect(
       prepareUpdateFeed({
         releaseDir,
@@ -420,9 +420,9 @@ test('release feeds reject preview-only packages and isolate each validated uplo
   };
   const options = { releaseDir, outputDir, version: '0.5.0', downloadBaseUrl: 'https://example.test/v0.5.0/' };
   try {
-    artifact('DLOWAPI Electron Preview-0.5.0-win-x64.exe');
+    artifact('Waven Preview-0.5.0-win-x64.exe');
     await expect(prepareUpdateFeed({ ...options, platform: 'win' })).rejects.toThrow(/Preview/);
-    artifact('DLOWAPI Electron Preview-0.5.0-mac-arm64.dmg');
+    artifact('Waven Preview-0.5.0-mac-arm64.dmg');
     await expect(prepareUpdateFeed({ ...options, platform: 'mac' })).rejects.toThrow(/Preview/);
     artifact('DLOWAPI-0.5.0-win-x64.exe');
     artifact('DLOWAPI-0.5.0-mac-arm64.dmg');

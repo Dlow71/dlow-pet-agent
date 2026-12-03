@@ -47,7 +47,7 @@ const dataDir =
 privateDir(dataDir);
 app.setPath('userData', join(dataDir, 'electron'));
 privateDir(app.getPath('userData'));
-app.setName(info.preview ? 'DLOWAPI Electron Preview' : 'DLOWAPI');
+app.setName(info.preview ? 'Waven Preview' : 'Waven');
 app.setAppUserModelId(info.preview ? 'com.dlow.pet-agent.electron-preview' : 'com.dlow.pet-agent');
 protocol.registerSchemesAsPrivileged([
   {
@@ -94,7 +94,7 @@ function createWindow(kind: string) {
   const pet = kind === 'pet',
     panel = kind === 'panel';
   const win = new BrowserWindow({
-    title: panel ? 'DLOWAPI · 随手聊' : 'DLOWAPI',
+    title: panel ? 'Waven · 随手聊 / Quick chat' : 'Waven',
     icon: join(resources, 'icon.png'),
     width: pet ? 260 : panel ? 420 : 1180,
     height: pet ? 420 : panel ? 620 : 800,
@@ -102,7 +102,7 @@ function createWindow(kind: string) {
     minHeight: pet ? 420 : 520,
     frame: !pet,
     ...(!pet && process.platform === 'darwin'
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 21 } }
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 17 } }
       : {}),
     ...(!pet && process.platform === 'win32'
       ? {
@@ -110,7 +110,7 @@ function createWindow(kind: string) {
           titleBarOverlay: {
             color: '#00000000',
             symbolColor: '#193c47',
-            height: 44,
+            height: 48,
           },
         }
       : {}),
@@ -305,10 +305,10 @@ if (!app.requestSingleInstanceLock()) {
     .whenReady()
     .then(async () => {
       const icon = nativeImage.createFromPath(join(resources, 'icon.png'));
-      assert(!icon.isEmpty(), 'Cannot load the DLOWAPI application icon');
+      assert(!icon.isEmpty(), 'Cannot load the Waven application icon');
       if (process.platform === 'darwin') {
         const dockIcon = nativeImage.createFromPath(join(resources, 'app-icon.png'));
-        assert(!dockIcon.isEmpty(), 'Cannot load the DLOWAPI Dock icon');
+        assert(!dockIcon.isEmpty(), 'Cannot load the Waven Dock icon');
         app.dock?.setIcon(dockIcon);
       }
       protocol.handle('dlow', async (request) => {
@@ -391,7 +391,7 @@ if (!app.requestSingleInstanceLock()) {
               owner.setTitleBarOverlay({
                 color: '#00000000',
                 symbolColor,
-                height: 44,
+                height: 48,
               });
             }
           }
@@ -426,7 +426,7 @@ if (!app.requestSingleInstanceLock()) {
           const due = host.store.claimDue();
           for (const reminder of due)
             if (Notification.isSupported())
-              new Notification({ title: 'DLOWAPI · 提醒 / Reminder', body: reminder.title }).show();
+              new Notification({ title: 'Waven · 提醒 / Reminder', body: reminder.title }).show();
           if (due.length) host.changed();
         } catch {
           send('quit-blocked', 'Cannot check reminders');
@@ -440,7 +440,7 @@ if (!app.requestSingleInstanceLock()) {
       });
       host.on('automation-notification', (result) => {
         if (!Notification.isSupported()) return;
-        const notification = new Notification({ title: 'DLOWAPI · 自动任务 / Automation', body: `${result.name}: ${result.status}${result.stagedSkillsCount ? ` · 待签收技能 / Pending skills: ${result.stagedSkillsCount}` : ''}` });
+        const notification = new Notification({ title: 'Waven · 自动任务 / Automation', body: `${result.name}: ${result.status}${result.stagedSkillsCount ? ` · 待签收技能 / Pending skills: ${result.stagedSkillsCount}` : ''}` });
         notification.on('click', () => { void host.command('select_session', { id: result.sessionId }); createWindow('workbench'); });
         notification.show();
       });
@@ -465,7 +465,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     .catch((error) => {
       dialog.showErrorBox(
-        'DLOWAPI',
+        'Waven',
         error instanceof Error ? error.message : 'Cannot start application',
       );
       app.exit(1);

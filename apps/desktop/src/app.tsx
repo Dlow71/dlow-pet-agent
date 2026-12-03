@@ -45,7 +45,7 @@ import { SettingsWorkspace } from './components/settings-workspace';
 import type { SettingsCategory } from './components/settings-page';
 import { ContextIndicator } from './components/context-indicator';
 import { skillUnavailable } from './components/skills-panel';
-import { ToolProgress, EngineStatus } from './components/tool-progress';
+import { ToolProgress } from './components/tool-progress';
 import { ConversationMessages } from './components/conversation-messages';
 import { ComposerOptions } from './components/composer-options';
 import { ComposerAttachments } from './components/composer-attachments';
@@ -142,7 +142,7 @@ export function App() {
     return (
       <div className="loading">
         <LoaderCircle className="spin" />
-        {host.error || 'DLOWAPI'}
+        {host.error || 'Waven'}
       </div>
     );
   return (
@@ -368,7 +368,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             <div className="session-pane">
               <div className="sidebar-brand-header">
                 <img className="sidebar-brand-logo" src={brandLogoUrl} alt="" aria-hidden="true" />
-                <span className="sidebar-brand-name">DLOWAPI</span>
+                <span className="sidebar-brand-name">Waven</span>
+                <span className="sidebar-brand-byline">by DlowAPI</span>
               </div>
               <WorkspaceNavigation
                 shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
@@ -393,7 +394,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 }}
               />
             </div>
-            <SidebarTools active={tab} pending={pending.length} onNavigate={navigate} />
+            <SidebarTools active={tab} pending={pending.length} onNavigate={navigate} host={host} dark={isDarkTheme} onThemeChange={() => setThemePreference(isDarkTheme ? 'light' : 'dark')} />
           </aside>
         )}
         <div className="workspace">
@@ -403,8 +404,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               {t('Browser preview · AI and native desktop controls require the desktop app.')}
             </div>
           )}
-          <header className="topbar">
-            <div>
+          <header className="topbar" aria-label={t('Window toolbar')}>
+            <div className="toolbar-leading">
               {!panel && (
                 <button
                   ref={sidebarToggle}
@@ -423,21 +424,20 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               {!panel && <UpdateBadge busy={busy} />}
               {panel ? (
                 <>
-                  <img className="tiny-brand" src="/brand.png" alt="DLOWAPI" />
-                  <strong>DLOWAPI</strong>
+                  <img className="tiny-brand" src="/brand.png" alt="Waven" />
+                  <strong>Waven</strong>
                 </>
               ) : tab === 'chat' ? (
                 <>
 
-                  <strong title={currentSession?.title}>{currentSession?.title || t('New conversation')}</strong>
+                  <strong className="toolbar-title" title={currentSession?.title}>{currentSession?.title || t('New conversation')}</strong>
                 </>
               ) : (
-                <strong>{t(navigation.find(item => item.id === tab)!.label)}</strong>
+                <strong className="toolbar-title">{t(navigation.find(item => item.id === tab)!.label)}</strong>
               )}
             </div>
-            {!panel && <ConversationResources active={tab} onNavigate={navigate} />}
+            {!panel && <ConversationResources active={tab} onNavigate={navigate} hasWorkspace={!!currentSession?.workspace} assetCount={state.assets.length} />}
             <div className="topbar-right">
-              <EngineStatus host={host} />
               {['starting', 'failed'].includes(state.runtime.state) && <span className={`runtime-pill ${state.runtime.state}`}>
                 <span className="status-dot" />{t(runtimeLabels[state.runtime.state])}
               </span>}
@@ -450,20 +450,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 >
                   <Expand size={16} />
                 </IconButton>
-              ) : (
-                <>
-                  <IconButton
-                    label={t(isDarkTheme ? 'Switch to light theme' : 'Switch to dark theme')}
-                    onClick={() => setThemePreference(isDarkTheme ? 'light' : 'dark')}
-                  >
-                    {isDarkTheme ? <Sun size={16} strokeWidth={1.65} /> : <Moon size={16} strokeWidth={1.65} />}
-                  </IconButton>
-                  <IconButton label={t('Open settings')} onClick={() => navigate('settings')}>
-                    <Settings2 size={17} strokeWidth={1.65} />
-                  </IconButton>
-                </>
-              )}
-              {!panel && <SidePanelLauncher onNew={() => openSidePanel('start')} />}
+              ) : null}
+              {!panel && <SidePanelLauncher active={!!sidePanel} onNew={() => openSidePanel('start')} />}
             </div>
 
           </header>
@@ -476,7 +464,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <div className="page-intro">
                   <div className="eyebrow">
                     <span className="small-line" />
-                    {t('LOCAL FIRST · DLOWAPI')}
+                    {t('LOCAL FIRST · WAVEN')}
                   </div>
                   <h1>
                     {t('From an idea.')}
@@ -503,10 +491,10 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <div className="overview-grid">
                   <section className="workspace-intro-card">
                     <div className="card-topline">
-                      <span className="eyebrow">DLOWAPI</span>
+                      <span className="eyebrow">Waven <span className="brand-byline">by DlowAPI</span></span>
                       <span className="soft-label">{t('Local workspace')}</span>
                     </div>
-                    <img className="overview-brand" src="/brand.png" alt="DLOWAPI" />
+                    <img className="overview-brand" src="/brand.png" alt="Waven" />
                     <h2>{t('One workspace for your next step.')}</h2>
                     <p>{t('Conversations, project files and tools, connected in one place.')}</p>
                     <button className="button" onClick={() => navigate('workspace')}>
@@ -1119,10 +1107,6 @@ function Chat({
       <div className="message-list" aria-live="polite">
         {!session?.messages.length && (
           <div className="chat-welcome">
-            <div className="welcome-eyebrow" aria-hidden="true">
-              <Sparkles size={11} />
-              <span>STAY CURIOUS</span>
-            </div>
             <h1>{t(welcomeHeadline)}</h1>
             <p>{t('Explore a project, work with documents, or ask a question.')}</p>
             <div className="welcome-mode-dial" role="group" aria-label={t('Work modes')}>
@@ -1253,7 +1237,7 @@ function Chat({
                   onRefresh={() => void loadModels()} onSettings={() => openSettings('model')} />
               </>}
               ariaLabel={t('Message')}
-              placeholder={t('Message DLOWAPI…')}
+              placeholder={t('Message Waven…')}
               draftKey={draftKey}
               cwd={workspace?.root ?? null}
               onLoadFileIndex={loadFiles}

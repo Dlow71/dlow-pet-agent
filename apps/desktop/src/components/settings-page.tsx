@@ -356,7 +356,7 @@ export function SettingsPage({
           <div className="setting-action-row">
             <div className="field-label">
               {t('Application')}
-              <small>DLOWAPI · v{state.appVersion ?? '0.3.0'}</small>
+              <small>Waven · by DlowAPI · v{state.appVersion ?? '0.3.0'}</small>
             </div>
             <button
               className="button small danger"

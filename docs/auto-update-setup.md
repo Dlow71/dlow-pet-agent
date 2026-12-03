@@ -67,14 +67,14 @@ DLOW_UPDATE_FEED_URL="https://你的域名/dlowapi/" bun run desktop:release:uns
 ```
 
 > 说明：
-> - 正式包名称为 `DLOWAPI`，应用标识为 `com.dlow.pet-agent`。
+> - 正式包名称为 `Waven`，应用标识为 `com.dlow.pet-agent`。
 > - 打包会自动生成安装包、`.blockmap`（差分对照表）以及默认的 `.yml`。
 > - Windows 无证书时关闭 Authenticode 发布者校验，保留 HTTPS 与 SHA-512 完整性校验。部分系统、安全软件或企业策略可能拦截安装，不能保证只弹一次提示。SHA-512 验证包与公告牌一致，不等价于发布者数字签名。
 > - macOS 无证书时使用临时签名并切换为「查到新版亮绿钮 → 点击打开浏览器下载 DMG 手动替换」；下载后可能受到 Gatekeeper 拦截，系统钥匙串也可能要求重新授权，需实机验证。
 > - 将来正式分发前必须把实际公告牌地址打进安装包。未配置地址的本地包不具备可用的远程更新源。
 
 ### 第 3 步：一键生成指向 CNB 的公告牌清单
-运行内置脚本，自动计算真实 SHA-512 / SHA-256、检查 `.blockmap` 存在且非空，并生成指向 CNB 的清单。脚本只接受符合正式 DLOWAPI 命名规则的产物，不会退而选用 Preview 包：
+运行内置脚本，自动计算真实 SHA-512 / SHA-256、检查 `.blockmap` 存在且非空，并生成指向 CNB 的清单。脚本只接受符合正式 Waven 命名规则（兼容历史 DLOWAPI 产物）的产物，不会退而选用 Preview 包：
 
 ```sh
 bun run release:feed \
@@ -93,8 +93,8 @@ bun run release:feed \
 
 ### 第 4 步：先传大包，再更新公告牌（顺序别反！）
 1. **先把大文件拖进 CNB Release**（tag 为 `v0.5.0`，顺手备份一份到 GitHub Release）：
-   - Windows：`DLOWAPI-0.5.0-win-x64.exe` 和 **`DLOWAPI-0.5.0-win-x64.exe.blockmap`**
-   - macOS：`DLOWAPI-0.5.0-mac-arm64.dmg`、`DLOWAPI-0.5.0-mac-arm64.zip` 和 `.zip.blockmap`
+   - Windows：`Waven-0.5.0-win-x64.exe` 和 **`Waven-0.5.0-win-x64.exe.blockmap`**
+   - macOS：`Waven-0.5.0-mac-arm64.dmg`、`Waven-0.5.0-mac-arm64.zip` 和 `.zip.blockmap`
 2. **先验证 CNB 直链**：匿名下载安装包并核对 SHA-256 与 `SHA256SUMS.txt` 一致；确认 `.blockmap` 也可匿名访问。不能把能打开 Release 页面当成安装包验证成功。差分下载是否可用要另测 Range 支持；不可用时会退回完整下载，不能承诺每次只下几十 MB。
 3. **只上传本次 `upload-plan.json` 中列出的公告牌**。以下为 Windows 示例，将 `<本次生成目录>` 替换为终端打印的路径；先上传临时文件，再在服务器同一目录改名，使客户端看不到上传到一半的清单：
    ```sh

@@ -1,3 +1,4 @@
+import { openSettings, openConversationResource } from './helpers/navigation.ts';
 /** Real built desktop UI. Host data below is a fixture; no real credential or model success is simulated. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -239,8 +240,9 @@ const verifyUnfilledTail = async () => {
     'The actual pixels after the thumb must remain the neutral track color'));
 };
 try {
+  await page.addInitScript(() => localStorage.setItem('dlow-sidebar-grouping', 'workspaces'));
   await page.goto(await service.open(), { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('button', { name: 'Model service', exact: true }).click();
   await page.getByRole('heading', { name: 'Model service', exact: true }).waitFor();
   await page.getByRole('textbox', { name: 'Model ID', exact: true }).fill('fixture-renamed');
@@ -502,7 +504,7 @@ try {
   await removal.waitFor({ state: 'hidden' });
   assert.equal(state.workspaces.length, 0);
   assert(state.sessions.every((s: any) => !s.workspace));
-  const launcher = page.locator('.topbar-right').getByRole('button', { name: 'New side tab', exact: true });
+  const launcher = page.locator('.topbar-right').getByRole('button', { name: 'Open side tools', exact: true });
   assert.equal(await launcher.count(), 1, 'One launcher replaces the three permanent tool buttons');
   assert.equal(await page.getByRole('button', { name: 'Open side chat', exact: true }).count(), 0);
   await launcher.click();
@@ -598,7 +600,7 @@ try {
   );
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('button', { name: 'Open settings categories', exact: true }).click();
   await page.getByRole('button', { name: 'Model service', exact: true }).click();
   await screenshot('model-management-mobile');

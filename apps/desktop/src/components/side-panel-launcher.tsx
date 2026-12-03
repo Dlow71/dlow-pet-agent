@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Globe, MessageCircle, SquarePlus, Terminal } from 'lucide-react';
+import { ArrowUpRight, Globe, MessageCircle, PanelRight, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { command } from '../host';
 
@@ -11,7 +11,7 @@ export const sidePanelTools = [
   { kind: 'chat', label: 'Side chat', icon: MessageCircle },
 ] as const;
 
-export function SidePanelLauncher({ onNew }: { onNew: () => void }) {
+export function SidePanelLauncher({ onNew, active = false }: { onNew: () => void; active?: boolean }) {
   const { t } = useTranslation();
   const latest = useRef(onNew); latest.current = onNew;
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -26,10 +26,10 @@ export function SidePanelLauncher({ onNew }: { onNew: () => void }) {
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
   }, []);
-  return <button type="button" className="icon-button side-panel-launcher"
-    aria-label={t('New side tab')} title={`${t('New side tab')} · ${shortcut}`}
+  return <button type="button" className={`icon-button side-panel-launcher ${active ? 'active' : ''}`} aria-expanded={active}
+    aria-label={t('Open side tools')} title={`${t('Open side tools')} · ${shortcut}`}
     aria-keyshortcuts={isMac ? 'Meta+Shift+B' : 'Control+Shift+B'} onClick={onNew}
-  ><SquarePlus size={18} /></button>;
+  ><PanelRight size={18} strokeWidth={1.65} /></button>;
 }
 
 export function NewSideTab({ sessionId, visible, onTool, onBrowserOpened }: {

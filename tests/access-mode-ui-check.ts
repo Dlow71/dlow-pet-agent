@@ -1,3 +1,4 @@
+import { openSettings, openConversationResource } from './helpers/navigation.ts';
 /** Built UI against explicit host fixtures. Native persistence is checked separately. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -56,7 +57,7 @@ try {
   assert.equal(state.settings.capabilities.local,false);
   await page.reload();
   await page.getByRole('button',{name:'Access mode: Full access',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Open settings',exact:true}).click();
+  await openSettings(page);
   await page.getByRole('button',{name:'Built-in tools',exact:true}).click();
   const local=page.getByRole('checkbox',{name:'Local files and commands',exact:true});
   assert(await local.isChecked()); assert(await local.isDisabled());
