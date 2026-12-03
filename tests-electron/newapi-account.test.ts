@@ -2,10 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Account } from '../apps/desktop/electron/account';
+import { providerServices } from '../packages/contracts/src/model-catalog';
 import { Store } from '../apps/desktop/electron/store';
 import { SettingsStore } from '../apps/desktop/electron/settings';
 import { Credentials, type SecretStore } from '../apps/desktop/electron/credentials';
@@ -23,14 +25,41 @@ async function fixture() {
     },
   };
   const tokens: any[] = [];
-  const stats = { keyRequests: 0, failCatalogue: false, platform: false };
+  const stats = {
+    keyRequests: 0,
+    failCatalogue: false,
+    platform: false,
+    browserUnsupported: false,
+    browserChallenge: '',
+    exchanges: 0,
+  };
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
     const u = new URL(req.url!, 'http://localhost');
     let value: any;
     const uid = Number(req.headers['new-api-user']);
-    if (u.pathname === '/api/user/login') {
+    if (u.pathname === '/api/desktop-auth/config') {
+      if (stats.browserUnsupported) {
+        res.writeHead(404).end();
+        return;
+      }
+      value = { version: 1, client_id: 'dlow-desktop', authorization_path: '/desktop-connect' };
+    } else if (u.pathname === '/api/desktop-auth/token') {
+      stats.exchanges++;
+      const input = JSON.parse(raw);
+      assert.equal(req.headers.cookie, undefined);
+      assert.equal(input.client_id, 'dlow-desktop');
+      assert.equal(input.grant_type, 'authorization_code');
+      assert.equal(input.code, 'a'.repeat(64));
+      assert.equal(
+        createHash('sha256').update(input.code_verifier).digest('base64url'),
+        stats.browserChallenge,
+      );
+      assert.equal(new URL(input.redirect_uri).hostname, '127.0.0.1');
+      res.setHeader('Set-Cookie', 'session=fixture-8; HttpOnly');
+      value = { id: 8 };
+    } else if (u.pathname === '/api/user/login') {
       assert.equal(JSON.parse(raw).password, 'test-password');
       const id = JSON.parse(raw).username === 'other' ? 9 : 8;
       res.setHeader('Set-Cookie', `session=fixture-${id}; HttpOnly`);
@@ -121,9 +150,11 @@ async function fixture() {
     settings,
     account,
     system,
+    baseUrl: `http://127.0.0.1:${(server.address() as any).port}`,
     login: (name = 'test') =>
       account.login(`http://127.0.0.1:${(server.address() as any).port}`, name, 'test-password'),
     close: async () => {
+      account.cancelBrowserLogin();
       store.close();
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
@@ -140,6 +171,20 @@ test('account provisioning is scoped, idempotent, restorable and keeps secrets p
     await account.setupAgent(settings);
     const first = settings.get();
     assert.equal(first.modelProviders!.length, 2);
+    const catalogue = providerServices(first.modelProviders!);
+    assert.equal(catalogue.length, 1);
+    assert.equal(catalogue[0].name, 'DLOWAPI');
+    assert.deepEqual(
+      catalogue[0].groups.map((group) => group.name),
+      ['Alpha', 'Beta'],
+    );
+    assert.deepEqual(
+      catalogue[0].groups.map((group) => group.accountGroup),
+      ['alpha', 'beta'],
+    );
+    assert.equal(account.view.agentConnection?.suppliers, 1);
+    assert.equal(account.view.agentConnection?.groups, 2);
+    assert.equal(account.view.agentConnection?.models, 2);
     assert.equal(first.provider.model, 'gpt-6.1-sol');
     assert.equal(account.view.agentConnection?.status, 'ready');
     assert.equal(tokens.length, 2);
@@ -149,7 +194,12 @@ test('account provisioning is scoped, idempotent, restorable and keeps secrets p
     );
     assert(!JSON.stringify(first).includes('sk-fixture-private'));
     assert(!JSON.stringify(account.view).includes('session=fixture'));
+    const originalLoad = credentials.load.bind(credentials);
+    credentials.load = async () => {
+      throw new Error('Unchanged group sync must not read an unused key');
+    };
     await account.setupAgent(settings);
+    credentials.load = originalLoad;
     assert.equal(tokens.length, 2);
     assert.equal(
       stats.keyRequests,
@@ -160,17 +210,174 @@ test('account provisioning is scoped, idempotent, restorable and keeps secrets p
       settings.get().modelProviders!.map((p) => p.id),
       first.modelProviders!.map((p) => p.id),
     );
+    const grouped = settings.get();
+    await settings.save({
+      ...grouped,
+      modelProviders: grouped.modelProviders!.map((group, index) => ({
+        ...group,
+        enabled: index === 0,
+        service: { ...group.service!, name: 'My DLOWAPI' },
+      })),
+    });
+    await account.setupAgent(settings);
+    assert.equal(
+      settings.get().modelProviders![1].enabled,
+      false,
+      'Sync must preserve a manually disabled group',
+    );
+    assert(settings.get().modelProviders!.every((group) => group.service?.name === 'My DLOWAPI'));
+    assert.equal(tokens.length, 2);
     await account.refresh();
     assert.equal(account.view.agentConnection?.status, 'ready');
     const restarted = new Account(f.system);
     await restarted.restore(settings);
     assert.equal(restarted.view.status, 'signed_in');
-    assert.equal(restarted.view.agentConnection?.suppliers, 2);
+    assert.equal(restarted.view.agentConnection?.suppliers, 1);
+    assert.equal(restarted.view.agentConnection?.groups, 2);
+    const disabled = settings.get();
+    await settings.save({
+      ...disabled,
+      modelProviders: disabled.modelProviders!.map((group) => ({ ...group, enabled: false })),
+    });
+    await account.setupAgent(settings);
+    assert(
+      settings.get().modelProviders!.every((group) => !group.enabled),
+      'Sync must preserve all groups disabled',
+    );
+    assert.equal(settings.get().provider.enabled, false);
+    assert.equal(
+      account.view.agentConnection?.groups,
+      2,
+      'Connected group count includes deliberately disabled groups',
+    );
+    assert.equal(account.view.agentConnection?.enabledGroups, 0);
     await account.logout(settings);
     assert(settings.get().modelProviders!.every((p) => !p.enabled));
     assert.equal(settings.get().provider.hasApiKey, false);
     await assert.rejects(credentials.load(first.provider), /Configure your API key/);
   } finally {
+    await f.close();
+  }
+});
+
+test('browser login uses PKCE, rejects forged callbacks, privately saves the session and connects models', async () => {
+  const f = await fixture();
+  let opened = '',
+    connected = 0;
+  try {
+    await f.account.browserLogin(
+      f.baseUrl,
+      async (url) => {
+        opened = url;
+      },
+      () => {},
+      async () => {
+        connected++;
+        await f.account.setupAgent(f.settings);
+      },
+    );
+    const authorization = new URL(opened);
+    f.stats.browserChallenge = authorization.searchParams.get('code_challenge')!;
+    assert.equal(authorization.pathname, '/desktop-connect');
+    assert.equal(authorization.searchParams.has('code_verifier'), false);
+    assert.equal(f.account.view.browserLogin?.phase, 'waiting');
+    const callback = new URL(authorization.searchParams.get('redirect_uri')!);
+    callback.searchParams.set('code', 'a'.repeat(64));
+    callback.searchParams.set('state', 'x'.repeat(43));
+    assert.equal((await fetch(callback)).status, 400);
+    callback.searchParams.set('state', '界'.repeat(43));
+    assert.equal(
+      (await fetch(callback)).status,
+      400,
+      'Non-ASCII state must not crash the listener',
+    );
+    callback.searchParams.set('state', authorization.searchParams.get('state')!);
+    assert.equal(
+      (await fetch(callback, { headers: { Origin: 'https://evil.example' } })).status,
+      400,
+    );
+    const response = await fetch(callback);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert(!html.includes('session=fixture') && !html.includes('code_verifier'));
+    assert.equal(f.stats.exchanges, 1);
+    assert.equal(connected, 1);
+    assert.equal(f.account.view.status, 'signed_in');
+    assert.equal(f.account.view.agentConnection?.status, 'ready');
+    assert(!JSON.stringify(f.account.view).includes('session=fixture'));
+    const restored = new Account(f.system);
+    await restored.refresh();
+    assert.equal(restored.view.status, 'signed_in');
+    assert.equal(restored.view.user?.id, 8);
+  } finally {
+    await f.close();
+  }
+});
+
+test('browser login cancellation closes the callback and an older server still supports password login', async () => {
+  const f = await fixture();
+  let opened = '';
+  try {
+    await f.account.browserLogin(
+      f.baseUrl,
+      async (url) => {
+        opened = url;
+      },
+      () => {},
+      async () => {},
+    );
+    const callback = new URL(new URL(opened).searchParams.get('redirect_uri')!);
+    f.account.cancelBrowserLogin();
+    await assert.rejects(fetch(callback));
+    assert.equal(f.stats.exchanges, 0);
+    f.stats.browserUnsupported = true;
+    opened = '';
+    await f.account.browserLogin(
+      f.baseUrl,
+      async (url) => {
+        opened = url;
+      },
+      () => {},
+      async () => {},
+    );
+    assert.equal(opened, '');
+    assert.equal(f.account.view.browserLogin?.phase, 'error');
+    await f.login();
+    assert.equal(f.account.view.status, 'signed_in');
+    assert.equal(f.account.view.browserLogin, undefined);
+  } finally {
+    await f.close();
+  }
+});
+
+test('startup credential restoration cannot cancel a newer browser sign-in', async () => {
+  const f = await fixture();
+  let release!: (value: string | null) => void;
+  let restarted: Account | undefined;
+  try {
+    await f.login();
+    await f.account.setupAgent(f.settings);
+    const saved = await f.system.read('newapi-account');
+    restarted = new Account({
+      ...f.system,
+      read: async () =>
+        new Promise<string | null>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const restoration = restarted.restore(f.settings);
+    await restarted.browserLogin(
+      f.baseUrl,
+      async () => {},
+      () => {},
+      async () => {},
+    );
+    release(saved);
+    await restoration;
+    assert.equal(restarted.view.status, 'signed_out');
+    assert.equal(restarted.view.browserLogin?.phase, 'waiting');
+  } finally {
+    restarted?.cancelBrowserLogin();
     await f.close();
   }
 });

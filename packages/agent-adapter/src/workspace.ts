@@ -1,4 +1,5 @@
 import { lstat, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -22,21 +23,32 @@ const skipped = new Set([
   '__pycache__',
 ]);
 
+/** Compare filesystem identities; access still requires workspacePath validation. */
+export function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
 /** Canonicalize every ancestor, including ancestors of a not-yet-created file. */
 export async function workspacePath(root: string, path = '.'): Promise<string> {
   const canonicalRoot = await realpath(root);
-  const target = resolve(canonicalRoot, path);
+  const target = resolve(root, path);
   const inside = (candidate: string) => {
     const part = relative(canonicalRoot, candidate);
     return !isAbsolute(part) && part !== '..' && !part.startsWith(`..${sep}`);
   };
-  if (!inside(target) || relative(canonicalRoot, target).split(sep).includes('.git'))
+  // macOS exposes the same temporary directory through /var and /private/var.
+  // Check containment after resolving ancestors so either spelling is accepted.
+  if (relative(resolve(root), target).split(sep).includes('.git'))
     throw new Error('Path is outside this workspace or belongs to Git metadata');
   let ancestor = target;
   for (;;) {
     try {
       const canonical = await realpath(ancestor);
-      if (!inside(canonical)) throw new Error('Symbolic link leaves this workspace');
+      if (!inside(canonical)) throw new Error('Path resolves outside this workspace');
       if (relative(canonicalRoot, canonical).split(sep).includes('.git'))
         throw new Error('Git metadata is not editable through file tools');
       return resolve(canonical, relative(ancestor, target));

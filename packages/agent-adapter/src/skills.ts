@@ -4,6 +4,7 @@ import { readdir, readFile, lstat, realpath } from 'node:fs/promises';
 import { resolve, relative, isAbsolute, sep, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import yauzl from 'yauzl';
+import { canonicalPath } from './workspace';
 
 const MAX_TOTAL = 8 * 1024 * 1024;
 const MAX_FILES = 256;
@@ -15,7 +16,7 @@ export function loadHostSkills(cwd: string, agentDir: string, bindings: SkillBin
   const available = bindings.filter(skill => skill.mode !== 'off' && !skill.issue && !skill.archived);
   const result = loadSkills({ cwd, agentDir, skillPaths: available.map(skill => skill.root), includeDefaults: false });
   return { ...result, skills: result.skills.map(skill => ({ ...skill,
-    disableModelInvocation: available.some(binding => resolve(binding.root) === resolve(skill.baseDir) && (binding.mode === 'manual' || binding.manualOnly)),
+    disableModelInvocation: available.some(binding => canonicalPath(binding.root) === canonicalPath(skill.baseDir) && (binding.mode === 'manual' || binding.manualOnly)),
   })) };
 }
 
@@ -93,7 +94,7 @@ export async function inspectSkill(root: string) {
   )
     throw new Error('Import a package containing exactly one SKILL.md');
   const loaded = loadSkillsFromDir({ dir: root, source: 'dlow' });
-  const skill = loaded.skills.find((item) => item.filePath === resolve(root, 'SKILL.md'));
+  const skill = loaded.skills.find((item) => canonicalPath(item.filePath) === canonicalPath(resolve(root, 'SKILL.md')));
   if (!skill || loaded.diagnostics.some((item) => item.type === 'warning'))
     throw new Error('Invalid SKILL.md metadata: a valid name and description are required');
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name) || skill.name.length > 64)

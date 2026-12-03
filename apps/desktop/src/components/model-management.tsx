@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowUpRight,
   Box,
+  Layers,
   Check,
   ChevronRight,
   Eye,
@@ -27,6 +28,10 @@ import {
   PROVIDER_PRESETS,
   REASONING_LEVELS,
   selectProviderModel,
+  providerServices,
+  providerService,
+  providerGroupName,
+  providerLabel,
 } from '../model-providers';
 import { AnimatedSelect } from './animated-select';
 import { Modal } from './floating-panel';
@@ -61,6 +66,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
   const [editor, setEditor] = useState<ModelConfiguration>();
   const [editIndex, setEditIndex] = useState(-1);
   const [deleteId, setDeleteId] = useState('');
+  const [deleteGroup, setDeleteGroup] = useState(false);
   const [query, setQuery] = useState('');
   const [discovered, setDiscovered] = useState<string[]>([]);
   const [checking, setChecking] = useState(false);
@@ -73,6 +79,64 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
   const connected = native || webWorkbench;
   const provider = providers.find((p) => p.id === selected) ?? providers[0];
   const model = provider.models[modelIndex];
+  const services = providerServices(providers);
+  const service = services.find((item) => item.id === providerService(provider).id)!;
+  const patchService = (changes: { name?: string; enabled?: boolean }) => {
+    setProviders((current) =>
+      current.map((item) => {
+        if (providerService(item).id !== service.id) return item;
+        return {
+          ...item,
+          ...(changes.enabled == null ? {} : { enabled: changes.enabled }),
+          ...(changes.name == null
+            ? {}
+            : {
+                service: { ...providerService(item), name: changes.name },
+                name: item.service ? item.name : 'Default group',
+              }),
+        };
+      }),
+    );
+    setDirty(true);
+  };
+  const addGroup = () => {
+    const identity = providerService(provider);
+    const created: ModelProvider = {
+      ...provider,
+      id: crypto.randomUUID(),
+      name: t('Group {{number}}', { number: service.groups.length + 1 }),
+      service: identity,
+      accountGroup: undefined,
+      enabled: true,
+      hasApiKey: false,
+      models: provider.models.map((model) => ({ ...model })),
+    };
+    setProviders((current) => [
+      ...current.map((item) =>
+        providerService(item).id === identity.id && !item.service
+          ? { ...item, service: identity, name: 'Default group' }
+          : item,
+      ),
+      created,
+    ]);
+    setSelected(created.id);
+    setDirty(true);
+  };
+  const moveGroup = (serviceId: string) => {
+    const target = services.find((item) => item.id === serviceId);
+    if (!target || target.id === service.id) return;
+    const identity = { id: target.id, name: target.name, source: target.source };
+    setProviders((current) =>
+      current.map((item) =>
+        item.id === provider.id
+          ? { ...item, service: identity }
+          : providerService(item).id === target.id && !item.service
+            ? { ...item, service: identity, name: 'Default group' }
+            : item,
+      ),
+    );
+    setDirty(true);
+  };
   useEffect(() => {
     if (dirty || saving) return;
     const latest = getModelProviders(state.settings);
@@ -83,10 +147,13 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
     });
     setSelected((id) => (latest.some((p) => p.id === id) ? id : latest[0].id));
   }, [state.settings, dirty, saving]);
-  useEffect(() => () => {
-    connectionRequest.current++;
-  }, []);
-  useEffect(() => {
+  useEffect(
+    () => () => {
+      connectionRequest.current++;
+    },
+    [],
+  );
+  useLayoutEffect(() => {
     connectionRequest.current++;
     setChecking(false);
     setModelIndex(0);
@@ -104,7 +171,9 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
     setDirty(true);
     setConnection('');
     if (
-      changes.baseUrl !== undefined || changes.api !== undefined || changes.keyStorage !== undefined
+      changes.baseUrl !== undefined ||
+      changes.api !== undefined ||
+      changes.keyStorage !== undefined
     )
       setDiscovered([]);
   };
@@ -145,7 +214,12 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
   const addProvider = (preset: (typeof PROVIDER_PRESETS)[number]) => {
     const created: ModelProvider = {
       id: crypto.randomUUID(),
-      name: preset.name === 'Custom provider' ? t('New provider') : preset.name,
+      name: 'Default group',
+      service: {
+        id: crypto.randomUUID(),
+        name: preset.name === 'Custom provider' ? t('New provider') : preset.name,
+        source: 'manual',
+      },
       baseUrl: preset.baseUrl,
       api: preset.api,
       enabled: true,
@@ -194,22 +268,31 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
     void persist(providers, selection);
   };
   const removeProvider = () => {
-    const fallback = providers.find((p) => p.id !== deleteId && p.enabled && p.models.length);
-    if (active.providerId === deleteId && !fallback) {
+    const target = providers.find((item) => item.id === deleteId);
+    if (!target) return;
+    const removing = new Set(
+      deleteGroup
+        ? [deleteId]
+        : providers
+            .filter((item) => providerService(item).id === providerService(target).id)
+            .map((item) => item.id),
+    );
+    const fallback = providers.find(
+      (item) => !removing.has(item.id) && item.enabled && item.models.length,
+    );
+    if (removing.has(active.providerId) && !fallback) {
       host.setError(t('Keep one provider with a model. You can disable it instead.'));
       setDeleteId('');
       return;
     }
-    if (active.providerId === deleteId && fallback)
+    if (removing.has(active.providerId) && fallback)
       setActive({ providerId: fallback.id, modelId: fallback.models[0].id });
-    const next = providers.filter((p) => p.id !== deleteId);
+    const next = providers.filter((item) => !removing.has(item.id));
     setProviders(next);
-    if (selected === deleteId) setSelected(next[0].id);
-    setKeys((current) => {
-      const next = { ...current };
-      delete next[deleteId];
-      return next;
-    });
+    if (removing.has(selected)) setSelected(next[0].id);
+    setKeys((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => !removing.has(id))),
+    );
     setDeleteId('');
     setDirty(true);
   };
@@ -264,23 +347,35 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
         >
           <aside className="provider-sidebar" aria-label={t('Providers')}>
             <span className="provider-list-title">{t('Your providers')}</span>
-            {providers.map((p) => (
+            {services.map((item) => (
               <button
                 type="button"
-                key={p.id}
-                className={`provider-item ${p.id === provider.id ? 'selected' : ''}`}
-                onClick={() => setSelected(p.id)}
-                aria-current={p.id === provider.id ? 'true' : undefined}
+                key={item.id}
+                className={`provider-item ${item.id === service.id ? 'selected' : ''}`}
+                onClick={() =>
+                  setSelected(
+                    item.groups.find((group) => group.id === active.providerId)?.id ??
+                      item.groups[0].id,
+                  )
+                }
+                aria-current={item.id === service.id ? 'true' : undefined}
               >
-                {p.baseUrl.includes('dlowapi.me') ? (
+                {item.groups.some((group) => group.baseUrl.includes('dlowapi.me')) ||
+                item.source === 'account' ? (
                   <img src="/brand.png" alt="" />
                 ) : (
                   <Box size={17} />
                 )}
-                <span>{t(p.name)}</span>
+                <span>
+                  {t(item.name)}
+                  <small>
+                    {t(item.groups.length === 1 ? '1 group' : '{{count}} groups', {
+                      count: item.groups.length,
+                    })}
+                  </small>
+                </span>
                 <i
-                  className={`provider-dot ${p.enabled && p.hasApiKey ? 'ready' : ''}`}
-                  title={t(!p.enabled ? 'Disabled' : p.hasApiKey ? 'Key saved' : 'Not configured')}
+                  className={`provider-dot ${item.groups.some((group) => group.enabled && group.hasApiKey) ? 'ready' : ''}`}
                 />
               </button>
             ))}
@@ -295,7 +390,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
           </aside>
           <section
             className="provider-detail model-settings"
-            key={provider.id}
+            key={service.id}
             aria-label={t('Provider settings')}
           >
             <div className="provider-detail-heading">
@@ -309,11 +404,12 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                 )}
               </div>
               <div>
-                <h2>{t(provider.name)}</h2>
+                <h2>{t(service.name)}</h2>
                 <small>
-                  {active.providerId === provider.id
-                    ? t('Current provider')
-                    : t('Custom connection')}
+                  {t('{{groups}} groups · {{models}} models', {
+                    groups: service.groups.length,
+                    models: service.modelCount,
+                  })}
                 </small>
               </div>
               <label className="provider-enabled">
@@ -322,18 +418,101 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                   type="checkbox"
                   className="setting-switch"
                   aria-label={t('Provider enabled')}
-                  checked={provider.enabled}
-                  onChange={(e) => patch({ enabled: e.target.checked })}
+                  checked={service.groups.some((group) => group.enabled)}
+                  onChange={(e) => patchService({ enabled: e.target.checked })}
                 />
               </label>
               <button
                 type="button"
                 className="icon-button"
                 aria-label={t('Remove provider')}
-                onClick={() => setDeleteId(provider.id)}
+                onClick={() => {
+                  setDeleteGroup(false);
+                  setDeleteId(provider.id);
+                }}
                 disabled={saving}
               >
                 <Trash2 size={16} />
+              </button>
+            </div>
+            <div className="provider-group-selector">
+              <div role="tablist" aria-label={t('Connection groups')}>
+                {service.groups.map((group) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={group.id}
+                    aria-selected={group.id === provider.id}
+                    tabIndex={group.id === provider.id ? 0 : -1}
+                    className={`provider-group-tab ${group.id === provider.id ? 'selected' : ''}`}
+                    onClick={() => setSelected(group.id)}
+                    onKeyDown={(event) => {
+                      let index = service.groups.findIndex((item) => item.id === group.id);
+                      if (event.key === 'ArrowRight') index = (index + 1) % service.groups.length;
+                      else if (event.key === 'ArrowLeft')
+                        index = (index - 1 + service.groups.length) % service.groups.length;
+                      else if (event.key === 'Home') index = 0;
+                      else if (event.key === 'End') index = service.groups.length - 1;
+                      else return;
+                      event.preventDefault();
+                      setSelected(service.groups[index].id);
+                      event.currentTarget.parentElement
+                        ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                        [index]?.focus();
+                    }}
+                  >
+                    <Layers size={14} />
+                    <span>{t(providerGroupName(group))}</span>
+                    <small>{group.models.length}</small>
+                    <i
+                      className={`provider-dot ${group.enabled && group.hasApiKey ? 'ready' : ''}`}
+                    />
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="provider-group-add"
+                disabled={saving || providers.length >= 50}
+                onClick={addGroup}
+                aria-label={t('Add group')}
+              >
+                <Plus size={14} />
+                {t('Add group')}
+              </button>
+            </div>
+            <div className="provider-group-heading">
+              <div>
+                <strong>{t(providerGroupName(provider))}</strong>
+                <small>
+                  {t(
+                    provider.accountGroup
+                      ? 'Synced from your account'
+                      : 'Separate key and model settings',
+                  )}
+                </small>
+              </div>
+              <label className="provider-enabled">
+                <span>{t('Group enabled')}</span>
+                <input
+                  type="checkbox"
+                  className="setting-switch"
+                  aria-label={t('Group enabled')}
+                  checked={provider.enabled}
+                  onChange={(event) => patch({ enabled: event.target.checked })}
+                />
+              </label>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t('Remove group')}
+                disabled={service.groups.length < 2 || saving}
+                onClick={() => {
+                  setDeleteGroup(true);
+                  setDeleteId(provider.id);
+                }}
+              >
+                <Trash2 size={15} />
               </button>
             </div>
             <div className="provider-connection-fields">
@@ -343,10 +522,35 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                   aria-label={t('Provider name')}
                   required
                   maxLength={100}
-                  value={provider.name}
-                  onChange={(e) => patch({ name: e.target.value })}
+                  value={service.name}
+                  onChange={(e) => patchService({ name: e.target.value })}
                 />
               </label>
+              <label className="model-field">
+                <span>{t('Group name')}</span>
+                <input
+                  aria-label={t('Group name')}
+                  required
+                  maxLength={100}
+                  value={provider.service ? provider.name : t('Default group')}
+                  disabled={!!provider.accountGroup}
+                  onChange={(event) =>
+                    patch({ service: providerService(provider), name: event.target.value })
+                  }
+                />
+              </label>
+              {services.length > 1 && (
+                <div className="model-field">
+                  <span>{t('Belongs to provider')}</span>
+                  <AnimatedSelect
+                    label={t('Belongs to provider')}
+                    value={service.id}
+                    disabled={saving || !!provider.accountGroup}
+                    onChange={moveGroup}
+                    options={services.map((item) => ({ value: item.id, label: t(item.name) }))}
+                  />
+                </div>
+              )}
               <label className="model-field">
                 <span>Base URL</span>
                 <input
@@ -760,7 +964,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
             <div className="dialog-heading">
               <div>
                 <h2>{t(editIndex < 0 ? 'Add model' : 'Edit model')}</h2>
-                <p>{provider.name}</p>
+                <p>{providerLabel(provider)}</p>
               </div>
               <button
                 className="icon-button"
@@ -955,13 +1159,19 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
           </form>
         )}
       </Modal>
-      <Modal open={!!deleteId} onClose={() => setDeleteId('')} label={t('Remove provider')}>
+      <Modal
+        open={!!deleteId}
+        onClose={() => setDeleteId('')}
+        label={t(deleteGroup ? 'Remove group' : 'Remove provider')}
+      >
         <div className="dialog-heading">
           <div>
-            <h2>{t('Remove provider')}</h2>
+            <h2>{t(deleteGroup ? 'Remove group' : 'Remove provider')}</h2>
             <p>
               {t(
-                'Remove this connection and its model list? Your conversations stay on this device.',
+                deleteGroup
+                  ? 'Remove this group and its local model settings? Other groups stay available.'
+                  : 'Remove this provider and all its groups? Your conversations stay on this device.',
               )}
             </p>
           </div>
@@ -971,7 +1181,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
             {t('Cancel')}
           </button>
           <button className="button danger" onClick={removeProvider}>
-            {t('Remove provider')}
+            {t(deleteGroup ? 'Remove group' : 'Remove provider')}
           </button>
         </div>
       </Modal>

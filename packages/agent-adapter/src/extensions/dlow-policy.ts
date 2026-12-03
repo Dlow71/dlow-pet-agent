@@ -1,7 +1,7 @@
 import type { ExtensionAPI, InlineExtension, ToolCallEvent, ToolCallEventResult } from '@earendil-works/pi-coding-agent';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { relative, resolve, isAbsolute, sep } from 'node:path';
-import { workspacePath } from '../workspace';
+import { canonicalPath, workspacePath } from '../workspace';
 
 export interface PolicyState {
   systemPrompt: string;
@@ -34,7 +34,7 @@ export function createDlowPolicyExtension(state: PolicyState): InlineExtension {
       if (scope && !scope.unrestricted && ['read', 'write', 'edit', 'ls', 'grep', 'find'].includes(event.toolName)) {
         const path = resolve(scope.root, String(args.path ?? '.'));
         const skillRoot = event.toolName === 'read' ? scope.skillRoots().find(root => {
-          const part = relative(root, path);
+          const part = relative(canonicalPath(root), canonicalPath(path));
           return part !== '..' && !part.startsWith(`..${sep}`) && !isAbsolute(part);
         }) : undefined;
         args.path = await workspacePath(skillRoot ?? scope.root, path);

@@ -57,9 +57,19 @@ export interface ModelConfiguration {
   maxTokensField?: 'max_tokens' | 'max_completion_tokens';
 }
 
+export interface ModelProviderService {
+  id: string;
+  name: string;
+  source?: 'manual' | 'account';
+}
+
+/** A credential-scoped connection group. Its stable ID also identifies the
+ * actual request route; grouping or renaming never changes credential binding. */
 export interface ModelProvider {
   id: string;
   name: string;
+  service?: ModelProviderService;
+  accountGroup?: string;
   enabled: boolean;
   baseUrl: string;
   api: ModelApi;
@@ -71,6 +81,9 @@ export interface ModelProvider {
 export interface ProviderSettings {
   providerId?: string;
   providerName?: string;
+  serviceId?: string;
+  serviceName?: string;
+  groupName?: string;
   enabled?: boolean;
   baseUrl: string;
   model: string;
@@ -292,12 +305,16 @@ export interface McpServerStatusView {
 }
 
 export interface AccountView {
+  browserLogin?: { phase: 'waiting' | 'error'; expiresAt?: number; error?: string };
   agentConnection?: {
     status: 'ready' | 'error';
     suppliers?: number;
+    groups?: number;
+    enabledGroups?: number;
     models?: number;
     model?: string;
     supplier?: string;
+    groupName?: string;
     error?: string;
   };
   status: 'signed_out' | 'saved' | 'signed_in' | 'needs_2fa' | 'error';

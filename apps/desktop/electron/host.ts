@@ -21,6 +21,7 @@ import { Vault, MAX_BYTES, mime } from './vault';
 import { Worker } from './runtime';
 import { Skills } from './skills';
 import { Account, fetchJson, providerUsage } from './account';
+import { providerLabel } from '../../../packages/contracts/src/model-catalog';
 import { assert, id, Serial, text, uuid, errorText, atomicWrite, hash } from './util';
 
 export const HOST_COMMANDS = new Set([
@@ -51,6 +52,8 @@ export const HOST_COMMANDS = new Set([
   'choose_files',
   'open_asset',
   'account_login',
+  'account_browser_login',
+  'account_browser_cancel',
   'account_verify',
   'account_connect',
   'account_refresh',
@@ -695,8 +698,10 @@ export class Host extends EventEmitter {
       return;
     }
     if (name.startsWith('account_')) {
+      if (name === 'account_browser_cancel') { this.account.cancelBrowserLogin(); this.changed(); return; }
       const configuring = [
         'account_login',
+        'account_browser_login',
         'account_verify',
         'account_connect',
         'account_setup_agent',
@@ -711,6 +716,24 @@ export class Host extends EventEmitter {
           try {
             let result;
             switch (name) {
+              case 'account_browser_login':
+                await this.native.dispatch('canvas_clear', {}, owner);
+                result = await this.account.browserLogin(args.baseUrl,
+                  url => this.native.dispatch('open_external_url', { url }, owner),
+                  () => this.changed(),
+                  async () => {
+                    this.pendingChanges++;
+                    try {
+                      await this.serial.run(async () => {
+                        if (this.closed || this.account.view.status !== 'signed_in') return;
+                        try { this.idle(); await this.account.setupAgent(this.settings); }
+                        catch { this.account.view.agentConnection = { status: 'error', error: 'Could not connect account models. Retry the connection.' }; }
+                        this.changed();
+                        await this.native.dispatch('open_window', { kind: 'workbench' }, owner).catch(() => {});
+                      });
+                    } finally { this.pendingChanges--; }
+                  });
+                break;
               case 'account_login':
                 await this.native.dispatch('canvas_clear', {}, owner);
                 result = await this.account.login(args.baseUrl, args.username, args.password);
@@ -1178,7 +1201,7 @@ export class Host extends EventEmitter {
       .map(async provider => {
         const route = provider.id === settings.provider.providerId ? proxy : await this.modelProxy.registerLazy({ ...provider, providerId: provider.id,
           resolveApiKey: () => this.credentials.load({ ...provider, providerId: provider.id, model: provider.models[0].id }) });
-        return { providerId: provider.id, providerName: provider.name, api: provider.api,
+        return { providerId: provider.id, providerName: providerLabel(provider), api: provider.api,
           baseUrl: provider.baseUrl, proxyBaseUrl: route.proxyBaseUrl, models: provider.models };
       }));
     const ids = a.attachmentIds ?? [];
@@ -1267,6 +1290,7 @@ export class Host extends EventEmitter {
     return value;
   }
   close() {
+    this.account.cancelBrowserLogin();
     this.automations.stop();
     this.cancelExtensionUi();
     for (const pending of this.trustRequests.values()) pending.settle(false);

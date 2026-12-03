@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import {
@@ -21,7 +21,7 @@ for (const name of [
   '@earendil-works/pi-tui', '@earendil-works/pi-mcp', '@earendil-works/pi-codemode',
   'playwright-core', 'jiti', 'typebox', 'typebox/value', '@earendil-works/pi-ai/models',
 ]) {
-  assert.ok(fileURLToPath(import.meta.resolve(name)).startsWith(join(resources, 'node_modules')));
+  assert.ok(fileURLToPath(import.meta.resolve(name)).startsWith(join(await realpath(resources), 'node_modules') + sep));
   await import(name);
 }
 assert.equal(typeof createRequire(import.meta.url)('node-pty').spawn, 'function');

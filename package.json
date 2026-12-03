@@ -21,6 +21,7 @@
     "test": "bun test ./packages ./tests",
     "test:electron": "bun scripts/test-electron.ts",
     "test:electron:smoke": "bun scripts/smoke-electron.ts",
+    "test:account:browser": "bun scripts/test-account-browser.ts",
     "runtime:dev": "node --experimental-strip-types packages/agent-adapter/src/server.ts",
     "test:platform": "bun scripts/test-platform.ts"
   },

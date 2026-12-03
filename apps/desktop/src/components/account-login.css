@@ -1,0 +1,87 @@
+.account-browser-signin {
+  padding: 28px 20px 24px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent) 5%, var(--bg-raised)),
+    var(--bg-raised)
+  );
+}
+.account-browser-emblem {
+  position: relative;
+  width: 68px;
+  margin: 0 auto 22px;
+}
+.account-browser-emblem > img {
+  display: block;
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  padding: 9px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgb(0 80 110 / 7%);
+}
+.account-browser-emblem > span {
+  position: absolute;
+  right: -9px;
+  bottom: -7px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 3px solid var(--bg-raised);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.account-browser-signin h3 {
+  margin: 0 0 10px;
+  font-size: 1.24rem;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+.account-browser-signin p {
+  max-width: 380px;
+  margin: 0 auto;
+  line-height: 1.75;
+  font-size: 0.94rem;
+  color: var(--text-muted);
+}
+.account-browser-security {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 18px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.account-browser-server {
+  margin: 14px 0;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+.account-browser-server > summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.account-signin-primary {
+  min-height: 43px;
+  justify-content: center;
+}
+.login-methods {
+  flex-wrap: wrap;
+}
+.login-methods > button {
+  min-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-browser-signin .spin {
+    animation: none;
+  }
+}
+.account-login.browser-preferred > .account-login-intro {
+  display: none;
+}

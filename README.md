@@ -24,6 +24,12 @@
 
 ## v0.4 Electron 预览
 
+**2026-12-03 提示缓存更新**：当前 Mac 工作分支已合并远程 `main` 的 `f020efa`，保留本地账号与分组功能、macOS 兼容修复。类型检查、109 项功能/UI 测试、25 项宿主测试、原生 arm64 `.app` 构建与仓库外应用验证通过；生产缓存命中率尚未实测。详见 [本轮同步与验证](docs/remote-sync-verification-20261203.md)。
+
+**供应商与分组**：模型服务按“供应商 → 分组 → 模型”管理，同一供应商的多个密钥或账号分组集中显示，各组保留独立权限、密钥和模型参数；聊天中可按供应商、分组筛选后选择具体模型。旧配置保留路由与凭据，详见 [实现与验证](docs/provider-groups-20261202.md)。Token 统计当前仅 [调研与规划](docs/token-statistics-plan-20261202.md)。
+
+**2026-12-02 Mac 同步验证**：`origin/main` 的 `93cb1fc` 加本地兼容修复已通过 96 项功能/UI 测试、19 项宿主测试，以及原生 arm64 `.app` 构建、签名校验和仓库外完整应用/Runtime 验证。环境、实际产物与未验证范围见 [远程同步与 macOS 验证](docs/remote-sync-verification-20261202.md)。下文 M4/M5 的 Windows 验收记录保留其原始轮次范围。
+
 **2026-12-02 M5 更新**：新增 `/council`（别名 `/contemplate`）三阶段专家团，支持多模型或单模型多角色、只读实证、交叉辩论、首席裁决及实时进度。多供应商只在实际调用时加载凭据，真实模型密钥留在 Host。
 
 “提醒 → 定时自动任务”提供每日/单次任务、夜间复盘与立即试跑。前台忙时排队，休眠错过的每日执行最多合并补偿一次；应用需保持运行。夜间复盘只接收 Host 提供的脱敏摘要，生成技能默认关闭、待审阅签收；`/learn` 支持审阅并编辑当前对话经验。
@@ -38,7 +44,7 @@ M5 的本机 Windows x64 类型检查、行为测试、原生窗口烟测、NSIS
 
 M4 的本机 Windows x64 验证、审计修复、最终安装包摘要和未验证边界见 [M4 终验与竞赛准备总报告](docs/milestones/m4-final-report.md)。本轮未在 macOS/Linux、其他架构或干净 Windows 虚拟机上复验；未做正式签名、公证、生产发布或自动升级。
 
-Tauri 版本保存在 `codex/tauri-preserved-20261201`，迁移在 `codex/electron-migration` 分支完成。Windows x64 已构建 NSIS 安装包，并对打包后的程序验证真实窗口、Pi 工具链、Word 生成与预览、取消、PTY 终端、提醒和网页隔离。macOS 已配置原生构建与 CI，尚未在本轮实机验收。完整记录见 [Electron 迁移与验收](docs/electron-migration.md)。
+Tauri 版本保存在 `codex/tauri-preserved-20261201`，迁移在 `codex/electron-migration` 分支完成。Windows x64 已构建并验证 NSIS 安装包；macOS Apple Silicon 已在本机完成 DMG / ZIP 构建、签名完整性检查、仓库外及实际安装目录的原生测试，覆盖真实窗口、Pi 工具链、Word 生成与预览、取消、PTY 终端、提醒、网页隔离和重启持久化。见 [Electron 迁移与验收](docs/electron-migration.md) 和 [Mac 本机验证](docs/macos-electron-verification.md)。
 
 预览版使用独立数据目录，不自动导入旧数据或密钥。当前通过重新下载安装包升级；旧 Tauri 更新清单不能用于 Electron。下面列出继承的产品功能，历史平台验证不能替代本轮验证。
 
@@ -109,7 +115,7 @@ bun run dev         # 离线 UI 预览，不连接账户或模型
 bun run desktop:preview
 ```
 
-产物位于 `apps/desktop/release/`：Windows 为 `DLOWAPI Electron Preview-0.4.0-win-x64.exe`，macOS 配置生成 DMG / ZIP。预览数据位于系统应用数据目录的 `com.dlow.pet-agent.electron-preview`，不会读取或修改旧版的对话、提醒和凭据。未签名的开发构建也默认使用此隔离标识。
+产物位于 `apps/desktop/release/`：Windows 为 `DLOWAPI Electron Preview-0.4.0-win-x64.exe`，macOS 生成 DMG / ZIP。打包临时 staging 目录在成功或失败后自动删除；Mac 预览包使用 ad-hoc 临时签名，构建结束验证整个应用签名。预览数据位于系统应用数据目录的 `com.dlow.pet-agent.electron-preview`，不会读取或修改旧版的对话、提醒和凭据。开发预览也默认使用此隔离标识。
 
 `bun run desktop:build` 默认同样构建隔离预览版；只有显式 `bun run desktop:build --release` 且提供签名凭据时才使用正式名称和旧版数据目录。首次打开已有正式数据库前自动创建包含 WAL 的 SQLite 备份。真实旧用户数据与凭据尚未在本轮读取验收，不应仅为试界面使用正式构建。
 

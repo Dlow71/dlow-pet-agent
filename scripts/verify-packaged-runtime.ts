@@ -1,5 +1,6 @@
 import { resolve, join } from 'node:path';
 import { mkdtemp, cp, readFile, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ const source = resolve(process.argv[2] ?? 'apps/desktop/release/win-unpacked/res
 const isolated = await mkdtemp(join(tmpdir(), 'dlow-m5-packaged-runtime-'));
 try {
   const resources = join(isolated, 'runtime');
-  await cp(source, resources, { recursive: true, verbatimSymlinks: true });
+  await cp(source, resources, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
   const info = JSON.parse(await readFile(join(resources, 'runtime-info.json'), 'utf8'));
   assert.equal(info.node, '22.22.0'); assert.equal(info.pi, '1.6.1');
   const catalog = JSON.parse(await readFile(join(resources, 'marketplace/curated.json'), 'utf8'));

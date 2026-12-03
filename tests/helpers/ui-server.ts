@@ -43,6 +43,8 @@ const METHODS = new Set([
   'get_transcript',
   'lease',
   'account_login',
+  'account_browser_login',
+  'account_browser_cancel',
   'account_verify',
   'account_connect',
   'account_refresh',

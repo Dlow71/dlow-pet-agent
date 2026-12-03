@@ -112,7 +112,7 @@ const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method,
     // Rendering fixture only; the real account/credential flow has separate host and live checks.
     state.account = { ...state.account, status: 'signed_in', user: { id: 8, username: 'fixture' },
       wallet: { remainingQuota: 500000, usedQuota: 0, requestCount: 0 },
-      agentConnection: { status: 'ready', suppliers: 2, models: 4, model: 'gpt-6.1-sol', supplier: 'Fixture supplier' } };
+      agentConnection: { status: 'ready', suppliers: 1, groups: 2, models: 4, model: 'gpt-6.1-sol', supplier: 'Fixture provider', groupName: 'Primary' } };
     return state.account;
   }
   if (method === 'refresh_skills') return { skills: state.skills, diagnostics: [] };
@@ -696,7 +696,7 @@ try {
   state.account.status = 'signed_in';
   service.broadcast('host-changed', {});
   await page.getByRole('button', { name: 'Connect models', exact: true }).click();
-  await page.getByText('2 suppliers · 4 models', { exact: true }).waitFor();
+  await page.getByText('1 provider · 2 groups · 4 models', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Start chatting', exact: true }).click();
   await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor();
   assert.equal(await composer.inputValue(), 'Draft preserved while configuring the app');

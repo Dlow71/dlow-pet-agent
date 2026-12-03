@@ -14,7 +14,7 @@ import { createSubagentTool } from './subagents';
 import { inspectSkill, unpackSkill, discoverSkills, loadHostSkills } from './skills';
 import { createInterface } from 'node:readline';
 import { mkdirSync, existsSync } from 'node:fs';
-import { resolve, join, dirname, delimiter } from 'node:path';
+import { resolve, join, dirname, delimiter, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createCapabilities, ManagedBrowser } from '@dlow-pet/capabilities';
@@ -28,6 +28,7 @@ import {
   workspaceGit,
   workspaceInstructions,
   workspacePath,
+  canonicalPath,
   type Workspace,
 } from './workspace';
 import type { ContextCheckpoint } from './context-manager';
@@ -56,8 +57,8 @@ let hostDisconnected = false;
 const agentDir = join(dataDir, 'pi-agent');
 function mergePackageSkills(base: ReturnType<typeof loadHostSkills>, cwd: string, bindings: SkillBinding[]) {
   const host = loadHostSkills(cwd, agentDir, bindings);
-  const packageRoot = join(agentDir, 'packages') + (process.platform === 'win32' ? '\\' : '/');
-  return { skills: [...host.skills, ...base.skills.filter(skill => resolve(skill.filePath).startsWith(packageRoot) && !host.skills.some(s => s.name === skill.name))], diagnostics: [...host.diagnostics, ...base.diagnostics] };
+  const packageRoot = join(canonicalPath(agentDir), 'packages') + sep;
+  return { skills: [...host.skills, ...base.skills.filter(skill => canonicalPath(skill.filePath).startsWith(packageRoot) && !host.skills.some(s => s.name === skill.name))], diagnostics: [...host.diagnostics, ...base.diagnostics] };
 }
 const managers = new Map<string, SessionManager>();
 let cached: { signature: string; session: AgentSession; loader: DefaultResourceLoader; tools: DlowToolState; policy: PolicyState; cache: CacheTelemetryState; skills: { current: SkillBinding[] }; bridge: ExtensionUiBridge; platform: ReturnType<typeof nativePlatform>; cwd: string; trusted: boolean } | undefined;
@@ -504,7 +505,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     const read = createReadTool(cwd, { autoResizeImages: false });
     tools.push({ ...read, execute: async (id, args, signal, update) => {
       const path = resolve(cwd, String((args as any).path));
-      const skill = skillBindings.find(skill => path === join(skill.root, 'SKILL.md') || path.startsWith(skill.root + '/') || path.startsWith(skill.root + '\\'));
+      const skill = skillBindings.find(skill => canonicalPath(path).startsWith(canonicalPath(skill.root) + sep));
       if (!skill)
         throw new Error('Local file tools are disabled; only approved skill files may be read');
       return read.execute(id, { ...(args as any), path: await workspacePath(skill.root, path) }, signal, update);
@@ -521,8 +522,8 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       budgetExceeded = true; return { block: true, terminate: true, reason: 'Tool budget reached' };
     }
     if (event.toolName === 'read') {
-      const path = resolve(cwd, String(event.input.path));
-      const skill = skillBindings.find(skill => path === join(skill.root, 'SKILL.md'));
+      const path = canonicalPath(resolve(cwd, String(event.input.path)));
+      const skill = skillBindings.find(skill => path === canonicalPath(join(skill.root, 'SKILL.md')));
       if (skill) {
         if ((skill.mode === 'manual' || skill.manualOnly) && !String(input.message).startsWith('/skill:' + skill.name))
           return { block: true, reason: 'This skill requires explicit /skill:name selection' };

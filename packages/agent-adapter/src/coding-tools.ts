@@ -1,7 +1,7 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 // Pinned upstream tool factories, without importing Pi's CLI, TUI, auth or extension loader.
 import { createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition, createGrepToolDefinition, createFindToolDefinition, createBashToolDefinition, createPowerShellToolDefinition } from '@earendil-works/pi-coding-agent';
-import { workspacePath, type Workspace } from './workspace';
+import { canonicalPath, workspacePath, type Workspace } from './workspace';
 import { resolve, relative, isAbsolute } from 'node:path';
 
 
@@ -29,7 +29,7 @@ export function createWorkspaceTools(workspace: Workspace, unrestricted = false,
         } else if (!unrestricted) {
           const selected = resolve(workspace.root, String(args.path ?? '.'));
           const skillRoot = name === 'read' ? skillRoots.find(root => {
-            const path = relative(root, selected);
+            const path = relative(canonicalPath(root), canonicalPath(selected));
             return path !== '..' && !path.startsWith('../') && !path.startsWith('..\\') && !isAbsolute(path);
           }) : undefined;
           args.path = await workspacePath(skillRoot ?? workspace.root, selected);

@@ -92,7 +92,7 @@ const categories = [
     label: 'Account',
     group: 'Account',
     icon: UserRound,
-    keywords: ['Password login', 'Account access token', 'Wallet', 'Subscriptions'],
+    keywords: ['Browser login', 'Password login', 'Account access token', 'Wallet', 'Subscriptions'],
   },
 ] as const;
 

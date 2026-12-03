@@ -44,6 +44,10 @@ test('real NSIS updater downloads only on click, falls back to a full HTTP downl
   });
   updater.logger = null;
   (updater as any).httpExecutor = executor;
+  // Exercise the Windows feed on every test host without enabling the updater's
+  // test mode, which changes differential-download failure handling.
+  const providerOptions = (updater as any).createProviderRuntimeOptions.bind(updater);
+  (updater as any).createProviderRuntimeOptions = () => ({ ...providerOptions(), platform: 'win32' });
   const updates = new Updates({ version: '0.4.0', enabled: true, platform: 'win32', mode: 'auto',
     feedUrl: `http://127.0.0.1:${port}/`, allowInsecureLocal: true, updater,
     beforeInstall() { throw new Error('Must not install'); }, changed() {},

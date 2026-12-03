@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Box,
+  Layers,
   Check,
   ChevronRight,
   ChevronDown,
@@ -36,7 +37,13 @@ export function ModelControl({
   onSettings,
 }: {
   options: ModelOption[];
-  providers: { id: string; name: string }[];
+  providers: {
+    id: string;
+    name: string;
+    serviceId?: string;
+    serviceName?: string;
+    groupName?: string;
+  }[];
   value: { provider: string; modelId: string };
   busy: boolean;
   loading: boolean;
@@ -53,7 +60,45 @@ export function ModelControl({
   const providerAnchor = useRef<HTMLButtonElement>(null);
   const providerContent = useRef<HTMLDivElement>(null);
   const [providerOpen, setProviderOpen] = useState(false);
-  const [scope, setScope] = useState('*');
+  const [scopeChoice, setScopeChoice] = useState<string | null>(null);
+  const [groupChoice, setGroupChoice] = useState<string | null>(null);
+  const currentRoute = providers.find((provider) => provider.id === value.provider);
+  const serviceOf = (id: string) => {
+    const provider = providers.find((item) => item.id === id);
+    return provider?.serviceId ?? id;
+  };
+  const currentService = serviceOf(value.provider);
+  const defaultScope =
+    providers.filter((provider) => serviceOf(provider.id) === currentService).length > 1
+      ? currentService
+      : '*';
+  const scope =
+    scopeChoice !== null &&
+    (scopeChoice === '*' || providers.some((provider) => serviceOf(provider.id) === scopeChoice))
+      ? scopeChoice
+      : defaultScope;
+  const groupScope =
+    groupChoice !== null &&
+    (groupChoice === '*' ||
+      providers.some((provider) => provider.id === groupChoice && serviceOf(provider.id) === scope))
+      ? groupChoice
+      : scope !== '*' && scope === currentService
+        ? value.provider
+        : '*';
+  const setScope = (id: string) => {
+    setScopeChoice(id);
+    setGroupChoice(
+      id === '*'
+        ? '*'
+        : (providers.find(
+            (provider) => serviceOf(provider.id) === id && provider.id === value.provider,
+          )?.id ??
+            providers.find((provider) => serviceOf(provider.id) === id)?.id ??
+            '*'),
+    );
+  };
+  const groupChoices = providers.filter((provider) => serviceOf(provider.id) === scope);
+
   const [compact, setCompact] = useState(window.innerWidth <= 760);
   useEffect(() => {
     const owner = anchor.current?.closest('.page-chat');
@@ -69,13 +114,34 @@ export function ModelControl({
     };
   }, []);
   useEffect(() => {
-    setScope((previous) => (previous === '*' ? previous : value.provider));
+    setScopeChoice((previous) =>
+      previous === null || previous === '*' ? previous : serviceOf(value.provider),
+    );
+    setGroupChoice((previous) =>
+      previous === null || previous === '*' ? previous : value.provider,
+    );
   }, [value.provider]);
-  const choices = providers.map((p) => ({
-    ...p,
-    count: options.filter((option) => option.provider === p.id).length,
-  }));
-  const scoped = scope === '*' ? options : options.filter((option) => option.provider === scope);
+  const choices = [...new Set(providers.map((provider) => serviceOf(provider.id)))].map((id) => {
+    const members = providers.filter((provider) => serviceOf(provider.id) === id);
+    return {
+      id,
+      name: members[0].serviceName ?? members[0].name,
+      groups: members.length,
+      count: new Set(
+        options
+          .filter((option) => members.some((member) => member.id === option.provider))
+          .map((option) => option.modelId),
+      ).size,
+    };
+  });
+  const scoped = options.filter(
+    (option) =>
+      (scope === '*' || serviceOf(option.provider) === scope) &&
+      (scope === '*' || groupScope === '*' || option.provider === groupScope),
+  );
+  const differentRoute =
+    scope !== '*' &&
+    (scope !== serviceOf(value.provider) || (groupScope !== '*' && groupScope !== value.provider));
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
@@ -139,7 +205,7 @@ export function ModelControl({
   useEffect(() => {
     if (open && index >= 0)
       document.getElementById(optionId(index))?.scrollIntoView({ block: 'nearest' });
-  }, [open, index, query, scope, providerOpen]);
+  }, [open, index, query, scope, groupScope, providerOpen]);
   return (
     <div className="model-selector is-toolbar desktop-model-control">
       <button
@@ -161,6 +227,9 @@ export function ModelControl({
       >
         {busy ? <LoaderCircle size={14} className="spin" /> : <Cpu size={14} />}
         <span>{current?.name ?? value.modelId}</span>
+        {currentRoute?.groupName &&
+          providers.filter((provider) => serviceOf(provider.id) === serviceOf(value.provider))
+            .length > 1 && <small className="current-model-group">{currentRoute.groupName}</small>}
         <ChevronDown size={12} />
       </button>
       <FloatingPanel
@@ -232,7 +301,13 @@ export function ModelControl({
           >
             <Box size={16} />
             <span>{choices.find((p) => p.id === scope)?.name ?? t('All providers')}</span>
-            <small>{scope === '*' ? providers.length : 'API'}</small>
+            <small>
+              {scope === '*'
+                ? choices.length
+                : groupChoices.length > 1
+                  ? t('{{count}} groups', { count: groupChoices.length })
+                  : 'API'}
+            </small>
             <ChevronRight size={14} />
           </button>
           {providerOpen && compact ? (
@@ -258,6 +333,36 @@ export function ModelControl({
             />
           ) : (
             <>
+              {scope !== '*' && groupChoices.length > 1 && (
+                <div className="model-group-filter" role="group" aria-label={t('Filter groups')}>
+                  <button
+                    type="button"
+                    aria-pressed={groupScope === '*'}
+                    onClick={() => {
+                      setGroupChoice('*');
+                      setQuery('');
+                      setHighlight(0);
+                    }}
+                  >
+                    {t('All groups')}
+                  </button>
+                  {groupChoices.map((group) => (
+                    <button
+                      type="button"
+                      key={group.id}
+                      aria-pressed={groupScope === group.id}
+                      onClick={() => {
+                        setGroupChoice(group.id);
+                        setQuery('');
+                        setHighlight(0);
+                      }}
+                    >
+                      <Layers size={12} />
+                      <span>{group.groupName ?? t('Default group')}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="model-picker-search">
                 <Search size={15} />
                 <input
@@ -363,10 +468,10 @@ export function ModelControl({
           <footer>
             <button
               type="button"
-              disabled={loading || refreshDisabled || (scope !== '*' && scope !== value.provider)}
+              disabled={loading || refreshDisabled || differentRoute}
               onClick={onRefresh}
               title={t(
-                scope !== '*' && scope !== value.provider
+                differentRoute
                   ? 'Choose a model from this provider before refreshing.'
                   : 'Refresh models',
               )}

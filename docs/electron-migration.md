@@ -7,8 +7,8 @@
 | 用途 | 分支 / 提交 |
 | --- | --- |
 | 原 Tauri 版本 | `codex/tauri-preserved-20261201`，提交 `545f837` |
-| Electron 迁移 | `codex/electron-migration` |
-| 原 main | 未移动，仍保留迁移前版本 |
+| 当前产品主线 | `main`，已纳入 Electron 迁移与后续 UI 修复 |
+| Electron 迁移基线 | `codex/electron-migration` |
 
 开始迁移时工作区干净。另有完整源码归档 `F:/dlow-build-tools/electron-migration-backup/source-545f837.tar`，已逐项核对 352 个文件；SHA-256：`a1f763951cf18fdcbffe3f3de8ac654b5061fb553bb72ddb24c5362fa3746ad5`。归档只用于这台开发机，不是构建依赖。
 
@@ -24,7 +24,7 @@
 | 页面预览 | Electron WebContentsView | 隔离会话，无产品 preload，拒绝下载、额外权限和特权协议导航 |
 | 自动化浏览器 | Playwright 1.65.1 / 固定 Chrome for Testing | 沿用现有网页工具与授权模型；按需启动 |
 
-Windows Worker 使用宿主持有的 Job Object，宿主退出或异常终止时清理私有进程树。Unix 配置进程组，并对单独登记的子进程组校验身份；macOS 行为尚待实机验证。
+Windows Worker 使用宿主持有的 Job Object，宿主退出或异常终止时清理私有进程树。Unix 配置进程组，并对单独登记的子进程组校验身份；macOS 本机已通过 Worker 停止/重启、命令取消和原生正常退出检查，完整范围见 [Mac 本机验证](macos-electron-verification.md)。
 
 生产页面使用 `dlow://app` 与 CSP；IPC 校验来源窗口、顶层 frame、命令白名单和参数体积。模型凭据不进入页面存储、命令行或对话。应用包关闭 Electron `RunAsNode`、`NODE_OPTIONS` 和 Node inspect 入口，并启用 ASAR 完整性与仅从 ASAR 加载应用代码。独立 Node 仍按任务权限运行本机工具；该权限不构成操作系统沙箱。
 
@@ -56,6 +56,8 @@ Windows Worker 使用宿主持有的 Job Object，宿主退出或异常终止时
 
 原生 smoke 使用隔离临时数据与本地 HTTP 模型协议夹具。它真正执行 Pi、Office 文件生成与宿主文件库写入，验证的是完整执行链路；没有消耗真实付费模型额度，也不等同于真实模型回答质量或真实账户验收。Computer Use 验证覆盖可用性检测与类型结构，本轮没有声称完成真实模型自主操作桌面。
 
+Mac 补充验证：47 项功能/UI 测试与 14 项宿主测试通过，Apple Silicon DMG / ZIP 构建、包签名校验、仓库外及 DMG 安装后的完整原生测试通过；新增实际退出再启动后的数据持久化验证。修复了 macOS 包内 `spawn-helper` 的执行权限和修改 Electron fuses 后失效的应用签名。Mac 的结果和本机安装位置见 [Mac Electron 本机验证](macos-electron-verification.md)。上表 Windows 结果仍保留其原始轮次范围。
+
 ## 构建与复现
 
 ```sh
@@ -69,7 +71,7 @@ bun run desktop:preview
 bun scripts/smoke-electron.ts --packaged 'apps/desktop/release/win-unpacked/DLOWAPI Electron Preview.exe'
 ```
 
-开发工具固定 Bun 1.3.14、Node 22.22.0。`bun run desktop` 打开原生开发环境；`bun run dev` 只预览离线界面。构建每次使用独立 staging 目录，避免把已移除依赖或旧 UI 文件带入安装包。
+开发工具固定 Bun 1.3.14、Node 22.22.0。`bun run desktop` 打开原生开发环境；`bun run dev` 只预览离线界面。构建每次使用独立 staging 目录，避免把已移除依赖或旧 UI 文件带入安装包；成功或失败后自动删除该临时目录。Mac 预览使用 ad-hoc 临时签名，并运行 `codesign --verify --deep --strict`。
 
 打包时显式复制独立 Worker 的 `node-pty` 和 `playwright-core`，并检查资源清单。验证曾在实际安装目录发现它们被默认依赖收集流程排除；已修复，并将仓库外运行纳入 smoke 脚本，避免仓库中的 `node_modules` 掩盖漏包。
 
@@ -92,10 +94,10 @@ Windows 产物：`apps/desktop/release/DLOWAPI Electron Preview-0.4.0-win-x64.ex
 | 项目 | 状态 |
 | --- | --- |
 | Windows x64 | 本机构建及原生核心链路已验证；界面、全部原生对话框、多屏、干净机器待人工验收 |
-| macOS Apple Silicon | 已实现平台分支、DMG/ZIP 与 CI 配置；本轮没有 Mac 本机或远程 CI 结果 |
+| macOS Apple Silicon | macOS 26.5.1 本机构建 DMG/ZIP、仓库外及安装后完整原生链路已验证；远程 Electron CI 尚未验证 |
 | Intel Mac / Windows ARM64 / Linux | 不在本轮验收范围 |
 | 自动更新 | electron-updater 接口已适配，构建信息强制关闭；当前使用新安装包手动升级 |
-| 正式签名 | 本轮预览包未签名；正式构建要求证书，Mac 还需公证；未发布 |
+| 正式签名 | Windows 预览未签名，Mac 预览使用 ad-hoc 临时签名；正式构建要求证书，Mac 还需公证；未发布 |
 | 发布流水线 | 新矩阵 CI 构建与测试预览包；旧 Tauri 发布工作流已移出本分支，尚未配置新的正式自动发布 |
 | 性能与资源 | 已确认功能行为；未做长期内存、耗电或启动时间基准，不宣称迁移后更快 |
 

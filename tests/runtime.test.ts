@@ -456,11 +456,12 @@ test('provider errors remain failures and path traversal cannot select a transcr
     baseUrl: 'http://127.0.0.1:1/v1',
     model: 'fixture-model',
   });
-  await runtime.until(() => runtime.events.some((event) => event.type === 'run.failed'));
+  // Unavailable transports now exhaust bounded retries before recording failure.
+  await runtime.until(() => runtime.events.some((event) => event.type === 'run.failed'), 20000);
   expect(runtime.events.some((event) => event.type === 'run.completed')).toBe(false);
   const persisted = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8'));
   expect(persisted.requests[requestId].status).toBe('failed');
-});
+}, 25000);
 
 test('a crashed turn is preserved as interrupted and never silently executed again', async () => {
   let calls = 0;

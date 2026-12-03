@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -89,7 +89,7 @@ try {
     assert.equal(await host.projectTrust.decision(project), false);
     await host.projectTrust.set(project, true);
     const after = await host.command('reload_resources'); assert(after.commands.some((c: any) => c.name === 'project-fixture')); assert.equal(readFileSync(marker, 'utf8'), 'trusted');
-    assert.equal(host.store.one('SELECT decision FROM project_trust WHERE root=?', project)?.decision, 1);
+    assert.equal(host.store.one('SELECT decision FROM project_trust WHERE root=?', realpathSync(project))?.decision, 1);
     await host.projectTrust.set(project, false); await host.command('reload_resources');
     assert.equal((await host.command('list_commands')).commands.some((c: any) => c.name === 'project-fixture'), false);
     console.log('Untrusted project code never executes; native persisted trust enables reload; revocation unloads resources');

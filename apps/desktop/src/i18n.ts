@@ -4,6 +4,19 @@ import { modelUiChinese } from './model-ui-translations';
 import { platformUiChinese } from './platform-ui-translations';
 
 const zh: Record<string, string> = {
+  'Browser login': '浏览器登录',
+  'Continue with DLOWAPI': '通过 DLOWAPI 登录',
+  'Your DLOWAPI, ready here.': '你的 DLOWAPI，在此就绪。',
+  'Continue in your browser and bring your account and models into your desktop workspace.': '在浏览器中继续，将你的账号和可用模型接入桌面工作台。',
+  'Complete sign-in in your browser': '请在浏览器中确认登录',
+  'Confirm your account in the browser. We will bring you back when you are connected.': '请在浏览器中确认账号，连接成功后将自动返回应用。',
+  'Your password stays in your browser.': '密码仅在浏览器中输入。',
+  'Waiting for your browser…': '等待浏览器确认…',
+  'Cancel browser sign-in': '取消浏览器登录',
+  'Choose browser sign-in, or use your account password or access token.': '可选择浏览器登录，也可使用账号密码或访问令牌。',
+  'Browser sign-in is unavailable on this server. Use password login.': '当前服务器尚未支持浏览器登录，请使用账号密码登录。',
+  'Browser sign-in did not finish. Try again or use password login.': '浏览器登录未完成，请重试或使用账号密码登录。',
+  'Browser sign-in expired. Try again or use password login.': '浏览器登录已过期，请重试或使用账号密码登录。',
   'Give your ideas more possibilities.': '让想法，多一些可能。',
   'Plan mode': '计划模式',
   'Git checkpoint': 'Git 检查点',

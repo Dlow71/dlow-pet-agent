@@ -5,6 +5,17 @@ import type {
   ReasoningLevel,
   Settings,
 } from '@dlow-pet/contracts';
+import {
+  providerLabel,
+  providerService,
+  providerGroupName,
+} from '../../../packages/contracts/src/model-catalog.ts';
+export {
+  providerLabel,
+  providerService,
+  providerGroupName,
+  providerServices,
+} from '../../../packages/contracts/src/model-catalog.ts';
 
 export const REASONING_LEVELS: ReasoningLevel[] = [
   'off',
@@ -111,7 +122,10 @@ export function selectProviderModel(
   return {
     ...configuration,
     providerId: provider.id,
-    providerName: provider.name,
+    providerName: providerLabel(provider),
+    serviceId: providerService(provider).id,
+    serviceName: providerService(provider).name,
+    groupName: providerGroupName(provider),
     enabled: provider.enabled,
     baseUrl: provider.baseUrl,
     api: provider.api,

@@ -6,6 +6,7 @@ export interface ProviderChoice {
   id: string;
   name: string;
   count: number;
+  groups?: number;
 }
 
 export function ProviderPicker({
@@ -30,7 +31,7 @@ export function ProviderPicker({
   const [highlight, setHighlight] = useState(() =>
     selected === '*' ? 0 : Math.max(0, providers.findIndex((p) => p.id === selected) + 1),
   );
-  const all = {
+  const all: ProviderChoice = {
     id: '*',
     name: t('All providers'),
     count: providers.reduce((n, p) => n + p.count, 0),
@@ -124,7 +125,12 @@ export function ProviderPicker({
             title={p.name}
           >
             {p.id === '*' ? <Layers size={16} /> : <Box size={16} />}
-            <span>{p.name}</span>
+            <span>
+              {p.name}
+              {p.groups != null && p.groups > 1 && (
+                <em>{t('{{count}} groups', { count: p.groups })}</em>
+              )}
+            </span>
             <small>{p.count}</small>
             <span className="provider-choice-check">
               {p.id === selected && <Check size={14} />}

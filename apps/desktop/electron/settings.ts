@@ -6,7 +6,12 @@ import type {
 } from '../../../packages/contracts/src/index';
 import { assert, id, modelUrl, text } from './util';
 import { Store } from './store';
-import { Credentials } from './credentials';
+import { Credentials, credentialBinding } from './credentials';
+import {
+  providerLabel,
+  providerGroupName,
+  providerService,
+} from '../../../packages/contracts/src/model-catalog';
 
 const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 function model(m: any): ModelConfiguration {
@@ -71,7 +76,14 @@ const defaults: Settings = {
   reducedMotion: false,
   language: 'zh',
   activeSkin: 'dlow.white-bear',
-  capabilities: { office: true, browser: true, canvas: true, computer: false, local: true, subagents: true },
+  capabilities: {
+    office: true,
+    browser: true,
+    canvas: true,
+    computer: false,
+    local: true,
+    subagents: true,
+  },
 };
 export class SettingsStore {
   constructor(
@@ -107,8 +119,28 @@ export class SettingsStore {
         enabled: true,
       });
     }
-    for (const p of s.modelProviders)
+    const managed = new Set<string>(JSON.parse(this.store.get('newapi-managed-providers') ?? '[]'));
+    const account = this.store.get('newapi-managed-account');
+    for (const p of s.modelProviders) {
+      // Metadata-only migration: preserve every route ID, endpoint and key slot.
+      if (!p.service && managed.has(p.id) && account && /^[a-f0-9]{64}$/.test(account)) {
+        p.service = {
+          id: `${account.slice(0, 8)}-${account.slice(8, 12)}-${account.slice(12, 16)}-${account.slice(16, 20)}-${account.slice(20, 32)}`,
+          name: 'DLOWAPI',
+          source: 'account',
+        };
+        p.name = p.name.replace(/^DLOWAPI\s*·\s*/, '') || 'Default group';
+      }
       p.hasApiKey = this.credentials.configured(p.baseUrl, p.keyStorage, p.hasApiKey, p.id);
+    }
+    const selected = s.modelProviders.find((p) => p.id === s.provider.providerId);
+    if (selected)
+      Object.assign(s.provider, {
+        providerName: providerLabel(selected),
+        serviceId: providerService(selected).id,
+        serviceName: providerService(selected).name,
+        groupName: providerGroupName(selected),
+      });
     s.provider.hasApiKey =
       s.modelProviders.find((p) => p.id === s.provider.providerId)?.hasApiKey ?? false;
     return s;
@@ -133,6 +165,7 @@ export class SettingsStore {
       'Keep between 1 and 50 providers',
     );
     const seen = new Set<string>();
+    const serviceNames = new Map<string, string>();
     const providers: ModelProvider[] = list.map((p: any) => {
       const pid = p.id === 'legacy' ? 'legacy' : id(p.id);
       assert(!seen.has(pid), 'Duplicate provider ID');
@@ -155,9 +188,30 @@ export class SettingsStore {
       if (pid === active && !models.some((m) => m.id === c.model))
         models.push(model({ ...c, id: c.model }));
       assert(new Set(models.map((m) => m.id)).size === models.length, 'Duplicate model ID');
+      const service =
+        p.service == null
+          ? undefined
+          : {
+              id: p.service.id === 'legacy' ? 'legacy' : id(p.service.id),
+              name: text(p.service.name, 100, 'Provider name'),
+              ...(p.service.source === 'account' || p.service.source === 'manual'
+                ? { source: p.service.source as 'account' | 'manual' }
+                : {}),
+            };
+      const serviceId = service?.id ?? pid,
+        serviceName = service?.name ?? p.name;
+      assert(
+        !serviceNames.has(serviceId) || serviceNames.get(serviceId) === serviceName,
+        'Groups under one provider must share its name',
+      );
+      serviceNames.set(serviceId, serviceName);
       return {
         id: pid,
         name: text(p.name, 100, 'Provider name'),
+        ...(service ? { service } : {}),
+        ...(p.accountGroup == null
+          ? {}
+          : { accountGroup: text(p.accountGroup, 100, 'Account group') }),
         enabled: p.enabled !== false,
         baseUrl: modelUrl(c.baseUrl),
         api,
@@ -193,7 +247,11 @@ export class SettingsStore {
       if (keys[p.id]) await this.credentials.save(p.baseUrl, p.keyStorage, keys[p.id], p.id);
       const known =
         !!keys[p.id] ||
-        !!(old?.hasApiKey && old.baseUrl === p.baseUrl && old.keyStorage === p.keyStorage);
+        !!(
+          old?.hasApiKey &&
+          credentialBinding(old.baseUrl, old.id) === credentialBinding(p.baseUrl, p.id) &&
+          old.keyStorage === p.keyStorage
+        );
       p.hasApiKey = this.credentials.configured(p.baseUrl, p.keyStorage, known, p.id);
     }
     const configuration = model({ ...input.provider, id: input.provider.model });
@@ -205,7 +263,10 @@ export class SettingsStore {
       keyStorage: selected.keyStorage,
       model: modelId,
       providerId: selected.id,
-      providerName: selected.name,
+      providerName: providerLabel(selected),
+      serviceId: providerService(selected).id,
+      serviceName: providerService(selected).name,
+      groupName: providerGroupName(selected),
       enabled: selected.enabled,
       hasApiKey: selected.hasApiKey,
     };
@@ -227,6 +288,20 @@ export class SettingsStore {
       },
     };
     this.store.set('settings', JSON.stringify(s));
+    for (const old of previous.modelProviders ?? []) {
+      const next = providers.find((group) => group.id === old.id);
+      if (
+        old.hasApiKey &&
+        (!next ||
+          credentialBinding(next.baseUrl, next.id) !== credentialBinding(old.baseUrl, old.id) ||
+          next.keyStorage !== old.keyStorage)
+      )
+        await this.credentials.removeProvider({
+          baseUrl: old.baseUrl,
+          keyStorage: old.keyStorage,
+          providerId: old.id,
+        });
+    }
   }
   setMode(mode: string) {
     assert(['default', 'full'].includes(mode), 'Unsupported access mode');

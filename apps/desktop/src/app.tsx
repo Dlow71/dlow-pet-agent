@@ -53,7 +53,7 @@ import { WorkspaceNavigation, ConversationWorkspace } from './components/workspa
 import { ModelControl } from './components/model-control';
 import { ReasoningControl } from './components/reasoning-control';
 import { AccessModeControl } from './components/access-mode-control';
-import { getModelProviders, reasoningLevels, selectProviderModel } from './model-providers';
+import { getModelProviders, reasoningLevels, selectProviderModel, providerService, providerGroupName } from './model-providers';
 import {
   ChatInput,
   useI18n,
@@ -1294,11 +1294,11 @@ function Chat({
               }}
               model={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
               hostModelControl={<ModelControl
-                providers={providerProfiles.filter(p => p.enabled).map(p => ({ id: p.id, name: t(p.name) }))}
+                providers={providerProfiles.filter(p => p.enabled).map(p => ({ id: p.id, name: t(providerService(p).name), serviceId: providerService(p).id, serviceName: t(providerService(p).name), groupName: p.service ? t(providerGroupName(p)) : undefined }))}
                 value={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
                 options={providerProfiles.filter(p => p.enabled).flatMap(p => {
-                  const configured = p.models.map(m => ({ modelId: m.id, name: m.name || m.id, vision: m.vision, provider: p.id, providerName: t(p.name) }));
-                  return p.id === (state.settings.provider.providerId ?? 'legacy') ? [...configured, ...models.filter(id => !p.models.some(m => m.id === id)).map(id => ({ modelId: id, name: id, provider: p.id, providerName: t(p.name) }))] : configured;
+                  const configured = p.models.map(m => ({ modelId: m.id, name: m.name || m.id, vision: m.vision, provider: p.id, providerName: p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name) }));
+                  return p.id === (state.settings.provider.providerId ?? 'legacy') ? [...configured, ...models.filter(id => !p.models.some(m => m.id === id)).map(id => ({ modelId: id, name: id, provider: p.id, providerName: p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name) }))] : configured;
                 })}
                 busy={modelSwitching || reasoningSaving || busy || sending} loading={modelLoading}
                 refreshDisabled={!configured || busy || sending || modelSwitching}

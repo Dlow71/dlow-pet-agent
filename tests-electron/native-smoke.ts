@@ -15,6 +15,9 @@ const require = createRequire(join(desktop, 'package.json'));
 const packagedIndex = process.argv.indexOf('--packaged');
 const executable =
   packagedIndex >= 0 ? resolve(process.argv[packagedIndex + 1]) : require('electron');
+const runtimeResources = packagedIndex >= 0
+  ? resolve(dirname(executable), process.platform === 'darwin' ? '../Resources/runtime' : 'resources/runtime')
+  : resolve('apps/desktop/resources');
 const dataDir = mkdtempSync(join(tmpdir(), 'dlow-electron-native-'));
 mkdirSync(resolve('.local/m4-evidence'), { recursive: true });
 const portServer = createServer();
@@ -142,22 +145,23 @@ const env = { ...process.env, DLOW_PET_DATA_DIR: dataDir };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.DLOW_ELECTRON_DEV;
 const args = [...(packagedIndex >= 0 ? [] : [desktop]), `--remote-debugging-port=${port}`];
-const child = spawn(executable, args, {
-  cwd: root,
-  env,
-  stdio: ['ignore', 'pipe', 'pipe'],
-  windowsHide: true,
-});
-const tree = ownProcessTree(child.pid!);
 let output = '';
-child.stderr.on('data', (b) => {
-  output = (output + b.toString()).slice(-5000);
-});
-child.stdout.on('data', (b) => {
-  output = (output + b.toString()).slice(-5000);
-});
+function launch() {
+  const child = spawn(executable, args, {
+    cwd: root,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+    detached: process.platform !== 'win32',
+  });
+  for (const stream of [child.stderr, child.stdout])
+    stream.on('data', (b) => { output = (output + b.toString()).slice(-5000); });
+  return child;
+}
+let child = launch();
+let tree = ownProcessTree(child.pid!);
 let browser: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
-try {
+async function connect() {
   const end = Date.now() + 25000;
   for (;;) {
     if (child.exitCode !== null)
@@ -169,7 +173,10 @@ try {
     if (Date.now() > end) throw new Error(`Electron startup timed out: ${output}`);
     await new Promise((r) => setTimeout(r, 100));
   }
-  browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  return chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+}
+try {
+  browser = await connect();
   const context = browser.contexts()[0];
   let page = context.pages().find((p) => p.url().startsWith('dlow://app/'));
   if (!page) page = await context.waitForEvent('page');
@@ -180,11 +187,18 @@ try {
   );
   assert.equal(await page.evaluate(() => typeof (window as any).require), 'undefined');
   assert.equal(await page.evaluate(() => typeof (window as any).process), 'undefined');
+  assert.deepEqual(readFileSync(join(runtimeResources, 'icon.png')), readFileSync(resolve('assets/branding/window-icon.png')));
+  assert.deepEqual(readFileSync(join(runtimeResources, 'app-icon.png')), readFileSync(resolve('assets/branding/app-icon.png')));
+  if (process.platform === 'darwin' && packagedIndex >= 0) {
+    const contents = resolve(dirname(executable), '..');
+    const bundleIcon = execFileSync('plutil', ['-extract', 'CFBundleIconFile', 'raw', '-o', '-', join(contents, 'Info.plist')], { encoding: 'utf8' }).trim();
+    assert.deepEqual(readFileSync(join(contents, 'Resources', bundleIcon)), readFileSync(resolve('assets/branding/app-icon.icns')));
+  }
   if (process.platform === 'win32') {
     const iconSource = packagedIndex >= 0
       ? join(dirname(executable), 'resources/runtime/icon.png')
       : resolve('apps/desktop/resources/icon.png');
-    assert.deepEqual(readFileSync(iconSource), readFileSync(resolve('apps/desktop/src-tauri/icons/128x128@2x.png')));
+    assert.deepEqual(readFileSync(iconSource), readFileSync(resolve('assets/branding/window-icon.png')));
     console.log(execFileSync('powershell.exe', [
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('tests/helpers/windows-window-icon.ps1'),
       '-TargetProcessId', String(child.pid), '-SourcePath', iconSource,
@@ -262,15 +276,18 @@ try {
   await reasoning.waitFor();
   await reasoning.evaluate(el => Promise.all(el.closest('.floating-panel')!.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
   const beforeReasoning = (await invoke('get_snapshot')).settings.provider.reasoning;
-  const rangeBox = (await reasoning.boundingBox())!;
   const thumb = await reasoning.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--reason-thumb-size')));
   const rangeMax = Number(await reasoning.getAttribute('max'));
   assert(rangeMax > 0);
-  await page.mouse.move(rangeBox.x + thumb / 2, rangeBox.y + rangeBox.height / 2);
+  // Locator hover waits for layout stability before using native pointer input.
+  await reasoning.hover({ position: { x: thumb / 2, y: (await reasoning.boundingBox())!.height / 2 } });
+  const rangeBox = (await reasoning.boundingBox())!;
   await page.mouse.down();
+  await page.waitForFunction(() => (document.querySelector('.reasoning-content') as HTMLElement)?.dataset.dragging === 'true');
   await page.mouse.move(rangeBox.x + thumb / 2 + (rangeBox.width - thumb) * 0.64, rangeBox.y + rangeBox.height / 2, { steps: 20 });
   const continuous = Number(await reasoning.inputValue());
-  assert(Math.abs(continuous - Math.round(continuous)) > 0.01, 'The native thumb moves continuously between levels');
+  assert(Math.abs(continuous - Math.round(continuous)) > 0.01,
+    `The native thumb moves continuously between levels: ${JSON.stringify({ continuous, rangeMax, rangeBox, actualBox: await reasoning.boundingBox(), thumb, dragging: await reasoning.evaluate(el => (el.closest('.reasoning-content') as HTMLElement)?.dataset.dragging) })}`);
   assert.equal((await invoke('get_snapshot')).settings.provider.reasoning, beforeReasoning, 'Dragging cannot save before release');
   await page.mouse.up();
   const changedReasoning = await waitSnapshot(s => s.settings.provider.reasoning !== beforeReasoning);
@@ -295,7 +312,6 @@ try {
     const state = await waitSnapshot(s => s.run && !['starting', 'running'].includes(s.run.status)); assert.equal(state.run.status, 'completed', state.run.error); assert.equal(state.pendingExtensionUi.length, 0);
   }
   const mcpScript = join(dataDir, 'mcp-server.mjs'); writeFileSync(mcpScript, readFileSync(resolve('tests/fixtures/mcp-server.mjs')));
-  const runtimeResources = packagedIndex >= 0 ? join(dirname(executable), 'resources/runtime') : resolve('apps/desktop/resources');
   await invoke('mcp_config', { action: 'save', server: 'native', config: { command: join(runtimeResources, process.platform === 'win32' ? 'node.exe' : 'node'), args: [mcpScript, mcpMarker, mcpPid], exposure: 'direct' } });
 
   const message = {
@@ -465,7 +481,7 @@ try {
   assert.equal(await page.evaluate(() => (window as any).__terminalSurface === document.querySelector('.terminal-surface')), true);
   await sidePanel.locator('[data-side-tab="start"]').click();
   assert.equal(await startAddress.inputValue(), 'unfinished native draft');
-  await page.screenshot({ path: resolve('.local/side-tabs-windows.png') });
+  await page.screenshot({ path: resolve(`.local/side-tabs-${process.platform}.png`) });
   await sidePanel.locator('[data-side-tab="start"]').press('ArrowLeft');
   await sidePanel.locator('[data-side-tab="browser"][aria-selected="true"]').waitFor();
   assert.equal(await sidePanel.locator('.side-panel-tab').evaluateAll(tabs => tabs.every(tab => {
@@ -499,12 +515,39 @@ try {
     while (alive && Date.now() < deadline) { try { process.kill(pid, 0); await new Promise(r => setTimeout(r, 50)); } catch { alive = false; } }
     assert(!alive, `Owned runtime/MCP process ${pid} must exit with the application`);
   }
+  const callsBeforeRestart = providerCalls;
+  await browser.close().catch(() => {});
+  tree.close();
+  child = launch();
+  tree = ownProcessTree(child.pid!);
+  browser = await connect();
+  const restoredContext = browser.contexts()[0];
+  page = restoredContext.pages().find((p) => p.url().startsWith('dlow://app/'));
+  if (!page) page = await restoredContext.waitForEvent('page');
+  await page.waitForFunction(() => !!(window as any).dlowDesktop && !!document.querySelector('button'));
+  const restored = await invoke('get_snapshot');
+  assert.equal(restored.runtime.state, 'stopped', 'Restart must not automatically run the model');
+  assert.equal(restored.settings.language, 'en');
+  assert.equal(restored.settings.provider.hasApiKey, true);
+  assert(restored.sessions.some((s: any) => s.id === snapshot.activeSessionId));
+  const transcript = await invoke('get_transcript', { sessionId: snapshot.activeSessionId });
+  assert(JSON.stringify(transcript).includes('Verified real bundled browser content.'), 'Committed history must survive restart');
+  assert(restored.reminders.some((r: any) => r.id === reminder.id && r.status === 'pending'));
+  assert(restored.assets.some((a: any) => a.id === artifact.id));
+  assert(JSON.stringify(await invoke('preview_asset', { id: artifact.id })).includes('Real editable output'));
+  assert.equal(providerCalls, callsBeforeRestart, 'Restart must not replay a completed request');
+  await invoke('quit_app').catch(() => {});
+  const restartQuitEnd = Date.now() + 10000;
+  while (child.exitCode === null && Date.now() < restartQuitEnd)
+    await new Promise((r) => setTimeout(r, 50));
+  assert.equal(child.exitCode, 0, output);
   console.log(
     JSON.stringify({
       passed: true,
       packaged: packagedIndex >= 0,
       checks: [
         'real-window',
+        'DLOWAPI-runtime-and-bundle-icons',
         ...(process.platform === 'win32' ? ['native-window-brand-icon-pixels'] : []),
         'offline-five-package-SHA-install-and-hot-reload',
         'non-Git-checkpoint-friendly-commands',
@@ -528,10 +571,13 @@ try {
         'side-tabs-switch-close-and-preserve-state',
         'manual-preview-updates',
         'graceful-quit',
+        'restart-preserves-settings-sessions-reminders-and-artifacts',
       ],
     }),
   );
 } catch (e) {
+  await browser?.contexts()[0]?.pages().find(page => page.url().startsWith('dlow://app/'))
+    ?.screenshot({ path: resolve('.local/electron-native-smoke-failed.png') }).catch(() => {});
   console.error(output);
   throw e;
 } finally {

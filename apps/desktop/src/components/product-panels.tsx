@@ -19,6 +19,8 @@ import type { AccountView, Asset } from '@dlow-pet/contracts';
 import { native, webWorkbench } from '../host';
 import type { Host } from '../use-host';
 import { ImagePreview, isImageAsset } from './image-preview';
+import brand from '../assets/brand.png';
+import './account-login.css';
 
 export function quotaText(
   quota: number,
@@ -245,11 +247,21 @@ export function ApprovalCards({ host }: { host: Host }) {
           <div className="approval-body">
             <h3>{t('This task needs your permission')}</h3>
             <p>{approval.summary}</p>
-            {approval.plugin && <details className="approval-package" open><summary>{t('Review plugin files and code')}</summary>
-              <p>{approval.plugin.compatibility} · {approval.plugin.permissions.map(p => t(p)).join(' · ')}</p>
-              <ul>{approval.plugin.files.map(file => <li key={file}>{file}</li>)}</ul>
-              <pre>{approval.plugin.preview}</pre>
-            </details>}
+            {approval.plugin && (
+              <details className="approval-package" open>
+                <summary>{t('Review plugin files and code')}</summary>
+                <p>
+                  {approval.plugin.compatibility} ·{' '}
+                  {approval.plugin.permissions.map((p) => t(p)).join(' · ')}
+                </p>
+                <ul>
+                  {approval.plugin.files.map((file) => (
+                    <li key={file}>{file}</li>
+                  ))}
+                </ul>
+                <pre>{approval.plugin.preview}</pre>
+              </details>
+            )}
             <small>
               {t(
                 approval.once
@@ -290,7 +302,7 @@ export function ApprovalCards({ host }: { host: Host }) {
 export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void }) {
   const { t, i18n } = useTranslation();
   const view = host.state!.account;
-  const [method, setMethod] = useState<'password' | 'token'>('password');
+  const [method, setMethod] = useState<'browser' | 'password' | 'token'>('browser');
   const [base, setBase] = useState(view.baseUrl || 'https://www.dlowapi.me');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -299,6 +311,16 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const available = native || webWorkbench;
+  const browserLogin = view.browserLogin;
+  const browserWaiting = browserLogin?.phase === 'waiting';
+  useEffect(() => {
+    if (browserLogin?.phase === 'error') setMethod('password');
+  }, [browserLogin?.phase]);
+  const chooseMethod = (next: 'browser' | 'password' | 'token') => {
+    if (browserWaiting && next !== 'browser')
+      void host.act('account_browser_cancel').catch(() => {});
+    setMethod(next);
+  };
   const refresh = async () => {
     setBusy(true);
     try {
@@ -313,6 +335,7 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
     setBusy(true);
     try {
       if (view.status === 'needs_2fa') await host.act('account_verify', { code });
+      else if (method === 'browser') await host.act('account_browser_login', { baseUrl: base });
       else if (method === 'password')
         await host.act('account_login', { baseUrl: base, username, password });
       else
@@ -337,6 +360,18 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
       hour: '2-digit',
       minute: '2-digit',
     }).format(value);
+  const serverField = (
+    <label className="field">
+      {t('Account server')}
+      <input
+        type="url"
+        value={base}
+        required
+        disabled={browserWaiting}
+        onChange={(event) => setBase(event.target.value)}
+      />
+    </label>
+  );
   return (
     <div className="account-panel">
       <div className="page-heading">
@@ -361,23 +396,25 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
           <section className="account-agent-connection" role="status">
             {view.agentConnection?.status === 'ready' ? (
               <>
-                <strong>{t('Ready to chat')}</strong>
+                <strong>{t(view.agentConnection.enabledGroups === 0 ? 'Models connected' : 'Ready to chat')}</strong>
                 <p>
-                  {t('{{suppliers}} suppliers · {{models}} models', {
-                    suppliers: view.agentConnection.suppliers,
-                    models: view.agentConnection.models,
-                  })}
+                  {[
+                    t(view.agentConnection.suppliers === 1 ? '1 provider' : '{{count}} providers', { count: view.agentConnection.suppliers }),
+                    t((view.agentConnection.groups ?? view.agentConnection.suppliers) === 1 ? '1 group' : '{{count}} groups', { count: view.agentConnection.groups ?? view.agentConnection.suppliers }),
+                    t(view.agentConnection.models === 1 ? '1 model' : '{{count}} models', { count: view.agentConnection.models }),
+                  ].join(' · ')}
                 </p>
                 <p>
-                  {view.agentConnection.supplier} · {view.agentConnection.model}
+                  {[view.agentConnection.supplier, view.agentConnection.groupName, view.agentConnection.model].filter(Boolean).join(' · ')}
                 </p>
+                {view.agentConnection.enabledGroups === 0 && <p>{t('All groups are disabled. Enable a group in model settings to chat.')}</p>}
               </>
             ) : (
               <>
                 <strong>{t('Connect account models')}</strong>
                 <p>
                   {t(
-                    'Your available models will appear as suppliers. API keys stay on this device.',
+                    'Your account groups stay together under one provider. Each group keeps its own permissions and models.',
                   )}
                 </p>
               </>
@@ -387,7 +424,7 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
             )}
             <div className="account-connection-actions">
               {view.agentConnection?.status === 'ready' && (
-                <button type="button" className="button primary" disabled={busy} onClick={onChat}>
+                <button type="button" className="button primary" disabled={busy || view.agentConnection.enabledGroups === 0} onClick={onChat}>
                   {t('Start chatting')} <ArrowUpRight size={15} />
                 </button>
               )}
@@ -540,7 +577,9 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
           </section>
         </>
       ) : (
-        <section className="card account-login">
+        <section
+          className={`card account-login${method === 'browser' && view.status !== 'needs_2fa' ? ' browser-preferred' : ''}`}
+        >
           <div className="account-login-intro">
             <span className="setting-icon">
               <LockKeyhole size={23} />
@@ -557,6 +596,14 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
             </div>
           </div>
           <form onSubmit={(event) => void submit(event)}>
+            {browserLogin?.phase === 'error' && (
+              <div className="account-service-error" role="alert">
+                {t(
+                  browserLogin.error ||
+                    'Browser sign-in did not finish. Try again or use password login.',
+                )}
+              </div>
+            )}
             {view.status === 'error' && (
               <div className="account-service-error" role="alert">
                 {view.error}
@@ -580,28 +627,76 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
                 <div className="login-methods">
                   <button
                     type="button"
+                    className={method === 'browser' ? 'selected' : ''}
+                    aria-pressed={method === 'browser'}
+                    disabled={busy}
+                    onClick={() => chooseMethod('browser')}
+                  >
+                    {t('Browser login')}
+                  </button>
+                  <button
+                    type="button"
                     className={method === 'password' ? 'selected' : ''}
-                    onClick={() => setMethod('password')}
+                    aria-pressed={method === 'password'}
+                    disabled={busy}
+                    onClick={() => chooseMethod('password')}
                   >
                     {t('Password login')}
                   </button>
                   <button
                     type="button"
                     className={method === 'token' ? 'selected' : ''}
-                    onClick={() => setMethod('token')}
+                    aria-pressed={method === 'token'}
+                    disabled={busy}
+                    onClick={() => chooseMethod('token')}
                   >
                     {t('Account access token')}
                   </button>
                 </div>
-                <label className="field">
-                  {t('Account server')}
-                  <input
-                    type="url"
-                    value={base}
-                    required
-                    onChange={(event) => setBase(event.target.value)}
-                  />
-                </label>
+                {method === 'browser' ? (
+                  <>
+                    <div
+                      className={`account-browser-signin${browserWaiting ? ' waiting' : ''}`}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <div className="account-browser-emblem">
+                        <img src={brand} alt="DLOWAPI" />
+                        <span>
+                          {browserWaiting ? (
+                            <LoaderCircle size={18} className="spin" />
+                          ) : (
+                            <Globe size={18} />
+                          )}
+                        </span>
+                      </div>
+                      <h3>
+                        {t(
+                          browserWaiting
+                            ? 'Complete sign-in in your browser'
+                            : 'Your DLOWAPI, ready here.',
+                        )}
+                      </h3>
+                      <p>
+                        {t(
+                          browserWaiting
+                            ? 'Confirm your account in the browser. We will bring you back when you are connected.'
+                            : 'Continue in your browser and bring your account and models into your desktop workspace.',
+                        )}
+                      </p>
+                      <span className="account-browser-security">
+                        <ShieldCheck size={14} />
+                        {t('Your password stays in your browser.')}
+                      </span>
+                    </div>
+                    <details className="account-browser-server">
+                      <summary>{t('Account server')}</summary>
+                      {serverField}
+                    </details>
+                  </>
+                ) : (
+                  serverField
+                )}
                 {method === 'password' ? (
                   <>
                     <label className="field">
@@ -624,7 +719,7 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
                       />
                     </label>
                   </>
-                ) : (
+                ) : method === 'token' ? (
                   <>
                     <label className="field">
                       {t('User ID')}
@@ -649,13 +744,40 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
                       <small>{t('Use an account access token, not a model API key.')}</small>
                     </label>
                   </>
-                )}
+                ) : null}
               </>
             )}
-            <button className="button primary" type="submit" disabled={busy || !available}>
-              {busy ? <LoaderCircle size={15} className="spin" /> : <LockKeyhole size={15} />}{' '}
-              {t(view.status === 'needs_2fa' ? 'Verify' : 'Sign in')}
+            <button
+              className="button primary account-signin-primary"
+              type="submit"
+              disabled={busy || !available || browserWaiting}
+            >
+              {busy || browserWaiting ? (
+                <LoaderCircle size={15} className="spin" />
+              ) : method === 'browser' ? (
+                <Globe size={15} />
+              ) : (
+                <LockKeyhole size={15} />
+              )}{' '}
+              {t(
+                view.status === 'needs_2fa'
+                  ? 'Verify'
+                  : browserWaiting
+                    ? 'Waiting for your browser…'
+                    : method === 'browser'
+                      ? 'Continue with DLOWAPI'
+                      : 'Sign in',
+              )}
             </button>
+            {browserWaiting && (
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => void host.act('account_browser_cancel').catch(() => {})}
+              >
+                {t('Cancel browser sign-in')}
+              </button>
+            )}
             {view.status !== 'needs_2fa' && (
               <button
                 className="text-button"
@@ -667,9 +789,7 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
               </button>
             )}
             <small className="account-login-note">
-              {t(
-                'Sites requiring a browser challenge can use an account access token after signing in on their website.',
-              )}
+              {t('Choose browser sign-in, or use your account password or access token.')}
             </small>
           </form>
         </section>

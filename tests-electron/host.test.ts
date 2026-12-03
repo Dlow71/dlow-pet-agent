@@ -25,8 +25,218 @@ import { Vault } from '../apps/desktop/electron/vault';
 import { Worker, workerEnvironment } from '../apps/desktop/electron/runtime';
 import { uuid, atomicWrite } from '../apps/desktop/electron/util';
 import { accountView } from '../apps/desktop/electron/account';
+import { providerServices } from '../packages/contracts/src/model-catalog';
 
 const resources = resolve('apps/desktop/resources');
+
+test('real Host and Pi requests route identical endpoint/model groups to their own credentials', async () => {
+  const root = directory(),
+    system = secrets();
+  const host = new Host(root, resources, 'test', native, new Credentials(root, system.store));
+  const seen: string[] = [];
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const part of req) body += part;
+    assert.equal(JSON.parse(body).model, 'same-model');
+    seen.push(String(req.headers.authorization));
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    chunk(res, { role: 'assistant', content: 'Fixture response from the selected group.' });
+    chunk(res, {}, 'stop');
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const service = { id: uuid(), name: 'Shared gateway', source: 'manual' as const };
+    const baseUrl = `http://127.0.0.1:${(server.address() as any).port}/v1`;
+    const groups = ['Primary', 'Backup'].map((name) => ({
+      id: uuid(),
+      name,
+      service,
+      enabled: true,
+      hasApiKey: false,
+      baseUrl,
+      keyStorage: 'system' as const,
+      api: 'openai-completions' as const,
+      models: [{ id: 'same-model', autoCompact: false }],
+    }));
+    const initial = host.settings.get();
+    await host.settings.save(
+      {
+        ...initial,
+        modelProviders: groups,
+        provider: {
+          ...initial.provider,
+          providerId: groups[0].id,
+          baseUrl,
+          model: 'same-model',
+          autoCompact: false,
+        },
+      },
+      undefined,
+      undefined,
+      { [groups[0].id]: 'FIXTURE_PRIMARY_KEY', [groups[1].id]: 'FIXTURE_BACKUP_KEY' },
+    );
+    const send = async () => {
+      await host.command('send_message', {
+        sessionId: host.snapshot().activeSessionId,
+        requestId: uuid(),
+        message: 'Reply briefly',
+      });
+      await until(() => !host.mainBusy());
+      assert.equal(host.run?.status, 'completed', host.run?.error);
+    };
+    await send();
+    const saved = host.settings.get();
+    await host.settings.save({
+      ...saved,
+      provider: { ...saved.provider, providerId: groups[1].id },
+      modelProviders: saved.modelProviders!.map((group) => ({
+        ...group,
+        service: { ...service, name: 'Renamed gateway' },
+      })),
+    });
+    await send();
+    assert.deepEqual(seen, ['Bearer FIXTURE_PRIMARY_KEY', 'Bearer FIXTURE_BACKUP_KEY']);
+    assert.equal(host.settings.get().provider.providerName, 'Renamed gateway · Backup');
+    assert(!JSON.stringify(host.snapshot()).includes('FIXTURE_PRIMARY_KEY'));
+    assert(!JSON.stringify(host.snapshot()).includes('FIXTURE_BACKUP_KEY'));
+  } finally {
+    host.close();
+    server.closeAllConnections();
+    await new Promise<void>((done) => server.close(() => done()));
+    await new Promise((done) => setTimeout(done, 100));
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('provider groups retain independent credential routes across renaming and remove only their own key', async () => {
+  const root = directory(),
+    system = secrets();
+  const store = new Store(root),
+    credentials = new Credentials(root, system.store),
+    settings = new SettingsStore(store, credentials);
+  try {
+    const initial = settings.get();
+    const service = { id: uuid(), name: 'One service', source: 'manual' as const };
+    const groups = ['Primary', 'Backup'].map((name) => ({
+      id: uuid(),
+      name,
+      service,
+      enabled: true,
+      hasApiKey: false,
+      keyStorage: 'system' as const,
+      api: 'openai-completions' as const,
+      baseUrl: 'https://same-provider.example/v1',
+      models: [{ id: 'same-model' }],
+    }));
+    const active = {
+      ...initial.provider,
+      providerId: groups[0].id,
+      model: 'same-model',
+      baseUrl: groups[0].baseUrl,
+    };
+    await settings.save(
+      { ...initial, provider: active, modelProviders: groups },
+      undefined,
+      undefined,
+      { [groups[0].id]: 'PRIMARY_GROUP_SECRET', [groups[1].id]: 'BACKUP_GROUP_SECRET' },
+    );
+    const saved = settings.get();
+    assert.equal(providerServices(saved.modelProviders!).length, 1);
+    assert.equal(providerServices(saved.modelProviders!)[0].modelCount, 1);
+    const fresh = new Credentials(root, system.store);
+    assert.equal(await fresh.load(saved.provider), 'PRIMARY_GROUP_SECRET');
+    assert.equal(
+      await fresh.load({ ...saved.provider, providerId: groups[1].id }),
+      'BACKUP_GROUP_SECRET',
+    );
+    await settings.save({
+      ...saved,
+      modelProviders: saved.modelProviders!.map((group) => ({
+        ...group,
+        service: { ...service, name: 'Renamed service' },
+      })),
+    });
+    const renamed = settings.get();
+    assert.equal(renamed.provider.providerId, groups[0].id);
+    assert.equal(renamed.provider.providerName, 'Renamed service · Primary');
+    assert.equal(system.values.size, 2, 'Renaming cannot create or migrate credential slots');
+    assert.equal(await credentials.load(renamed.provider), 'PRIMARY_GROUP_SECRET');
+    const canonicalAlias = { ...renamed.provider, baseUrl: 'https://SAME-PROVIDER.example:443/v1' };
+    await settings.save({ ...renamed, provider: canonicalAlias }, undefined, undefined, {
+      [groups[0].id]: 'PRIMARY_REPLACEMENT_SECRET',
+    });
+    assert.equal(
+      await new Credentials(root, system.store).load(canonicalAlias),
+      'PRIMARY_REPLACEMENT_SECRET',
+      'Equivalent endpoint edits cannot delete the replacement key',
+    );
+    await assert.rejects(
+      settings.save({
+        ...renamed,
+        modelProviders: renamed.modelProviders!.map((group, index) =>
+          index ? { ...group, service: { ...service, name: 'Conflicting name' } } : group,
+        ),
+      }),
+      /share its name/,
+    );
+    await settings.save({ ...renamed, modelProviders: [renamed.modelProviders![0]] });
+    assert.equal(await credentials.load(settings.get().provider), 'PRIMARY_REPLACEMENT_SECRET');
+    await assert.rejects(
+      credentials.load({ ...renamed.provider, providerId: groups[1].id }),
+      /Configure your API key/,
+    );
+    assert.equal(system.values.size, 1);
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('legacy imported account connections migrate into one provider without reading or rebinding credentials', () => {
+  const root = directory(),
+    system = secrets();
+  const store = new Store(root),
+    settings = new SettingsStore(store, new Credentials(root, system.store));
+  try {
+    const initial = settings.get();
+    const groups = ['Alpha', 'Beta'].map((name) => ({
+      id: uuid(),
+      name: 'DLOWAPI · ' + name,
+      enabled: true,
+      hasApiKey: true,
+      keyStorage: 'system',
+      api: 'openai-completions',
+      baseUrl: 'https://www.dlowapi.me/v1',
+      models: [{ id: 'same-model' }],
+    }));
+    store.set(
+      'settings',
+      JSON.stringify({
+        ...initial,
+        provider: { ...initial.provider, providerId: groups[0].id, model: 'same-model' },
+        modelProviders: groups,
+      }),
+    );
+    store.set('newapi-managed-account', 'a'.repeat(64));
+    store.set('newapi-managed-providers', JSON.stringify(groups.map((group) => group.id)));
+    const migrated = settings.get();
+    assert.deepEqual(
+      migrated.modelProviders!.map((group) => group.id),
+      groups.map((group) => group.id),
+    );
+    assert.equal(providerServices(migrated.modelProviders!).length, 1);
+    assert.deepEqual(
+      migrated.modelProviders!.map((group) => group.name),
+      ['Alpha', 'Beta'],
+    );
+    assert.equal(migrated.provider.groupName, 'Alpha');
+    assert.equal(system.reads(), 0, 'Catalogue migration must not open the keychain');
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 function directory() {
   return mkdtempSync(join(tmpdir(), 'dlow-electron-test-'));
 }
@@ -72,27 +282,43 @@ test('update network requests leave host commands usable and installation admiss
   const root = directory();
   let releaseDownload!: () => void;
   let downloadStarted = false;
-  const host = new Host(root, resources, '0.4.0', { ...native,
-    async dispatch(name) {
-      if (name === 'download_update') {
-        downloadStarted = true;
-        await new Promise<void>(resolve => { releaseDownload = resolve; });
-        return { phase: 'ready' };
-      }
-      if (name === 'get_update_status') return { phase: 'downloading' };
-      throw new Error('Unexpected native action');
+  const host = new Host(
+    root,
+    resources,
+    '0.4.0',
+    {
+      ...native,
+      async dispatch(name) {
+        if (name === 'download_update') {
+          downloadStarted = true;
+          await new Promise<void>((resolve) => {
+            releaseDownload = resolve;
+          });
+          return { phase: 'ready' };
+        }
+        if (name === 'get_update_status') return { phase: 'downloading' };
+        throw new Error('Unexpected native action');
+      },
     },
-  }, new Credentials(root, secrets().store));
+    new Credentials(root, secrets().store),
+  );
   try {
     const download = host.command('download_update');
     await until(() => downloadStarted);
     // This must finish while the network request is still deliberately held.
     const reminder = await Promise.race([
-      host.command('create_reminder', { title: '下载期间保存', dueAt: Date.now() + 60000, operationId: uuid() }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Download blocked the host')), 1000)),
+      host.command('create_reminder', {
+        title: '下载期间保存',
+        dueAt: Date.now() + 60000,
+        operationId: uuid(),
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Download blocked the host')), 1000),
+      ),
     ]);
     assert.equal(reminder.title, '下载期间保存');
-    releaseDownload(); await download;
+    releaseDownload();
+    await download;
     host.pendingChanges = 1;
     await assert.rejects(host.prepareUpdateInstall(), /Save your settings/);
     assert.equal(host.updating, false);
@@ -102,7 +328,7 @@ test('update network requests leave host commands usable and installation admiss
     host.run = null;
     await host.prepareUpdateInstall();
     assert.equal(host.updating, true);
-    const backups = readdirSync(root).filter(file => file.startsWith('before-update-'));
+    const backups = readdirSync(root).filter((file) => file.startsWith('before-update-'));
     assert.equal(backups.length, 1);
     const backup = new DatabaseSync(join(root, backups[0]));
     assert.equal(backup.prepare('SELECT title FROM reminders').get()!.title, '下载期间保存');
@@ -110,9 +336,14 @@ test('update network requests leave host commands usable and installation admiss
     await assert.rejects(host.command('check_update'), /restarting/);
     assert.equal((await host.command('get_update_status')).phase, 'downloading');
     host.cancelUpdateInstall();
-    await host.command('create_reminder', { title: '失败后仍可保存', dueAt: Date.now() + 60000, operationId: uuid() });
+    await host.command('create_reminder', {
+      title: '失败后仍可保存',
+      dueAt: Date.now() + 60000,
+      operationId: uuid(),
+    });
   } finally {
-    releaseDownload?.(); host.close();
+    releaseDownload?.();
+    host.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

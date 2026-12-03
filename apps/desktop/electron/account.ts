@@ -7,6 +7,13 @@ import type {
 import { Keychain, type SecretStore, Credentials } from './credentials';
 import { accountBase, assert, Serial, text, hash, uuid } from './util';
 import type { SettingsStore } from './settings';
+import { BrowserLogin, browserUnavailable } from './browser-login';
+import {
+  providerServices,
+  providerService,
+  providerGroupName,
+  providerLabel,
+} from '../../../packages/contracts/src/model-catalog';
 type Credential = {
   base_url: string;
   user_id: number;
@@ -119,6 +126,7 @@ export class Account {
   private credential?: Credential;
   private pending?: { base: string; cookies: string; started: number };
   private serial = new Serial();
+  private browserFlow?: BrowserLogin;
   constructor(readonly secrets: SecretStore = new Keychain()) {}
   private async fetchView(c: Credential) {
     accountBase(c.base_url);
@@ -138,15 +146,26 @@ export class Account {
       status.status === 'fulfilled' ? status.value : null,
     );
   }
-  private async finish(c: Credential) {
+  private async finish(c: Credential, current = () => true) {
     const view = await this.fetchView(c);
+    assert(current(), 'Login cancelled');
     await this.secrets.save('newapi-account', JSON.stringify(c));
+    if (!current()) {
+      await this.secrets.remove('newapi-account');
+      throw new Error('Login cancelled');
+    }
     this.credential = c;
     this.view = view;
     this.pending = undefined;
     return view;
   }
-  private async loginRequest(base: string, path: string, payload: unknown, cookie = '') {
+  private async loginRequest(
+    base: string,
+    path: string,
+    payload: unknown,
+    cookie = '',
+    signal?: AbortSignal,
+  ) {
     let response: Response;
     try {
       response = await fetch(`${base}${path}`, {
@@ -154,7 +173,9 @@ export class Account {
         headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
         body: JSON.stringify(payload),
         redirect: 'error',
-        signal: AbortSignal.timeout(12000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(12000)])
+          : AbortSignal.timeout(12000),
       });
     } catch {
       throw new Error('Cannot reach the account login service');
@@ -183,7 +204,70 @@ export class Account {
     }
     return { value: data(result), cookies: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') };
   }
+  cancelBrowserLogin() {
+    this.browserFlow?.cancel();
+    this.browserFlow = undefined;
+    delete this.view.browserLogin;
+  }
+  async browserLogin(
+    baseUrl: string,
+    openExternal: (url: string) => Promise<unknown>,
+    changed: () => void,
+    connected: () => Promise<void>,
+  ) {
+    this.cancelBrowserLogin();
+    const base = accountBase(baseUrl);
+    const fail = (message: string) => {
+      if (this.browserFlow !== flow) return;
+      this.view.browserLogin = { phase: 'error', error: message };
+      changed();
+    };
+    const flow = new BrowserLogin(async ({ code, verifier, redirectUri, signal }) => {
+      await this.serial.run(async () => {
+        assert(this.browserFlow === flow, 'Login cancelled');
+        const { value, cookies } = await this.loginRequest(
+          base,
+          '/api/desktop-auth/token',
+          {
+            client_id: 'dlow-desktop',
+            grant_type: 'authorization_code',
+            code,
+            redirect_uri: redirectUri,
+            code_verifier: verifier,
+          },
+          '',
+          signal,
+        );
+        assert(cookies, 'The service did not issue an account session');
+        await this.finish(
+          { base_url: base, user_id: value.id, cookie: cookies, access_token: null },
+          () => this.browserFlow === flow,
+        );
+      });
+      if (this.browserFlow !== flow) return;
+      changed();
+      await connected();
+      if (this.browserFlow === flow) this.browserFlow = undefined;
+    }, fail);
+    this.browserFlow = flow;
+    this.view = {
+      ...signedOut(),
+      baseUrl: base,
+      browserLogin: { phase: 'waiting', expiresAt: Date.now() + 300000 },
+    };
+    changed();
+    try {
+      await flow.start(base, openExternal);
+    } catch (error) {
+      if (this.browserFlow === flow) {
+        flow.cancel();
+        fail(error instanceof Error ? error.message : browserUnavailable);
+      }
+    }
+    return this.view;
+  }
   login(baseUrl: string, username: string, password: string) {
+    this.cancelBrowserLogin();
     return this.serial.run(async () => {
       const base = accountBase(baseUrl);
       text(username, 200, 'Username');
@@ -226,6 +310,7 @@ export class Account {
     });
   }
   connect(baseUrl: string, userId: number, token: string) {
+    this.cancelBrowserLogin();
     return this.serial.run(async () => {
       assert(Number.isInteger(userId) && userId > 0, 'Enter a valid user ID');
       text(token, 8192, 'Account access token');
@@ -238,6 +323,7 @@ export class Account {
     });
   }
   refresh() {
+    this.cancelBrowserLogin();
     return this.serial.run(async () => {
       if (!this.credential) {
         const saved = await this.secrets.read('newapi-account');
@@ -258,23 +344,24 @@ export class Account {
   async restore(settings: SettingsStore) {
     if (settings.store.get('newapi-session-saved') !== '1') return;
     const saved = await this.secrets.read('newapi-account');
-    if (!saved) return;
+    if (!saved || this.browserFlow || this.view.status === 'signed_in') return;
     await this.refresh();
     const c = this.credential!;
     if (settings.store.get('newapi-managed-account') !== hash(`${c.base_url}\n${c.user_id}`))
       return;
     const ids: string[] = JSON.parse(settings.store.get('newapi-managed-providers') ?? '[]');
     const state = settings.get();
-    const suppliers = state.modelProviders!.filter(
-      (p) => ids.includes(p.id) && p.enabled && p.hasApiKey,
-    );
+    const suppliers = state.modelProviders!.filter((p) => ids.includes(p.id) && p.hasApiKey);
     if (suppliers.length)
       this.view.agentConnection = {
         status: 'ready',
-        suppliers: suppliers.length,
-        models: suppliers.reduce((n, p) => n + p.models.length, 0),
+        suppliers: providerServices(suppliers).length,
+        groups: suppliers.length,
+        enabledGroups: suppliers.filter((group) => group.enabled).length,
+        models: new Set(suppliers.flatMap((p) => p.models.map((m) => m.id))).size,
         model: state.provider.model,
-        supplier: state.provider.providerName,
+        supplier: state.provider.serviceName ?? state.provider.providerName,
+        groupName: state.provider.groupName,
       };
   }
   private async platformCatalogue(): Promise<PlatformCatalog | null> {
@@ -372,7 +459,10 @@ export class Account {
         ...m,
         model: m.id,
         providerId: chosen.id,
-        providerName: chosen.name,
+        providerName: providerLabel(chosen),
+        serviceId: providerService(chosen).id,
+        serviceName: providerService(chosen).name,
+        groupName: providerGroupName(chosen),
         baseUrl: chosen.baseUrl,
         api: chosen.api,
         keyStorage: chosen.keyStorage,
@@ -400,6 +490,7 @@ export class Account {
         }
         const c = this.credential!;
         if (this.view.status !== 'signed_in') this.view = await this.fetchView(c);
+        const reconnecting = settings.store.get('newapi-session-saved') !== '1';
         settings.store.set('newapi-session-saved', '1');
         const identity = hash(`${c.base_url}\n${c.user_id}`);
         if (settings.store.get('newapi-managed-account') !== identity)
@@ -453,6 +544,14 @@ export class Account {
         );
         assert(ordered.length > 0 && ordered.length <= 45, 'No available model suppliers');
         const old = settings.get();
+        const serviceId = `${identity.slice(0, 8)}-${identity.slice(8, 12)}-${identity.slice(12, 16)}-${identity.slice(16, 20)}-${identity.slice(20, 32)}`;
+        const service = {
+          id: serviceId,
+          name:
+            old.modelProviders?.find((p) => p.service?.id === serviceId)?.service?.name ??
+            'DLOWAPI',
+          source: 'account' as const,
+        };
         const imported: ModelProvider[] = [];
         const keys: Record<string, string> = {};
         const tokenIds: Record<string, number> = JSON.parse(
@@ -529,22 +628,21 @@ export class Account {
           }
           assert(Number.isInteger(token?.id) && token.id > 0, 'Cannot create model credentials');
           const prior = old.modelProviders?.find((p) => p.id === pid);
-          if (prior?.hasApiKey && tokenIds[pid] === token.id) {
-            keys[pid] = await settings.credentials.load({
-              ...old.provider,
-              ...prior,
-              providerId: pid,
-            });
-          } else {
+          if (!(
+            prior?.hasApiKey &&
+            tokenIds[pid] === token.id &&
+            prior.baseUrl === c.base_url + '/v1' &&
+            prior.keyStorage === 'system'
+          )) {
             pendingKeys.push({ providerId: pid, tokenId: token.id });
           }
           tokenIds[pid] = token.id;
           imported.push({
             id: pid,
-            name: (
-              'DLOWAPI · ' + String(groups[group].display_name || group).replace(/分组$/, '')
-            ).slice(0, 100),
-            enabled: true,
+            name: String(groups[group].display_name || group).slice(0, 100),
+            service,
+            accountGroup: group,
+            enabled: reconnecting ? true : prior?.enabled !== false,
             baseUrl: c.base_url + '/v1',
             api: 'openai-completions',
             keyStorage: 'system',
@@ -577,8 +675,11 @@ export class Account {
             keys[p.providerId] = key;
           }
         }
-        const usable = imported.filter((p) => p.models.length > 0);
-        assert(usable.length, 'No available models');
+        const available = imported.filter((p) => p.models.length > 0);
+        assert(available.length, 'No available models');
+        const enabled = available.filter((p) => p.enabled);
+        // Syncing the catalogue must also work when the user disabled every group.
+        const usable = enabled.length ? enabled : available;
         const current =
           settings.store.get('newapi-managed-account') === identity &&
           old.provider.enabled !== false &&
@@ -629,34 +730,29 @@ export class Account {
               ...selectedModel,
               model: selectedModel.id,
               providerId: preferred.id,
-              providerName: preferred.name,
+              providerName: providerLabel(preferred),
               baseUrl: preferred.baseUrl,
               api: preferred.api,
               keyStorage: 'system',
-              enabled: true,
+              enabled: preferred.enabled,
             },
           },
           undefined,
           undefined,
           keys,
         );
-        for (const p of old.modelProviders!.filter(
-          (p) => previousIds.includes(p.id) && p.hasApiKey && !imported.some((i) => i.id === p.id),
-        ))
-          await settings.credentials.removeProvider({
-            baseUrl: p.baseUrl,
-            keyStorage: p.keyStorage,
-            providerId: p.id,
-          });
         settings.store.set('newapi-managed-providers', JSON.stringify(imported.map((p) => p.id)));
         settings.store.set('newapi-managed-account', identity);
         settings.store.set('newapi-token-ids', JSON.stringify(tokenIds));
         this.view.agentConnection = {
           status: 'ready',
-          suppliers: imported.length,
-          models: imported.reduce((n, p) => n + p.models.length, 0),
+          suppliers: providerServices(imported).length,
+          groups: imported.length,
+          enabledGroups: imported.filter((group) => group.enabled).length,
+          models: new Set(imported.flatMap((p) => p.models.map((m) => m.id))).size,
           model: selectedModel.id,
-          supplier: preferred.name,
+          supplier: providerService(preferred).name,
+          groupName: providerGroupName(preferred),
         };
         return this.view;
       })
@@ -669,6 +765,7 @@ export class Account {
       });
   }
   logout(settings?: SettingsStore) {
+    this.cancelBrowserLogin();
     return this.serial.run(async () => {
       if (settings) await this.disconnectModels(settings);
       await this.secrets.remove('newapi-account');

@@ -217,6 +217,7 @@ try {
   // Workspace selection still reaches the host from the composer header.
   await page.getByRole('combobox', { name: '对话工作空间' }).click();
   await page.getByRole('option', { name: 'Website', exact: true }).click();
+  await page.getByRole('combobox', { name: '对话工作空间' }).filter({ hasText: 'Website' }).waitFor();
   assert.equal(state.sessions[0].workspace.id, 'web');
   await page.getByRole('button', { name: '让工作台更轻盈', exact: true }).click();
   const group = page.locator('.tool-group');

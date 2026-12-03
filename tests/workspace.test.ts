@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -49,4 +49,19 @@ test('manual source saves detect an external edit and preserve both the disk fil
   expect((await saveWorkspaceFile(root, 'code.ts', 'merged\n', latest.revision)).text).toBe(
     'merged\n',
   );
+});
+
+test('workspace paths accept canonical and aliased roots without allowing escapes or Git metadata', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dlow-workspace-alias-'));
+  const aliases = await mkdtemp(join(tmpdir(), 'dlow-workspace-links-'));
+  roots.push(aliases, root);
+  const alias = join(aliases, 'project');
+  await symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const canonical = await realpath(root);
+  await mkdir(join(root, '.git'));
+  await writeFile(join(root, 'code.ts'), 'actual');
+  expect(await workspacePath(canonical, join(alias, 'code.ts'))).toBe(join(canonical, 'code.ts'));
+  expect(await workspacePath(alias, join(canonical, 'new/deep/file.ts'))).toBe(join(canonical, 'new/deep/file.ts'));
+  await expect(workspacePath(canonical, join(alias, '.git/config'))).rejects.toThrow();
+  await expect(workspacePath(alias, join(aliases, 'outside.ts'))).rejects.toThrow();
 });
