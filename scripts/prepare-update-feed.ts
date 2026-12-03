@@ -152,11 +152,11 @@ export async function prepareUpdateFeed(options: PrepareFeedOptions): Promise<Pr
   const escapedVersion = options.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   function officialArtifacts(extension: 'exe' | 'zip' | 'dmg'): string[] {
     const os = extension === 'exe' ? 'win' : 'mac';
-    const pattern = new RegExp(`^DLOWAPI-${escapedVersion}-${os}-(?:x64|arm64|ia32|universal)\\.${extension}$`);
+    const pattern = new RegExp(`^(?:Waven|DLOWAPI)-${escapedVersion}-${os}-(?:x64|arm64|ia32|universal)\\.${extension}$`);
     const candidates = entries.filter(name => name.endsWith(`.${extension}`) && matchesVersion(name, options.version));
     const official = candidates.filter(name => pattern.test(name)).sort();
     if (candidates.length && !official.length) {
-      throw new Error(`No official DLOWAPI ${os} installer found. Preview or unknown installers cannot be published: ${candidates.join(', ')}`);
+      throw new Error(`No official Waven ${os} installer found. Preview or unknown installers cannot be published: ${candidates.join(', ')}`);
     }
     return official;
   }

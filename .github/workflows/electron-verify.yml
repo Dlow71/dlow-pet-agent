@@ -41,13 +41,13 @@ jobs:
       - run: bun run desktop:preview
       - name: Verify packaged Windows application
         if: runner.os == 'Windows'
-        run: bun scripts/smoke-electron.ts --packaged 'apps/desktop/release/win-unpacked/DLOWAPI Electron Preview.exe'
+        run: bun scripts/smoke-electron.ts --packaged 'apps/desktop/release/win-unpacked/Waven Preview.exe'
       - name: Verify packaged macOS application
         if: runner.os == 'macOS'
         run: |
           app_dir=mac
           if [ "$(node -p 'process.arch')" = arm64 ]; then app_dir=mac-arm64; fi
-          bun scripts/smoke-electron.ts --packaged "apps/desktop/release/$app_dir/DLOWAPI Electron Preview.app/Contents/MacOS/DLOWAPI Electron Preview"
+          bun scripts/smoke-electron.ts --packaged "apps/desktop/release/$app_dir/Waven Preview.app/Contents/MacOS/Waven Preview"
       - uses: actions/upload-artifact@v4
         with:
           name: electron-preview-${{ matrix.platform }}

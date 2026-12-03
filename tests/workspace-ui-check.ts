@@ -356,7 +356,7 @@ try {
   assert.equal(await page.locator('.chat-welcome img').count(), 0);
   assert.equal(
     await page.getByRole('textbox', { name: 'Message', exact: true }).getAttribute('placeholder'),
-    'Message DLOWAPI…',
+    'Message Waven…',
   );
   assert.equal(await page.locator('canvas').count(), 0);
   await page.getByRole('button', { name: 'More tools', exact: true }).click();

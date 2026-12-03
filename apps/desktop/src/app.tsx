@@ -142,7 +142,7 @@ export function App() {
     return (
       <div className="loading">
         <LoaderCircle className="spin" />
-        {host.error || 'DLOWAPI'}
+        {host.error || 'Waven'}
       </div>
     );
   return (
@@ -368,7 +368,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             <div className="session-pane">
               <div className="sidebar-brand-header">
                 <img className="sidebar-brand-logo" src={brandLogoUrl} alt="" aria-hidden="true" />
-                <span className="sidebar-brand-name">DLOWAPI</span>
+                <span className="sidebar-brand-name">Waven</span>
+                <span className="sidebar-brand-byline">by DlowAPI</span>
               </div>
               <WorkspaceNavigation
                 shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
@@ -423,8 +424,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               {!panel && <UpdateBadge busy={busy} />}
               {panel ? (
                 <>
-                  <img className="tiny-brand" src="/brand.png" alt="DLOWAPI" />
-                  <strong>DLOWAPI</strong>
+                  <img className="tiny-brand" src="/brand.png" alt="Waven" />
+                  <strong>Waven</strong>
                 </>
               ) : tab === 'chat' ? (
                 <>
@@ -463,7 +464,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <div className="page-intro">
                   <div className="eyebrow">
                     <span className="small-line" />
-                    {t('LOCAL FIRST · DLOWAPI')}
+                    {t('LOCAL FIRST · WAVEN')}
                   </div>
                   <h1>
                     {t('From an idea.')}
@@ -490,10 +491,10 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <div className="overview-grid">
                   <section className="workspace-intro-card">
                     <div className="card-topline">
-                      <span className="eyebrow">DLOWAPI</span>
+                      <span className="eyebrow">Waven <span className="brand-byline">by DlowAPI</span></span>
                       <span className="soft-label">{t('Local workspace')}</span>
                     </div>
-                    <img className="overview-brand" src="/brand.png" alt="DLOWAPI" />
+                    <img className="overview-brand" src="/brand.png" alt="Waven" />
                     <h2>{t('One workspace for your next step.')}</h2>
                     <p>{t('Conversations, project files and tools, connected in one place.')}</p>
                     <button className="button" onClick={() => navigate('workspace')}>
@@ -1103,10 +1104,6 @@ function Chat({
       <div className="message-list" aria-live="polite">
         {!session?.messages.length && (
           <div className="chat-welcome">
-            <div className="welcome-eyebrow" aria-hidden="true">
-              <Sparkles size={11} />
-              <span>STAY CURIOUS</span>
-            </div>
             <h1>{t(welcomeHeadline)}</h1>
             <p>{t('Explore a project, work with documents, or ask a question.')}</p>
             <div className="welcome-mode-dial" role="group" aria-label={t('Work modes')}>
@@ -1237,7 +1234,7 @@ function Chat({
                   onRefresh={() => void loadModels()} onSettings={() => openSettings('model')} />
               </>}
               ariaLabel={t('Message')}
-              placeholder={t('Message DLOWAPI…')}
+              placeholder={t('Message Waven…')}
               draftKey={draftKey}
               cwd={workspace?.root ?? null}
               onLoadFileIndex={loadFiles}

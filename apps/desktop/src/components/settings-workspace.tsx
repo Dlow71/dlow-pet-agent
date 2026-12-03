@@ -195,7 +195,7 @@ export function SettingsWorkspace({
         </nav>
         <div className="settings-navigation-footer">
           <img src="/brand.png" alt="" />
-          <span>DLOWAPI</span>
+          <span>Waven</span>
           <small>v{host.state?.appVersion ?? '0.3.0'}</small>
         </div>
       </aside>

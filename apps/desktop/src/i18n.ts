@@ -314,7 +314,7 @@ const zh: Record<string, string> = {
   'Auto-compaction off': '自动压缩已关闭',
   'Auto-compaction on': '自动压缩已开启',
   'Your AI workspace': '你的 AI 工作台',
-  'LOCAL FIRST · DLOWAPI': '本地优先 · DLOWAPI',
+  'LOCAL FIRST · WAVEN': '本地优先 · WAVEN',
   'From an idea.': '从一个想法，',
   'To getting it done.': '到真正完成。',
   'Ask a question, work on a project, or turn your files into something useful.':
@@ -326,7 +326,7 @@ const zh: Record<string, string> = {
   'Add a reminder. Get notified when it is time.': '添加一条提醒，到时收到通知。',
   'Select up to four files, 8 MiB each, then describe what to change.':
     '一次最多选择 4 个文件，每个不超过 8 MiB，再说明想如何处理。',
-  'Message DLOWAPI…': '向 DLOWAPI 提问…',
+  'Message Waven…': '向 Waven 提问…',
   'Make room for your focus.': '让专注更舒适。',
   'Choose a theme that feels comfortable for your work.': '选择适合你的界面主题。',
   'Reduce interface animation. Reminders stay active.': '减少界面动画，提醒继续正常运行。',

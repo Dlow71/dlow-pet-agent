@@ -126,7 +126,8 @@ if (mode === 'dev') {
         {
           name: 'dlowapi-desktop',
           version: source.version,
-          description: 'DLOWAPI AI 工作台',
+          productName: 'Waven',
+          description: 'Waven AI 工作台',
           author: 'DLOWAPI',
           private: true,
           type: 'module',
@@ -158,7 +159,7 @@ if (mode === 'dev') {
         : null;
     const configuration = {
       appId: preview ? 'com.dlow.pet-agent.electron-preview' : 'com.dlow.pet-agent',
-      productName: preview ? 'DLOWAPI Electron Preview' : 'DLOWAPI',
+      productName: preview ? 'Waven Preview' : 'Waven',
       electronVersion: source.devDependencies.electron,
       electronDist: resolve(electronPackage, 'dist'),
       directories: { app: staging, output: outputDir },

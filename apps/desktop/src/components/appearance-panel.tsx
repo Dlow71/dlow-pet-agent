@@ -285,7 +285,7 @@ export function AppearancePanel({ host }: { host: Host }) {
           <div className="preview-caption">{t('Live preview')}</div>
           <p>{t('A clearer space for your next idea.')}</p>
           <span>{t('Ask a question, explore a project, or write something new.')}</span>
-          <code>const idea = 'Hello, DLOWAPI';</code>
+          <code>const idea = 'Hello, Waven';</code>
         </div>
         <div className="appearance-footer">
           <p role="status">

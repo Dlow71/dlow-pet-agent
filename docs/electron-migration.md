@@ -68,14 +68,14 @@ bun run test
 bun run test:electron
 bun run test:electron:smoke
 bun run desktop:preview
-bun scripts/smoke-electron.ts --packaged 'apps/desktop/release/win-unpacked/DLOWAPI Electron Preview.exe'
+bun scripts/smoke-electron.ts --packaged 'apps/desktop/release/win-unpacked/Waven Preview.exe'
 ```
 
 开发工具固定 Bun 1.3.14、Node 22.22.0。`bun run desktop` 打开原生开发环境；`bun run dev` 只预览离线界面。构建每次使用独立 staging 目录，避免把已移除依赖或旧 UI 文件带入安装包；成功或失败后自动删除该临时目录。Mac 预览使用 ad-hoc 临时签名，并运行 `codesign --verify --deep --strict`。
 
 打包时显式复制独立 Worker 的 `node-pty` 和 `playwright-core`，并检查资源清单。验证曾在实际安装目录发现它们被默认依赖收集流程排除；已修复，并将仓库外运行纳入 smoke 脚本，避免仓库中的 `node_modules` 掩盖漏包。
 
-Windows 产物：`apps/desktop/release/DLOWAPI Electron Preview-0.4.0-win-x64.exe`。直接运行的目录是 `apps/desktop/release/win-unpacked/`。macOS 配置输出 DMG / ZIP；必须在 macOS 上分别构建、签名和验证，不存在一个同时安装到 Windows 与 macOS 的二进制包。
+Windows 产物：`apps/desktop/release/Waven Preview-0.4.0-win-x64.exe`。直接运行的目录是 `apps/desktop/release/win-unpacked/`。macOS 配置输出 DMG / ZIP；必须在 macOS 上分别构建、签名和验证，不存在一个同时安装到 Windows 与 macOS 的二进制包。
 
 ## Windows 包体实测
 
