@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { chromium } from '../packages/capabilities/node_modules/playwright-core/index.mjs';
 import { WorkbenchServer } from './helpers/ui-server.ts';
+import { openSettings } from './helpers/navigation.ts';
 import { resolveModelRules } from '../packages/contracts/src/model-rules.ts';
 import { selectProviderModel } from '../apps/desktop/src/model-providers.ts';
 
@@ -84,7 +85,7 @@ try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(await service.open());
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('button', { name: 'Model service', exact: true }).click();
   await page.getByRole('button', { name: 'Add provider', exact: true }).first().click();
   const gallery = page.getByRole('dialog', { name: 'Add provider', exact: true });
