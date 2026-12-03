@@ -12,13 +12,13 @@
   left: 0;
   z-index: 50;
   width: 264px;
-  height: 52px;
+  height: 44px;
   background: transparent;
   -webkit-app-region: drag;
   user-select: none;
 }
 [data-native-chrome='mac'] .app-shell > .sidebar {
-  padding-top: 56px;
+  padding-top: 44px;
 }
 [data-native-chrome='mac'] .app-shell > .workspace,
 [data-native-chrome='mac'] .settings-main {

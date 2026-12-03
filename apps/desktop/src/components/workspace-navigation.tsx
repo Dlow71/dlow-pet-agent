@@ -7,6 +7,8 @@ import {
   ChevronDown,
   Folder,
   FolderPlus,
+  List,
+  ListTree,
   MessageCircle,
   Plus,
   SquarePen,
@@ -46,6 +48,13 @@ export function WorkspaceNavigation({
       ),
   );
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchToggle = useRef<HTMLButtonElement>(null);
+  const [grouped, setGrouped] = useState(() => {
+    try { return localStorage.getItem('dlow-sidebar-grouping') === 'workspaces'; } catch { return false; }
+  });
+  useEffect(() => { if (searchOpen) search.current?.focus(); }, [searchOpen]);
+  const groups = grouped ? [...workspaces, null] : [undefined];
   const search = useRef<HTMLInputElement>(null);
   const term = query.trim().toLocaleLowerCase();
   const [creating, setCreating] = useState(false);
@@ -77,8 +86,8 @@ export function WorkspaceNavigation({
   }, [state.activeSessionId, active?.workspace?.id]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && search.current?.getClientRects().length) {
-        event.preventDefault(); search.current.focus(); return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); setSearchOpen(true); search.current?.focus(); return;
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') {
         event.preventDefault();
@@ -154,6 +163,7 @@ export function WorkspaceNavigation({
     try {
       const workspace = await host.act<Workspace>('choose_workspace', { sessionId: null });
       if (workspace) {
+        setGrouped(true);
         await host.act('create_session', { workspaceId: workspace.id });
         setDialog(false);
         onConversation();
@@ -166,7 +176,7 @@ export function WorkspaceNavigation({
   };
   return (
     <div className="workspace-navigation">
-      <button
+      <div className="sidebar-actions"><button
         className="new-chat"
         aria-label={t('New conversation')}
         onClick={() => {
@@ -175,16 +185,18 @@ export function WorkspaceNavigation({
         }}
       >
         <SquarePen size={18} strokeWidth={1.7} />
-        {t('New conversation')}
+        {t('New chat')}
         <span aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ N' : 'Ctrl N'}</span>
       </button>
-      {shortcuts}
-      <label className="session-search"><Search size={14}/><input ref={search} type="search" aria-label={t('Search conversations')}
-        placeholder={t('Search conversations')} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query) { setQuery(''); event.stopPropagation(); } }}/>
+      <button ref={searchToggle} type="button" className="sidebar-search-toggle icon-button" aria-label={t('Search conversations')} title={t('Search conversations')} aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); if (searchOpen) setQuery(''); }}><Search size={18} /></button></div>
+      {searchOpen && <label className="session-search"><Search size={14}/><input ref={search} type="search" aria-label={t('Search conversations')}
+        placeholder={t('Search conversations')} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); setSearchOpen(false); searchToggle.current?.focus(); event.stopPropagation(); } }}/>
         {!query && <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>}
-      </label>
+      </label>}
+      {shortcuts}
       <div className="project-list-heading">
-        <span>{t('Workspaces')}</span>
+        <span>{t(grouped ? 'Workspaces' : 'Recent conversations')}</span>
+        <div><button type="button" className="icon-button" aria-label={t('Group conversations by workspace')} aria-pressed={grouped} title={t('Group conversations by workspace')} onClick={() => { const value = !grouped; setGrouped(value); try { localStorage.setItem('dlow-sidebar-grouping', value ? 'workspaces' : 'recent'); } catch { /* Keep the current view without storage. */ } }}>{grouped ? <List size={15} /> : <ListTree size={15} />}</button>
         <button
           className="icon-button"
           aria-label={t('Add workspace')}
@@ -194,25 +206,26 @@ export function WorkspaceNavigation({
         >
           <FolderPlus size={16} />
         </button>
+        </div>
       </div>
       <div className="project-groups">
         {term && !state.sessions.some(session => !session.isDraft && (session.title.toLocaleLowerCase().includes(term) || (session.workspace?.name ?? t('Personal conversations')).toLocaleLowerCase().includes(term))) && <p className="session-search-empty">{t('No matching conversations')}</p>}
-        {[...workspaces, null].map((workspace) => {
-          const id = workspace?.id ?? 'general';
+        {groups.map((workspace) => {
+          const id = workspace === undefined ? 'recent' : workspace?.id ?? 'general';
           const sessions = state.sessions.filter((session) => !session.isDraft && (
-            workspace ? session.workspace?.id === workspace.id : !session.workspace
+            workspace === undefined || (workspace ? session.workspace?.id === workspace.id : !session.workspace)
           ));
-          const name = workspace?.name ?? t('Personal conversations');
-          const matches = sessions.filter(session => !term || name.toLocaleLowerCase().includes(term) || session.title.toLocaleLowerCase().includes(term));
+          const name = workspace === undefined ? t('Recent conversations') : workspace?.name ?? t('Personal conversations');
+          const matches = sessions.filter(session => !term || name.toLocaleLowerCase().includes(term) || (session.workspace?.name ?? '').toLocaleLowerCase().includes(term) || session.title.toLocaleLowerCase().includes(term)).sort((a,b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
           if (term && !matches.length) return null;
-          const expanded = !!term || !collapsed.has(id);
+          const expanded = workspace === undefined || !!term || !collapsed.has(id);
           return (
             <section
               className={`project-group ${active?.workspace?.id === workspace?.id ? 'current' : ''}`}
               key={id}
               data-workspace-id={id}
             >
-              <div className="project-group-heading">
+              {workspace !== undefined && <div className="project-group-heading">
                 <button
                   className="project-disclosure"
                   aria-expanded={expanded}
@@ -242,9 +255,9 @@ export function WorkspaceNavigation({
                 >
                   <Plus size={14} />
                 </button>
-              </div>
+              </div>}
               {expanded && (
-                <div className="project-conversations">
+                <div className={`project-conversations ${workspace === undefined ? 'flat' : ''}`}>
                   {matches.map((session) => (
                     <div
                       className={`conversation-row ${session.id === state.activeSessionId ? 'selected' : ''}`}
@@ -252,6 +265,8 @@ export function WorkspaceNavigation({
                     >
                       <button
                         className={`project-conversation ${session.id === state.activeSessionId ? 'selected' : ''}`}
+                        aria-label={session.title || t('New conversation')}
+                        aria-description={workspace === undefined ? session.workspace?.name : undefined}
                         aria-current={session.id === state.activeSessionId ? 'page' : undefined}
                         title={session.title || t('New conversation')}
                         onClick={() => {
@@ -261,7 +276,7 @@ export function WorkspaceNavigation({
                             .catch(() => {});
                         }}
                       >
-                        <span>{session.title || t('New conversation')}</span>
+                        <span>{session.title || t('New conversation')}{workspace === undefined && session.workspace && <small className="recent-workspace-label">{session.workspace.name}</small>}</span>
                         {state.run?.sessionId === session.id && busy && (
                           <span className="conversation-running-indicator" aria-hidden="true">
                             <svg

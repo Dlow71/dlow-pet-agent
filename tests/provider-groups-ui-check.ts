@@ -138,6 +138,7 @@ try {
     'The chosen group owns its own model configuration',
   );
   assert.equal(saves.length, 1);
+  await page.getByRole('button', { name: 'More tools', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Model service', exact: true }).click();
   assert.equal(await page.locator('.provider-item').count(), 2);

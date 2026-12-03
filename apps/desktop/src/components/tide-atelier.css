@@ -262,7 +262,7 @@ html.dark .session-pane .conversation-row.selected {
   color: var(--text);
 }
 
-/* 4. Upper-Right Transparent Morning Sunlight Caustic (Welcome State Only) */
+/* 4. Persistent Morning Sunlight and Conversation Backdrop */
 .chat-layout {
   overflow: hidden;
 }
@@ -275,69 +275,25 @@ html.dark .session-pane .conversation-row.selected {
   opacity: 1;
   transition: opacity 420ms var(--ease-out);
 }
-.morning-light.dimmed {
-  opacity: 0;
-}
+
 .morning-light::before {
   content: '';
   position: absolute;
   inset: 0;
   background: var(--light-sun), var(--light-sky);
 }
-/* Default Sunlit Ocean Caustic & Custom Canvas Backdrop (Light Welcome State Only) */
+/* The backdrop is independent of conversation state and follows the saved opacity. */
 .canvas-backdrop {
   position: absolute;
   inset: 0;
   background-image: var(--canvas-backdrop-image, none);
   background-size: cover;
   background-position: center bottom;
-  opacity: 1;
-  transition: opacity 380ms var(--ease-out);
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0.06) 45%,
-    rgba(0, 0, 0, 0.52) 100%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0.06) 45%,
-    rgba(0, 0, 0, 0.52) 100%
-  );
+  opacity: var(--canvas-backdrop-opacity, 0.52);
+  transition: opacity 160ms var(--ease-out);
 }
-:root[data-backdrop-strength='soft'] .canvas-backdrop {
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0.03) 50%,
-    rgba(0, 0, 0, 0.34) 100%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0.03) 50%,
-    rgba(0, 0, 0, 0.34) 100%
-  );
-}
-:root[data-backdrop-strength='vivid'] .canvas-backdrop {
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0.12) 40%,
-    rgba(0, 0, 0, 0.68) 100%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0.12) 40%,
-    rgba(0, 0, 0, 0.68) 100%
-  );
-}
-html.dark .canvas-backdrop,
-:root[data-backdrop='none'] .canvas-backdrop {
-  opacity: 0;
-}
+html.dark .canvas-backdrop { filter: brightness(0.35) saturate(0.65); }
+:root[data-backdrop='none'] .canvas-backdrop { opacity: 0; }
 .sun-ray {
   position: absolute;
   top: -120px;

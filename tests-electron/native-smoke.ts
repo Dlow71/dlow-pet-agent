@@ -237,6 +237,7 @@ try {
   }
   const snapshot = await invoke('get_snapshot');
   const chinese = snapshot.settings.language === 'zh';
+  await page.getByRole('button', { name: chinese ? '更多工具' : 'More tools', exact: true }).click();
   await page.getByRole('button', { name: chinese ? '插件广场' : 'Plugins', exact: true }).click();
   await page.getByRole('heading', { name: chinese ? '让想法，多一些可能。' : 'Give your ideas more possibilities.', exact: true }).waitFor();
   await page.getByText('dlow-plan-mode', { exact: true }).waitFor();

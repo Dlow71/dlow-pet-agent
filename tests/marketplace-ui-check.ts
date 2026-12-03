@@ -30,7 +30,8 @@ const browser = await chromium.launch({ executablePath: join(resources, 'browser
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' }); page.setDefaultTimeout(8000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message)); page.on('dialog', dialog => dialog.accept());
-  await page.goto(await service.open()); await page.getByRole('button', { name: 'Plugins', exact: true }).click();
+  await page.goto(await service.open()); await page.getByRole('button', { name: 'More tools', exact: true }).click();
+  await page.getByRole('button', { name: 'Plugins', exact: true }).click();
   await page.getByRole('heading', { name: 'Give your ideas more possibilities.', exact: true }).waitFor();
   assert.equal(await page.locator('.marketplace-tabs button').count(), 4);
   await page.getByRole('checkbox', { name: 'Search npm community' }).check(); await page.getByRole('textbox', { name: 'Search plugins' }).fill('fixture'); await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -74,7 +75,7 @@ try {
   await page.getByRole('button', { name: 'MCP services', exact: true }).click(); await page.getByRole('heading', { name: 'MCP services', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Skills and prompts', exact: true }).click(); await page.getByRole('heading', { name: 'Prompt templates', exact: true }).waitFor(); await page.getByText('/review', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Use prompt', exact: true }).click(); await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor(); assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '/review ');
-  state.settings.language = 'zh'; await page.reload(); await page.getByRole('button', { name: '插件广场', exact: true }).click(); await page.getByRole('heading', { name: '让想法，多一些可能。', exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Discover plugins', exact: true }).count(), 0);
+  state.settings.language = 'zh'; await page.reload(); await page.getByRole('button', { name: '更多工具', exact: true }).click(); await page.getByRole('button', { name: '插件广场', exact: true }).click(); await page.getByRole('heading', { name: '让想法，多一些可能。', exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Discover plugins', exact: true }).count(), 0);
   await page.getByRole('heading', { name: '计划模式', exact: true }).waitFor();
   await page.setViewportSize({ width: 940, height: 800 });
   await page.evaluate(() => document.documentElement.style.setProperty('--ui-font-size', '18px'));

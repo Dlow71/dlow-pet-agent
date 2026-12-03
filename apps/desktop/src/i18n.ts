@@ -4,6 +4,20 @@ import { modelUiChinese } from './model-ui-translations';
 import { platformUiChinese } from './platform-ui-translations';
 
 const zh: Record<string, string> = {
+  'Backdrop opacity': '背景不透明度',
+  'Your backdrop stays visible on the welcome screen and throughout conversations.': '空白页与对话过程中，持续显示你选择的背景。',
+  '0% hides the image. Increase it for a clearer backdrop; your choice also applies during conversations.': '0% 为完全透明，数值越高背景越清晰；对话过程中同样生效。',
+  'New chat': '新对话',
+  'Recent conversations': '最近会话',
+  'Group conversations by workspace': '按工作目录分组',
+  'Tasks and reminders': '任务与提醒',
+  'Tasks': '任务',
+  'More tools': '更多工具',
+  'More': '更多',
+  'Attachments and outputs': '附件与产物',
+  'Conversation resources': '当前会话资源',
+  'Back to conversation': '返回对话',
+
   'Browser login': '浏览器登录',
   'Continue with DLOWAPI': '通过 DLOWAPI 登录',
   'Your DLOWAPI, ready here.': '你的 DLOWAPI，在此就绪。',

@@ -350,6 +350,7 @@ try {
     void dialog.accept();
   });
   await page.goto(url.replace('index.html', 'index.html'), { waitUntil: 'networkidle' });
+  await page.getByRole('button',{name:'Group conversations by workspace'}).click();
   assert.equal(await page.locator('.rail-brand strong, .rail-brand img').count(), 0, 'Navigation has no dedicated brand heading');
   assert.equal(await page.locator('.chat-welcome img').count(), 0);
   assert.equal(
@@ -357,6 +358,7 @@ try {
     'Message DLOWAPI…',
   );
   assert.equal(await page.locator('canvas').count(), 0);
+  await page.getByRole('button', { name: 'More tools', exact: true }).click();
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await page
     .getByRole('heading', { name: 'One workspace for your next step.', exact: true })
@@ -368,7 +370,7 @@ try {
     path: resolve('.local/screenshots/dlowapi-overview.png'),
     fullPage: true,
   });
-  await page.getByRole('button', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('button', { name: 'Project files', exact: true }).click();
   await page.getByRole('button', { name: 'Open project folder', exact: true }).click();
   await page.getByRole('button', { name: 'demo.ts', exact: true }).click();
   const editor = page.getByRole('textbox', { name: 'Source editor' });
@@ -781,7 +783,7 @@ try {
   assert.equal(await group.locator('.project-conversation').count(), 0);
   await group.getByRole('button', { name: /project/, expanded: false }).click();
   assert.equal(await group.locator('.project-conversation').count(), 2);
-  await page.locator('.workspace-navigation > .new-chat').click();
+  await page.locator('.workspace-navigation .new-chat').click();
   const dialog = page.getByRole('dialog');
   const picker = dialog.getByRole('combobox');
   assert.equal(await picker.getAttribute('data-value'), projectId);
@@ -1156,7 +1158,7 @@ try {
   );
   await settingsCategory('Appearance');
   assert.equal(await page.locator('canvas').count(), 0);
-  assert.equal(await page.locator('input[type=range]:visible').count(), 2);
+  assert.equal(await page.locator('input[type=range]:visible').count(), 3);
   assert.equal(await page.getByText('White Bear', { exact: true }).count(), 0);
   await page.screenshot({
     path: resolve('.local/screenshots/dlowapi-appearance.png'),
@@ -1509,8 +1511,7 @@ try {
   assert.equal(state.sessions[0].workspace.id, secondId);
   await page.locator('.session-sidebar-open').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.session-sidebar-open').count(), 0);
-  await page.getByRole('button', { name: 'Open sidebar', exact: true }).click();
-  await page.getByRole('button', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('button', { name: 'Project files', exact: true }).click();
   await page.locator('.session-sidebar-open').waitFor({ state: 'hidden' });
   await page.getByText('No files in this folder.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'demo.ts', exact: true }).count(), 0);

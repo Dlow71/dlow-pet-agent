@@ -318,7 +318,9 @@ try {
   await withinViewport();
   await shot('mobile-conversation');
   await page.locator('.sidebar-mobile-toggle').click();
+  await page.getByRole('button', { name: 'Search conversations', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search conversations', exact: true }).waitFor();
+  await page.getByRole('searchbox', { name: 'Search conversations', exact: true }).press('Escape');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.sidebar').isVisible(), false);
   state.activeSessionId = 'welcome';

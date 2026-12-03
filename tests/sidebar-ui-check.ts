@@ -205,6 +205,7 @@ try {
   });
   const url = `http://127.0.0.1:${address.port}/w/${'0'.repeat(32)}/index.html`;
   await page.goto(url);
+  await page.getByRole('button',{name:'Group conversations by workspace'}).click();
   await page.locator('.message-assistant .desktop-chat-markdown').waitFor();
   assert.equal(
     await page
@@ -233,12 +234,11 @@ try {
     'Search and navigation should leave projects near the top',
   );
   assert.ok(geometry.groups.height > 590, 'Projects own most of the sidebar height');
-  assert.equal(await rail.locator('.rail-button').count(), 10);
-  assert.equal(await rail.getByRole('button', { name: 'Plugins', exact: true }).count(), 1);
-  const home = rail.getByRole('button', { name: 'Overview', exact: true });
-  assert.equal(await home.isVisible(), true);
+  assert.equal(await rail.locator('.rail-primary .rail-button').count(), 2);
+  await page.getByRole('button',{name:'More tools'}).click();
+  const home = page.getByRole('button', { name: 'Overview', exact: true });
   await home.click();
-  assert.equal(await home.getAttribute('aria-current'), 'page');
+  await page.locator('.page-overview').waitFor();
   await rail.getByRole('button', { name: 'Conversations', exact: true }).click();
   const group = page.locator('[data-workspace-id="workspace-0"]');
   const disclosure = group.getByRole('button', { name: /dlow-pet-agent/ }).first();
@@ -269,14 +269,15 @@ try {
     document.querySelector('.project-groups')!.scrollTop = 10000;
   });
   assert.ok(await projects.evaluate((element) => element.scrollTop > 0));
-  assert.equal(await rail.getByRole('button', { name: 'Settings', exact: true }).isVisible(), true);
+  assert.equal(await rail.getByRole('button', { name: 'More tools', exact: true }).isVisible(), true);
   await projects.evaluate((element) => {
     element.scrollTop = 0;
   });
   await mkdir(resolve('.local/screenshots'), { recursive: true });
   await page.mouse.move(1000, 500);
   await page.screenshot({ path: resolve('.local/screenshots/sidebar-rail-light.png') });
-  await rail.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('button', { name: 'More tools' }).click();
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   await page.getByRole('combobox', { name: 'Color theme', exact: true }).selectOption('dark');
   await page.getByRole('button', { name: 'Back to workbench', exact: true }).click();
   await page.mouse.move(1000, 500);
@@ -419,7 +420,7 @@ try {
       await page.keyboard.press('Shift+Tab');
       assert.ok(
         await page
-          .getByRole('button', { name: '设置', exact: true })
+          .getByRole('button', { name: '更多工具', exact: true })
           .evaluate((element) => element === document.activeElement),
       );
       await page.keyboard.press('Tab');
@@ -432,7 +433,8 @@ try {
       await page.keyboard.press('Escape');
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.equal(await page.locator('.sidebar').isVisible(), true);
-      await rail.getByRole('button', { name: '概览', exact: true }).click();
+      await page.getByRole('button', { name: '更多工具', exact: true }).click();
+      await page.getByRole('button', { name: '概览', exact: true }).click();
       assert.equal(await page.locator('.sidebar').isVisible(), false);
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -442,7 +444,7 @@ try {
   await page.locator('.session-sidebar-open').waitFor({ state: 'hidden' });
   assert.ok(
     await rail
-      .getByRole('button', { name: '设置', exact: true })
+      .getByRole('button', { name: '更多工具', exact: true })
       .evaluate((element) => element.getBoundingClientRect().bottom <= innerHeight),
   );
   assert.equal(await page.locator('.sidebar').isVisible(), true);

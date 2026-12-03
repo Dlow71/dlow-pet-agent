@@ -73,6 +73,7 @@ import { MarketplacePanel } from './components/marketplace-panel';
 import { UpdateBadge } from './components/update-panel';
 import { NewSideTab, SidePanelLauncher, sidePanelTools, type SidePanelKind } from './components/side-panel-launcher';
 import './components/side-panel.css';
+import { SidebarTools, ConversationResources } from './components/sidebar-tools';
 
 type Tab =
   'overview' | 'chat' | 'workspace' | 'files' | 'canvas' | 'marketplace' | 'account' | 'reminders' | 'appearance' | 'settings';
@@ -371,7 +372,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               </div>
               <WorkspaceNavigation
                 shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
-                {navigation.slice(1, 5).map((item) => (
+                {navigation.filter((item) => item.id === 'chat' || item.id === 'canvas').map((item) => (
                   <button
                     key={item.id}
                     className={`rail-button ${tab === item.id ? 'active' : ''}`}
@@ -380,7 +381,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                     onClick={() => navigate(item.id)}
                   >
                     <item.icon size={20} strokeWidth={1.7} />
-                    <span className="rail-label">{t(item.id === 'chat' ? 'Chat' : item.id === 'workspace' ? 'Projects' : item.label)}</span>
+                    <span className="rail-label">{t(item.id === 'chat' ? 'Chat' : item.label)}</span>
                   </button>
                 ))}
               </nav>
@@ -392,39 +393,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 }}
               />
             </div>
-            <nav className="rail-utilities" aria-label={t('Tools and settings')}>
-              <button className="rail-brand rail-button" aria-current={tab === 'overview' ? 'page' : undefined} aria-label={t('Overview')} onClick={() => navigate('overview')}>
-                <Home size={17}/>
-              </button>
-              {navigation.slice(5).map((item) => (
-                <button
-                  key={item.id}
-                  className={`rail-button ${tab === item.id ? 'active' : ''}`}
-                  aria-label={t(item.label)}
-                  aria-describedby={
-                    item.id === 'reminders' && pending.length > 0
-                      ? 'pending-reminder-count'
-                      : undefined
-                  }
-                  aria-current={tab === item.id ? 'page' : undefined}
-                  onClick={() => navigate(item.id)}
-                >
-                  <item.icon size={20} strokeWidth={1.7} />
-                  <span className="rail-tooltip" aria-hidden="true">
-                    {t(item.label)}
-                  </span>
-                  {item.id === 'reminders' && pending.length > 0 && (
-                    <span className="rail-notification" id="pending-reminder-count">
-                      <span className="sr-only">{pending.length}</span>
-                    </span>
-                  )}
-                </button>
-              ))}
-            </nav>
-            <span className="rail-local" title={`${t('Saved locally')} · v${state.appVersion ?? '0.3.0'}`}>
-              <ShieldCheck size={16} strokeWidth={1.6} />
-              <span className="sr-only">{t('Saved locally')} · v{state.appVersion ?? '0.3.0'}</span>
-            </span>
+            <SidebarTools active={tab} pending={pending.length} onNavigate={navigate} />
           </aside>
         )}
         <div className="workspace">
@@ -466,6 +435,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <strong>{t(navigation.find(item => item.id === tab)!.label)}</strong>
               )}
             </div>
+            {!panel && <ConversationResources active={tab} onNavigate={navigate} />}
             <div className="topbar-right">
               <EngineStatus host={host} />
               {['starting', 'failed'].includes(state.runtime.state) && <span className={`runtime-pill ${state.runtime.state}`}>
@@ -495,6 +465,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               )}
               {!panel && <SidePanelLauncher onNew={() => openSidePanel('start')} />}
             </div>
+
           </header>
           <div className="workbench-body">
           <main className={`page page-${tab}`}>
@@ -1134,7 +1105,7 @@ function Chat({
           ];
   return (
     <div className={`chat-layout ${!session?.messages.length ? 'is-empty' : ''}`} data-running={busy || sending} data-activity={state.approvals.length ? 'waiting' : host.activity} data-welcome-mode={welcomeMode}>
-      <div className={`morning-light ${session?.messages.length ? 'dimmed' : ''}`} aria-hidden="true">
+      <div className="morning-light" aria-hidden="true">
         <div className="canvas-backdrop" />
         <div className="sun-ray" />
         <div className="sun-ray-2" />

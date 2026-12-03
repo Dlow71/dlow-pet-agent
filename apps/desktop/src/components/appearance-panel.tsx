@@ -8,7 +8,6 @@ import {
   useAppearance,
   type AppearancePreferences,
   type BackdropMode,
-  type BackdropStrength,
 } from '../appearance';
 import type { Host } from '../use-host';
 
@@ -108,7 +107,7 @@ export function AppearancePanel({ host }: { host: Host }) {
           <div className="preference-label">
             {t('Canvas backdrop')}
             <small>
-              {t('Shown on the light welcome screen, and fades out automatically once a conversation starts.')}
+              {t('Your backdrop stays visible on the welcome screen and throughout conversations.')}
             </small>
           </div>
           <div className="backdrop-options" role="radiogroup" aria-label={t('Canvas backdrop')}>
@@ -201,22 +200,17 @@ export function AppearancePanel({ host }: { host: Host }) {
           {preferences.backdrop !== 'none' && (
             <label className="preference-row backdrop-strength-row">
               <span>
-                {t('Backdrop intensity')}
-                <small>{t('Controls how softly the backdrop blends into the light canvas.')}</small>
+                {t('Backdrop opacity')}
+                <small>{t('0% hides the image. Increase it for a clearer backdrop; your choice also applies during conversations.')}</small>
               </span>
-              <select
-                aria-label={t('Backdrop intensity')}
-                value={preferences.backdropStrength}
-                onChange={(event) =>
-                  updateAppearance({
-                    backdropStrength: event.target.value as BackdropStrength,
-                  })
-                }
-              >
-                <option value="soft">{t('Soft')}</option>
-                <option value="balanced">{t('Balanced')}</option>
-                <option value="vivid">{t('Vivid')}</option>
-              </select>
+              <span className="font-size-control">
+                <input type="range" min={0} max={100} step={1}
+                  aria-label={t('Backdrop opacity')}
+                  aria-valuetext={`${preferences.backdropOpacity}%`}
+                  value={preferences.backdropOpacity}
+                  onChange={(event) => updateAppearance({ backdropOpacity: Number(event.target.value) })} />
+                <output>{preferences.backdropOpacity}<small>%</small></output>
+              </span>
             </label>
           )}
         </div>

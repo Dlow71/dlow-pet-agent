@@ -26,6 +26,7 @@ export interface AppearancePreferences {
   chatFontSize: number;
   backdrop: BackdropMode;
   backdropStrength: BackdropStrength;
+  backdropOpacity: number;
 }
 
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
@@ -35,6 +36,7 @@ export const DEFAULT_APPEARANCE: AppearancePreferences = {
   chatFontSize: 15,
   backdrop: 'ocean',
   backdropStrength: 'balanced',
+  backdropOpacity: 52,
 };
 
 function validSize(value: unknown, min: number, max: number, fallback: number): number {
@@ -63,6 +65,7 @@ function normalize(value: unknown): AppearancePreferences {
     chatFontSize: validSize(source.chatFontSize, 13, 24, DEFAULT_APPEARANCE.chatFontSize),
     backdrop: validBackdrop(source.backdrop),
     backdropStrength: validStrength(source.backdropStrength),
+    backdropOpacity: validSize(source.backdropOpacity, 0, 100, ({ soft: 34, balanced: 52, vivid: 68 })[validStrength(source.backdropStrength)]),
   };
 }
 
@@ -90,6 +93,7 @@ function apply(preferences: AppearancePreferences, customBackdrop: string | null
     preferences.backdrop === 'custom' && !customBackdrop ? 'ocean' : preferences.backdrop;
   root.dataset.backdrop = effectiveBackdrop;
   root.dataset.backdropStrength = preferences.backdropStrength;
+  root.style.setProperty('--canvas-backdrop-opacity', String(preferences.backdropOpacity / 100));
   if (effectiveBackdrop === 'none') {
     root.style.setProperty('--canvas-backdrop-image', 'none');
   } else if (effectiveBackdrop === 'custom' && customBackdrop) {
