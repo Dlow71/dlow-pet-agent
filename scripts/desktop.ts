@@ -193,7 +193,7 @@ if (mode === 'dev') {
       publish,
       win: {
         target: ['nsis'],
-        icon: join(desktop, 'src-tauri/icons/icon.ico'),
+        icon: join(root, 'assets/branding/app-icon.ico'),
         signAndEditExecutable: true,
         signExecutable: signed,
         verifyUpdateCodeSignature: signed,
@@ -210,7 +210,7 @@ if (mode === 'dev') {
         // Fuses modify Electron's signed executable. Unsigned builds still need
         // a valid ad-hoc signature for macOS bundle validation and Finder launch.
         ...(!signed ? { identity: '-' } : {}),
-        icon: join(desktop, 'src-tauri/icons/icon.icns'),
+        icon: join(root, 'assets/branding/app-icon.icns'),
         category: 'public.app-category.productivity',
         hardenedRuntime: true,
         entitlements: join(desktop, 'electron/entitlements.mac.plist'),

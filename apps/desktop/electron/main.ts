@@ -304,6 +304,13 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(async () => {
+      const icon = nativeImage.createFromPath(join(resources, 'icon.png'));
+      assert(!icon.isEmpty(), 'Cannot load the DLOWAPI application icon');
+      if (process.platform === 'darwin') {
+        const dockIcon = nativeImage.createFromPath(join(resources, 'app-icon.png'));
+        assert(!dockIcon.isEmpty(), 'Cannot load the DLOWAPI Dock icon');
+        app.dock?.setIcon(dockIcon);
+      }
       protocol.handle('dlow', async (request) => {
         try {
           const url = new URL(request.url);
@@ -401,7 +408,6 @@ if (!app.requestSingleInstanceLock()) {
           throw new Error(error instanceof Error ? error.message : 'Desktop operation failed');
         }
       });
-      const icon = nativeImage.createFromPath(join(resources, 'icon.png'));
       tray = new Tray(icon);
       tray.setToolTip(app.getName());
       tray.setContextMenu(
