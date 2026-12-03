@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { chromium } from '../packages/capabilities/node_modules/playwright-core/index.mjs';
 import { WorkbenchServer } from './helpers/ui-server.ts';
+import { resolveModelRules } from '../packages/contracts/src/model-rules.ts';
 import {
   getModelProviders,
   modelConfiguration,
@@ -56,6 +57,7 @@ let connectionStarted: (() => void) | undefined;
 const pendingConnections: { resolve: (result: { models: string[] }) => void }[] = [];
 let service: WorkbenchServer;
 service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args: any) => {
+  if (method === 'resolve_model_config') { const { optionMaps: _, ...result } = resolveModelRules(args); return result; }
   if (method === 'get_snapshot') return state;
   if (method === 'get_transcript') return [];
   if (method === 'browser_preview') return null;
@@ -190,6 +192,7 @@ const startConnection = async (name: string) => {
   connectionStarted = undefined;
 };
 const verifyReasoningGeometry = async () => {
+  await page.waitForTimeout(150);
   const geometry = await page.locator('.reasoning-track').evaluate(track => {
     const input = track.querySelector<HTMLInputElement>('input')!;
     const range = input.getBoundingClientRect();
@@ -275,6 +278,7 @@ try {
   await page.getByRole('button', { name: 'Add model', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add model', exact: true });
   await dialog.getByRole('textbox', { name: 'Model ID', exact: true }).fill('fixture-reasoner');
+  await dialog.getByRole('checkbox', { name: 'Smart configuration', exact: true }).uncheck();
   await dialog.getByRole('checkbox', { name: 'minimal', exact: true }).uncheck();
   await dialog.getByRole('checkbox', { name: 'medium', exact: true }).uncheck();
   await dialog.getByRole('checkbox', { name: 'xhigh', exact: true }).uncheck();
@@ -365,8 +369,8 @@ try {
   await page.mouse.down();
   await page.mouse.move(range.x + thumbSize / 2 + (range.width - thumbSize) * 0.36, range.y + range.height / 2, { steps: 16 });
   const dragValue = Number(await slider.inputValue());
-  assert(dragValue > 0 && dragValue < 1 && dragValue !== Math.round(dragValue),
-    'The thumb must follow the pointer continuously between supported levels');
+  assert.equal(dragValue, 1, 'The native slider snaps to supported model levels');
+  await page.waitForTimeout(150);
   await verifyReasoningGeometry();
   await verifyUnfilledTail();
   await page.waitForTimeout(350);
@@ -376,7 +380,8 @@ try {
   await page.mouse.up();
   await reasoningSaveStarted;
   assert.equal(saveRequests, beforeDrag + 1, 'Releasing the pointer commits exactly once');
-  assert.equal(await slider.isDisabled(), true);
+  assert.equal(await slider.getAttribute('aria-disabled'), 'true');
+  assert(await slider.evaluate(el => el === document.activeElement), 'Saving must retain range focus');
   assert.equal(await panel.isVisible(), true, 'Saving must preserve the popover');
   holdSave = false;
   finishSave!();
@@ -456,9 +461,8 @@ try {
   state.settings.provider.reasoningLevels = ['high'];
   state.settings.provider.reasoning = 'high';
   service.broadcast('host-changed', {});
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.reasoning-track input')?.max === '0');
-  assert.equal(await slider.isDisabled(), true, 'A single supported level must remain a valid disabled slider');
-  await verifyReasoningGeometry();
+  await slider.waitFor({ state: 'hidden' });
+  assert.equal(await panel.getByText('high', { exact: true }).count(), 1, 'A single supported level shows its label without a slider');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New conversation', exact: true }).first().click();
   const create = page.getByRole('dialog', { name: 'New conversation', exact: true });
@@ -486,6 +490,8 @@ try {
   await removal.getByRole('button', { name: 'Delete conversation', exact: true }).click();
   await removal.waitFor({ state: 'hidden' });
   assert.equal(state.sessions.length, 1);
+  const grouping = page.getByRole('button', { name: 'Group conversations by workspace', exact: true });
+  if (await grouping.getAttribute('aria-pressed') === 'false') await grouping.click();
   await page
     .getByRole('button', { name: 'New conversation in Example project', exact: true })
     .click();
@@ -579,10 +585,13 @@ try {
   await page.getByRole('button', { name: 'Close Browser tab', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  state.settings.provider.reasoningLevels = ['off', 'low', 'high'];
+  service.broadcast('host-changed', {});
   await reasoning.click();
+  await page.getByRole('slider', { name: 'Reasoning effort', exact: true }).waitFor();
   assert.equal(
     await page
-      .locator('.reasoning-fill > span')
+      .locator('.reasoning-fill')
       .last()
       .evaluate((el) => getComputedStyle(el).transitionDuration),
     '1e-05s',

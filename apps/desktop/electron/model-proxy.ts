@@ -2,12 +2,23 @@ import { createServer, type Server } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
+import type { ModelConfiguration, ModelApi } from '../../../packages/contracts/src/index';
+import { resolveModelRules, isReasoningOff } from '../../../packages/contracts/src/model-rules.ts';
+import { compileModelOptionMaps } from '../../../vendor/zcode-model-option-map/src/option-maps.ts';
 
 export type ModelRoute = {
   baseUrl: string;
   api?: string;
   apiKey: string;
   providerId?: string;
+  templateId?: string;
+  rulesBaseUrl?: string;
+  model?: string;
+  models?: ModelConfiguration[];
+  configurationMode?: 'smart' | 'manual';
+  reasoning?: string;
+  maxTokens?: number;
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens';
 };
 type LazyModelRoute = Omit<ModelRoute, 'apiKey'> & { resolveApiKey: () => Promise<string> };
 type RegisteredRoute = Omit<ModelRoute, 'apiKey'> & { resolveApiKey: () => Promise<string>; key?: Promise<string> };
@@ -32,7 +43,7 @@ export class ModelProxy {
     const generation = this.generation;
     const target = new URL(route.baseUrl);
     if (target.username || target.password || !/^https?:$/.test(target.protocol)) throw new Error('Invalid model provider');
-    route = { ...route, baseUrl: route.api === 'anthropic-messages' ? route.baseUrl.replace(/\/v1\/?$/, '') : route.baseUrl };
+    route = { ...route, rulesBaseUrl: route.baseUrl, baseUrl: route.api === 'anthropic-messages' ? route.baseUrl.replace(/\/v1\/?$/, '') : route.baseUrl };
     if (!this.server) {
       this.starting ??= this.start().finally(() => { this.starting = undefined; });
       await this.starting;
@@ -42,7 +53,8 @@ export class ModelProxy {
       value.baseUrl === route.baseUrl && value.api === route.api && value.providerId === route.providerId,
     )?.[0];
     id ??= randomUUID();
-    this.routes.set(id, { baseUrl: route.baseUrl, api: route.api, providerId: route.providerId, resolveApiKey: route.resolveApiKey });
+    const { apiKey: _unusedKey, ...safeRoute } = route as ModelRoute & LazyModelRoute;
+    this.routes.set(id, { ...safeRoute, resolveApiKey: route.resolveApiKey });
     return { proxyBaseUrl: `${this.origin}/proxy/${id}`, proxyToken: this.token };
   }
 
@@ -92,8 +104,19 @@ export class ModelProxy {
         }
         if (route.api === 'anthropic-messages') headers.set('x-api-key', apiKey);
         else headers.set('authorization', `Bearer ${apiKey}`);
+        let body: any = req;
+        if (route.configurationMode || route.models?.some(model => model.configurationMode)) {
+          const chunks: Buffer[] = [];
+          let size = 0;
+          for await (const chunk of req) {
+            size += chunk.length;
+            if (size > 32 * 1024 * 1024) throw new Error('Model request exceeds size limit');
+            chunks.push(Buffer.from(chunk));
+          }
+          body = JSON.stringify(mapModelRequest(route, JSON.parse(Buffer.concat(chunks).toString('utf8'))));
+        }
         const upstream = await fetch(`${route.baseUrl.replace(/\/$/, '')}/${match![2]}${requestUrl.search}`, {
-          method: 'POST', headers, body: req as any, duplex: 'half', signal: controller.signal,
+          method: 'POST', headers, body, duplex: 'half', signal: controller.signal,
           redirect: 'error',
         } as RequestInit);
         // Upstream error pages may echo request headers, including credentials.
@@ -145,6 +168,30 @@ export class ModelProxy {
     this.controllers.clear(); this.routes.clear(); this.token = ''; this.origin = '';
     this.server?.closeAllConnections(); this.server?.close(); this.server = undefined;
   }
+}
+
+/** The SDK serializes first; the Host applies trusted rule maps immediately before transport. */
+export function mapModelRequest(route: Omit<ModelRoute, 'apiKey'>, body: any) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.model !== 'string') throw new Error('Invalid model request');
+  const configuration = body.model === route.model && route.configurationMode
+    ? { ...route, id: body.model }
+    : route.models?.find(model => model.id === body.model);
+  if (!configuration?.configurationMode) return body;
+  const resolution = resolveModelRules({ modelId: body.model, api: route.api as ModelApi, baseUrl: route.rulesBaseUrl ?? route.baseUrl, templateId: route.templateId });
+  const maxTokens = Number(body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens ?? configuration.maxTokens);
+  if (!Number.isInteger(maxTokens) || maxTokens <= 0) throw new Error('Invalid model output limit');
+  const selectedReasoning = configuration.reasoning ?? resolution.model.reasoning!;
+  const reasoning = isReasoningOff(selectedReasoning) && !resolution.model.reasoningLevels?.includes(selectedReasoning)
+    ? resolution.model.reasoningLevels?.includes('none') ? 'none' : 'disabled'
+    : selectedReasoning;
+  const specs = resolution.optionMaps;
+  if (route.api === 'openai-completions' && (configuration.configurationMode === 'manual' || (configuration.maxTokensField && configuration.maxTokensField !== resolution.model.maxTokensField)))
+    specs.maxOutputTokens = { map: configuration.maxTokensField === 'max_completion_tokens' ? '{"max_completion_tokens": maxOutputTokens}' : '{"max_tokens": maxOutputTokens}' };
+  const clean = { ...body };
+  delete clean.max_tokens; delete clean.max_completion_tokens; delete clean.max_output_tokens;
+  // A disabled level must also remove thinking serialized by the SDK.
+  if (isReasoningOff(reasoning)) { delete clean.thinking; delete clean.reasoning; delete clean.reasoning_effort; delete clean.enable_thinking; }
+  return compileModelOptionMaps(specs).apply(clean, { reasoningLevel: reasoning, maxOutputTokens: maxTokens });
 }
 
 /** Sanitize the complete serializable boundary, including text pasted by the user. */

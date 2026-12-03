@@ -32,9 +32,15 @@ try {
     if (page.url() === 'about:blank') await page.goto(url); else await page.reload();
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const navigate = async (name: string) => {
-      const target = page.locator('.rail-utilities').getByRole('button', { name, exact: true, includeHidden: true });
-      if (!await target.isVisible()) await page.locator('.sidebar-mobile-toggle').click();
-      await target.click();
+      const utilities = page.locator('.rail-utilities');
+      await utilities.waitFor({ state: 'attached' });
+      if (!await utilities.isVisible()) await page.locator('.sidebar-mobile-toggle').click();
+      if (name === (zh ? '提醒' : 'Reminders')) {
+        await utilities.getByRole('button', { name, exact: true }).click();
+      } else {
+        await utilities.getByRole('button', { name: zh ? '更多工具' : 'More tools', exact: true }).click();
+        await page.locator('.sidebar-tools-popover').getByRole('button', { name, exact: true }).click();
+      }
     };
     const checkWidth = async (selector: string) => assert(await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth + 1), selector + ' overflows at ' + language + '/' + width);
     await navigate(zh ? '提醒' : 'Reminders');

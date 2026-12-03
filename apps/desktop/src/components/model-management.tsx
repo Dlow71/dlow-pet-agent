@@ -36,10 +36,14 @@ import {
 import { AnimatedSelect } from './animated-select';
 import { Modal } from './floating-panel';
 import { ReasoningControl } from './reasoning-control';
+import { useSmartModel, resolveDraft } from './use-smart-model';
+import { MODEL_PROVIDER_TEMPLATES, editModelParameters, resolveSmartModel, resolveModelRules } from '../../../../packages/contracts/src/model-rules';
 import './model-management.css';
 
 const defaultModel = (id = ''): ModelConfiguration => ({
   id,
+  configurationMode: 'smart',
+  overrides: {},
   contextWindow: 131072,
   maxTokens: 8192,
   reasoning: 'off',
@@ -63,7 +67,14 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [gallery, setGallery] = useState(false);
+  const [templateQuery, setTemplateQuery] = useState('');
   const [editor, setEditor] = useState<ModelConfiguration>();
+  const [modelSaving, setModelSaving] = useState(false);
+  const modelSubmit = useRef(false);
+  const editorSession = useRef(0);
+  useLayoutEffect(() => { editorSession.current++; }, [!!editor]);
+  const currentEditor = useRef(editor);
+  currentEditor.current = editor;
   const [editIndex, setEditIndex] = useState(-1);
   const [deleteId, setDeleteId] = useState('');
   const [deleteGroup, setDeleteGroup] = useState(false);
@@ -79,6 +90,8 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
   const connected = native || webWorkbench;
   const provider = providers.find((p) => p.id === selected) ?? providers[0];
   const model = provider.models[modelIndex];
+  const savedProvider = getModelProviders(state.settings).find((p) => p.id === provider.id);
+  const smart = useSmartModel(editor, setEditor, provider);
   const services = providerServices(providers);
   const service = services.find((item) => item.id === providerService(provider).id)!;
   const patchService = (changes: { name?: string; enabled?: boolean }) => {
@@ -185,7 +198,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
       active.modelId === model.id
     )
       setActive({ providerId: provider.id, modelId: changes.id });
-    patch({ models: provider.models.map((m, i) => (i === modelIndex ? { ...m, ...changes } : m)) });
+    patch({ models: provider.models.map((m, i) => (i === modelIndex ? editModelParameters(m, changes) : m)) });
   };
   const persist = async (next = providers, selection = active) => {
     if (lock.current || busy) return;
@@ -211,9 +224,11 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
       setSaving(false);
     }
   };
-  const addProvider = (preset: (typeof PROVIDER_PRESETS)[number]) => {
+  const addProvider = (preset: { id: string; name: string; baseUrl: string; api: ModelProvider['api']; models?: string[] }) => {
+    const template = MODEL_PROVIDER_TEMPLATES.find(item => item.id === preset.id) ?? MODEL_PROVIDER_TEMPLATES.find(item => item.baseUrl === preset.baseUrl && item.api === preset.api);
     const created: ModelProvider = {
       id: crypto.randomUUID(),
+      templateId: template?.id ?? preset.id,
       name: 'Default group',
       service: {
         id: crypto.randomUUID(),
@@ -225,41 +240,66 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
       enabled: true,
       keyStorage: 'system',
       hasApiKey: false,
-      models: preset.id === 'dlowapi' ? [defaultModel('gpt-6.1-sol')] : [],
+      models: [],
     };
+    created.models = (preset.models ?? template?.models ?? (preset.id === 'dlowapi' ? ['gpt-6.1-sol'] : []))
+      .filter(id => resolveModelRules({ ...created, modelId: id }).enabled)
+      .map(id => resolveSmartModel(created, defaultModel(id)));
     setProviders((current) => [...current, created]);
     setSelected(created.id);
     setDirty(true);
     setGallery(false);
   };
-  const saveModel = (event: FormEvent) => {
+  const saveModel = async (event: FormEvent) => {
     event.preventDefault();
-    if (!editor) return;
-    const clean = {
-      ...editor,
-      id: editor.id.trim(),
-      name: editor.name?.trim() || editor.id.trim(),
-    };
-    if (provider.models.some((m, i) => m.id === clean.id && i !== editIndex)) {
-      host.setError(t('Duplicate model ID'));
-      return;
+    if (!editor || modelSubmit.current) return;
+    modelSubmit.current = true;
+    const session = editorSession.current;
+    setModelSaving(true);
+    try {
+      let effective = editor;
+      if (editor.configurationMode === 'smart') {
+        try {
+          const result = await resolveDraft(provider, editor);
+          effective = { ...editor, ...result.model, ...editor.overrides, overrides: editor.overrides };
+        } catch {
+          host.setError(t('Could not resolve model defaults. Check the address or use fixed configuration.'));
+          return;
+        }
+      }
+      if (
+        editorSession.current !== session || !currentEditor.current ||
+        currentEditor.current.id !== editor.id || selectedProvider.current !== provider.id
+      ) return;
+      const clean = {
+        ...effective,
+        id: editor.id.trim(),
+        name: editor.name?.trim() || editor.id.trim(),
+      };
+      if (provider.models.some((m, i) => m.id === clean.id && i !== editIndex)) {
+        host.setError(t('Duplicate model ID'));
+        return;
+      }
+      if ((clean.maxTokens ?? 8192) > (clean.contextWindow ?? 131072)) {
+        host.setError(t('Invalid model context or output token limit'));
+        return;
+      }
+      const next = [...provider.models];
+      if (editIndex < 0) next.push(clean);
+      else next[editIndex] = clean;
+      if (
+        editIndex >= 0 &&
+        active.providerId === provider.id &&
+        active.modelId === provider.models[editIndex].id
+      )
+        setActive({ providerId: provider.id, modelId: clean.id });
+      patch({ models: next });
+      setModelIndex(editIndex < 0 ? next.length - 1 : editIndex);
+      setEditor(undefined);
+    } finally {
+      modelSubmit.current = false;
+      setModelSaving(false);
     }
-    if ((clean.maxTokens ?? 8192) > (clean.contextWindow ?? 131072)) {
-      host.setError(t('Invalid model context or output token limit'));
-      return;
-    }
-    const next = [...provider.models];
-    if (editIndex < 0) next.push(clean);
-    else next[editIndex] = clean;
-    if (
-      editIndex >= 0 &&
-      active.providerId === provider.id &&
-      active.modelId === provider.models[editIndex].id
-    )
-      setActive({ providerId: provider.id, modelId: clean.id });
-    patch({ models: next });
-    setModelIndex(editIndex < 0 ? next.length - 1 : editIndex);
-    setEditor(undefined);
   };
   const useModel = () => {
     if (!model || !provider.enabled) return;
@@ -305,7 +345,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
     const isCurrent = () =>
       request === connectionRequest.current && id === selectedProvider.current;
     try {
-      const result = await command<{ models: string[] }>('test_connection', { providerId: id });
+      const result = await command<{ models: string[] }>('test_connection', { providerId: id, provider: { baseUrl: provider.baseUrl, api: provider.api, keyStorage: provider.keyStorage }, apiKey: keys[id] || undefined });
       if (isCurrent()) {
         setDiscovered(result?.models ?? []);
         setConnection(t('Connection successful'));
@@ -605,11 +645,12 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     )}
                     value={keys[provider.id] ?? ''}
                     onChange={(e) => {
+                      const value = e.currentTarget.value;
                       connectionRequest.current++;
                       setChecking(false);
                       setDiscovered([]);
                       setConnection('');
-                      setKeys((current) => ({ ...current, [provider.id]: e.target.value }));
+                      setKeys((current) => ({ ...current, [provider.id]: value }));
                       setDirty(true);
                     }}
                   />
@@ -651,8 +692,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                       : 'Uses your operating system credential store. Development builds may require authorization again after an update.',
                   )}
                 </p>
-                {provider.keyStorage !==
-                  getModelProviders(state.settings).find((p) => p.id === provider.id)?.keyStorage &&
+                {provider.keyStorage !== savedProvider?.keyStorage &&
                   provider.hasApiKey && (
                     <p className="field-notice">
                       {t(
@@ -671,11 +711,13 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                 <button
                   type="button"
                   className="text-button"
-                  disabled={!connected || checking || dirty || !provider.hasApiKey}
+                  disabled={
+                    !connected || checking || !provider.baseUrl.trim() ||
+                    !(keys[provider.id]?.trim() ||
+                      (provider.hasApiKey && provider.keyStorage === savedProvider?.keyStorage))
+                  }
                   title={t(
-                    dirty
-                      ? 'Save model changes before testing the connection.'
-                      : 'Fetch models from this provider',
+                    'Fetch models from this provider',
                   )}
                   onClick={() => void check()}
                 >
@@ -832,7 +874,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                             type="number"
                             aria-label={t('Context window (tokens)')}
                             min={4096}
-                            max={2000000}
+                            max={10000000}
                             value={model.contextWindow ?? 131072}
                             onChange={(e) => patchModel({ contextWindow: Number(e.target.value) })}
                           />
@@ -843,7 +885,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                             type="number"
                             aria-label={t('Maximum output tokens')}
                             min={256}
-                            max={65536}
+                            max={2000000}
                             value={model.maxTokens ?? 8192}
                             onChange={(e) => patchModel({ maxTokens: Number(e.target.value) })}
                           />
@@ -924,8 +966,12 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
             <X size={18} />
           </button>
         </div>
+        <label className="provider-template-search">
+          <Search size={16} />
+          <input type="search" aria-label={t('Search providers')} placeholder={t('Search providers')} value={templateQuery} onChange={event => setTemplateQuery(event.target.value)} />
+        </label>
         <div className="provider-gallery">
-          {PROVIDER_PRESETS.map((preset) => (
+          {[...PROVIDER_PRESETS, ...MODEL_PROVIDER_TEMPLATES.filter(item => !PROVIDER_PRESETS.some(p => p.baseUrl === item.baseUrl && p.api === item.api))].filter(preset => `${preset.name} ${preset.baseUrl}`.toLowerCase().includes(templateQuery.toLowerCase())).map((preset) => (
             <button
               key={preset.id}
               type="button"
@@ -960,7 +1006,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
         label={t(editIndex < 0 ? 'Add model' : 'Edit model')}
       >
         {editor && (
-          <form onSubmit={saveModel}>
+          <form onSubmit={saveModel} aria-busy={modelSaving}>
             <div className="dialog-heading">
               <div>
                 <h2>{t(editIndex < 0 ? 'Add model' : 'Edit model')}</h2>
@@ -975,7 +1021,21 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                 <X size={18} />
               </button>
             </div>
-            <div className="model-dialog-fields">
+            <fieldset className="model-dialog-fields" disabled={modelSaving}>
+              <div className="smart-model-card">
+                <label className="model-toggle">
+                  <span><Sparkles size={16} />{t('Smart configuration')}</span>
+                  <input type="checkbox" className="setting-switch" aria-label={t('Smart configuration')}
+                    checked={editor.configurationMode === 'smart'}
+                    onChange={event => smart.toggle(event.target.checked)} />
+                </label>
+                <p>{t(editor.configurationMode === 'smart' ? 'Model defaults adapt to your provider. Your edits take priority.' : 'Fixed configuration keeps the values you save.')}</p>
+                <div className="smart-model-feedback" role="status" data-status={smart.status}>
+                  {smart.status === 'resolving' ? <LoaderCircle size={13} className="spin" /> : <ShieldCheck size={13} />}
+                  <span>{t(smart.status === 'matched' ? 'Smart defaults matched' : smart.status === 'fallback' ? 'Using general defaults. Check your provider’s model limits.' : smart.status === 'error' ? 'Could not resolve model defaults. Check the address or use fixed configuration.' : smart.status === 'resolving' ? 'Matching model defaults…' : editor.configurationMode === 'smart' ? 'Enter a model ID to match its defaults.' : 'Fixed configuration')}</span>
+                  <button type="button" className="text-button" onClick={smart.restore} disabled={!editor.id.trim()}>{t('Restore defaults')}</button>
+                </div>
+              </div>
               <label className="model-field">
                 <span>{t('Model ID')}</span>
                 <input
@@ -1003,10 +1063,10 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     required
                     aria-label={t('Context window (tokens)')}
                     min={4096}
-                    max={2000000}
+                    max={10000000}
                     value={editor.contextWindow ?? 131072}
                     onChange={(e) =>
-                      setEditor({ ...editor, contextWindow: Number(e.target.value) })
+                      smart.edit({ contextWindow: Number(e.target.value) })
                     }
                   />
                 </label>
@@ -1017,9 +1077,9 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     required
                     aria-label={t('Maximum output tokens')}
                     min={256}
-                    max={65536}
+                    max={2000000}
                     value={editor.maxTokens ?? 8192}
-                    onChange={(e) => setEditor({ ...editor, maxTokens: Number(e.target.value) })}
+                    onChange={(e) => smart.edit({ maxTokens: Number(e.target.value) })}
                   />
                 </label>
               </div>
@@ -1029,7 +1089,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                   type="checkbox"
                   className="setting-switch"
                   checked={editor.vision ?? false}
-                  onChange={(e) => setEditor({ ...editor, vision: e.target.checked })}
+                  onChange={(e) => smart.edit({ vision: e.target.checked })}
                 />
               </label>
               <details className="model-advanced" open>
@@ -1040,20 +1100,19 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     {t('Select the levels your model accepts. Their order sets the slider range.')}
                   </p>
                   <div className="reasoning-level-options">
-                    {REASONING_LEVELS.map((level) => (
+                    {[...new Set([...(editor.reasoningLevels ?? []), ...REASONING_LEVELS])].map((level) => (
                       <label key={level}>
                         <input
                           type="checkbox"
                           checked={(editor.reasoningLevels ?? REASONING_LEVELS).includes(level)}
                           onChange={(e) => {
-                            const levels = REASONING_LEVELS.filter((l) =>
+                            const levels = [...new Set([...(editor.reasoningLevels ?? []), ...REASONING_LEVELS])].filter((l) =>
                               l === level
                                 ? e.target.checked
                                 : (editor.reasoningLevels ?? REASONING_LEVELS).includes(l),
                             );
                             if (!levels.length) return;
-                            setEditor({
-                              ...editor,
+                            smart.edit({
                               reasoningLevels: levels,
                               reasoning: levels.includes(editor.reasoning ?? 'off')
                                 ? editor.reasoning
@@ -1072,7 +1131,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     inline
                     value={editor.reasoning ?? 'off'}
                     levels={editor.reasoningLevels ?? REASONING_LEVELS}
-                    onChange={(reasoning) => setEditor({ ...editor, reasoning })}
+                    onChange={(reasoning) => smart.edit({ reasoning })}
                   />
                 </div>
                 <label className="model-field">
@@ -1085,8 +1144,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     placeholder={t('Model default')}
                     value={editor.temperature ?? ''}
                     onChange={(e) =>
-                      setEditor({
-                        ...editor,
+                      smart.edit({
                         temperature: e.target.value === '' ? null : Number(e.target.value),
                       })
                     }
@@ -1102,8 +1160,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                       { value: 'max_completion_tokens', label: 'max_completion_tokens' },
                     ]}
                     onChange={(field) =>
-                      setEditor({
-                        ...editor,
+                      smart.edit({
                         maxTokensField: field as ModelConfiguration['maxTokensField'],
                       })
                     }
@@ -1115,11 +1172,11 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     type="checkbox"
                     className="setting-switch"
                     checked={editor.autoCompact ?? true}
-                    onChange={(e) => setEditor({ ...editor, autoCompact: e.target.checked })}
+                    onChange={(e) => smart.edit({ autoCompact: e.target.checked })}
                   />
                 </label>
               </details>
-            </div>
+            </fieldset>
             <div className="dialog-actions">
               {editIndex >= 0 && (
                 <button
@@ -1152,7 +1209,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
               <button className="button" type="button" onClick={() => setEditor(undefined)}>
                 {t('Cancel')}
               </button>
-              <button className="button primary" type="submit">
+              <button className="button primary" type="submit" disabled={modelSaving}>
                 {t('Save model')}
               </button>
             </div>

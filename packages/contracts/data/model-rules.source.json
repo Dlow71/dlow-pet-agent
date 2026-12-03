@@ -1,0 +1,9 @@
+{
+  "project": "https://github.com/zai-org/ZCode",
+  "license": "Apache-2.0",
+  "controlUrl": "https://zcode.z.ai/api/v1/client/configs?app_version=4.0.0&platform=windows-x86_64",
+  "sourceUrl": "https://cdn-zcode.z.ai/zcode/assets/zcode-builtin-production-r50-glm53-500k.json",
+  "revision": 50,
+  "downloadedAt": "2026-12-03T10:06:57.916Z",
+  "sha256": "9e05a59a164931eaf4d676d17328a7207977d106e1045a6680e0c326430a20c7"
+}

@@ -31,7 +31,7 @@ export interface Reminder {
 }
 
 export type ModelApi = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
-export type ReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ReasoningLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | (string & {});
 
 export interface Automation {
   id: string; name: string; kind: 'nightly_learn' | 'custom'; prompt: string;
@@ -45,6 +45,8 @@ export interface AutomationRun {
 }
 
 export interface ModelConfiguration {
+  configurationMode?: 'smart' | 'manual';
+  overrides?: Partial<ModelParameters>;
   id: string;
   name?: string;
   maxTokens?: number;
@@ -57,6 +59,8 @@ export interface ModelConfiguration {
   maxTokensField?: 'max_tokens' | 'max_completion_tokens';
 }
 
+export type ModelParameters = Pick<ModelConfiguration, 'maxTokens' | 'contextWindow' | 'reasoning' | 'reasoningLevels' | 'temperature' | 'vision' | 'autoCompact' | 'maxTokensField'>;
+
 export interface ModelProviderService {
   id: string;
   name: string;
@@ -66,6 +70,7 @@ export interface ModelProviderService {
 /** A credential-scoped connection group. Its stable ID also identifies the
  * actual request route; grouping or renaming never changes credential binding. */
 export interface ModelProvider {
+  templateId?: string;
   id: string;
   name: string;
   service?: ModelProviderService;
@@ -79,6 +84,8 @@ export interface ModelProvider {
 }
 
 export interface ProviderSettings {
+  configurationMode?: 'smart' | 'manual';
+  overrides?: Partial<ModelParameters>;
   providerId?: string;
   providerName?: string;
   serviceId?: string;

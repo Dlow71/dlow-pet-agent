@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Box,
   Layers,
@@ -35,6 +35,8 @@ export function ModelControl({
   onChange,
   onRefresh,
   onSettings,
+  effort,
+  selectionPending = false,
 }: {
   options: ModelOption[];
   providers: {
@@ -51,6 +53,8 @@ export function ModelControl({
   onChange: (provider: string, modelId: string) => void | Promise<unknown>;
   onRefresh: () => void;
   onSettings: () => void;
+  effort?: ReactNode;
+  selectionPending?: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -163,7 +167,7 @@ export function ModelControl({
     setQuery('');
   };
   const choose = async (option: ModelOption) => {
-    if (busy) return;
+    if (busy || selectionPending) return;
     close();
     anchor.current?.focus();
     try {
@@ -439,6 +443,7 @@ export function ModelControl({
                         <button
                           type="button"
                           role="option"
+                          disabled={selectionPending}
                           id={optionId(n)}
                           key={option.modelId}
                           aria-selected={selected}
@@ -465,6 +470,7 @@ export function ModelControl({
               </div>
             </>
           )}
+          {effort && <div className="model-picker-effort">{effort}</div>}
           <footer>
             <button
               type="button"

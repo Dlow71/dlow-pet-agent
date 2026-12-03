@@ -74,6 +74,7 @@ export const PROVIDER_PRESETS = [
 
 export function modelConfiguration(provider: ProviderSettings): ModelConfiguration {
   const {
+    configurationMode, overrides,
     model,
     maxTokens = 8192,
     contextWindow = 131072,
@@ -86,6 +87,7 @@ export function modelConfiguration(provider: ProviderSettings): ModelConfigurati
   } = provider;
   return {
     id: model,
+    configurationMode, overrides,
     maxTokens,
     contextWindow,
     reasoning,
@@ -137,7 +139,5 @@ export function selectProviderModel(
 
 export function reasoningLevels(provider: ProviderSettings): ReasoningLevel[] {
   const selected = provider.reasoningLevels;
-  return selected?.length
-    ? REASONING_LEVELS.filter((level) => selected.includes(level))
-    : REASONING_LEVELS;
+  return selected ? [...selected] : REASONING_LEVELS;
 }

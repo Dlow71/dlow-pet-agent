@@ -36,7 +36,7 @@ import {
   FolderCode,
   PanelLeft,
 } from 'lucide-react';
-import type { Reminder, Asset, ProviderSettings } from '@dlow-pet/contracts';
+import type { Reminder, Asset, ProviderSettings, ModelConfiguration } from '@dlow-pet/contracts';
 import { FileCards, FilePreview, ApprovalCards } from './components/product-panels';
 import { PetCanvas } from './components/pet-canvas';
 import { command, native, webWorkbench } from './host';
@@ -938,6 +938,9 @@ function Chat({
     if (reasoningOnly) setReasoningSaving(true);
     else setModelSwitching(true);
     try {
+      const previous = state.settings.provider;
+      if (reasoningOnly && previous.configurationMode === 'smart')
+        patch = { ...patch, overrides: { ...previous.overrides, reasoning: patch.reasoning } };
       await host.act('save_settings', {
         settings: { ...state.settings, provider: { ...state.settings.provider, ...patch } },
         apiKey: null,
@@ -1271,13 +1274,19 @@ function Chat({
                   const configured = p.models.map(m => ({ modelId: m.id, name: m.name || m.id, vision: m.vision, provider: p.id, providerName: p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name) }));
                   return p.id === (state.settings.provider.providerId ?? 'legacy') ? [...configured, ...models.filter(id => !p.models.some(m => m.id === id)).map(id => ({ modelId: id, name: id, provider: p.id, providerName: p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name) }))] : configured;
                 })}
-                busy={modelSwitching || reasoningSaving || busy || sending} loading={modelLoading}
+                busy={modelSwitching || busy || sending} selectionPending={reasoningSaving} loading={modelLoading}
+                effort={<ReasoningControl inline value={state.settings.provider.reasoning ?? 'off'} levels={reasoningLevels(state.settings.provider)} model={`${state.settings.provider.providerId}:${state.settings.provider.model}`}
+                  disabled={modelSwitching || busy || sending} saving={reasoningSaving} onChange={async reasoning => {
+                    if (!await updateProvider({ reasoning }, true)) throw new Error('Reasoning setting was not saved');
+                  }} />}
                 refreshDisabled={!configured || busy || sending || modelSwitching}
-                onChange={(providerId, modelId) => {
+                onChange={async (providerId, modelId) => {
                   const p = providerProfiles.find(p => p.id === providerId);
                   if (!p) return;
                   const m = p.models.find(m => m.id === modelId);
-                  return updateProvider(m ? selectProviderModel(p, m) : { model: modelId });
+                  if (m) return updateProvider(selectProviderModel(p, m));
+                  const result = await command<{ model: ModelConfiguration }>('resolve_model_config', { modelId, api: p.api, baseUrl: p.baseUrl, templateId: p.templateId });
+                  return updateProvider(selectProviderModel(p, result.model));
                 }}
                 onRefresh={() => void loadModels()} onSettings={() => openSettings('model')}
               />}
