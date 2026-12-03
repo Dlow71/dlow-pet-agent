@@ -9,9 +9,11 @@ export const DEFAULT_OCEAN_BACKDROP_URL = oceanBackdropUrl;
 
 export const FONT_FAMILIES = {
   system:
-    '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
-  serif: '"Iowan Old Style", "Palatino Linotype", "Songti SC", "SimSun", Georgia, serif',
-  mono: '"SFMono-Regular", Consolas, "PingFang SC", "Microsoft YaHei", ui-monospace, monospace',
+    '"Inter Variable", "PingFang SC", "Noto Sans SC Variable", "Noto Sans SC", "HarmonyOS Sans SC", "MiSans", "Source Han Sans SC", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif',
+  serif:
+    '"Iowan Old Style", "Palatino Linotype", "Songti SC", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif',
+  mono:
+    '"JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei UI", ui-monospace, monospace',
 } as const;
 
 export type BackdropMode = 'ocean' | 'none' | 'custom';

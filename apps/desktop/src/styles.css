@@ -487,7 +487,7 @@ button:not(:disabled):active {
   font-size: 0.866667rem;
   font-weight: 400;
   color: var(--text-muted);
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .companion-caption p {
   font-size: 0.866667rem;

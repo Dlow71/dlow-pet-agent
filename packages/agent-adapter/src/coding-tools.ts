@@ -1,12 +1,13 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 // Pinned upstream tool factories, without importing Pi's CLI, TUI, auth or extension loader.
-import { createReadTool, createWriteTool, createEditTool, createLsTool, createGrepTool, createFindTool, createBashTool, createPowerShellTool } from '@earendil-works/pi-coding-agent';
+import { createReadToolDefinition, createWriteToolDefinition, createEditToolDefinition, createLsToolDefinition, createGrepToolDefinition, createFindToolDefinition, createBashToolDefinition, createPowerShellToolDefinition } from '@earendil-works/pi-coding-agent';
 import { workspacePath, type Workspace } from './workspace';
 import { resolve, relative, isAbsolute } from 'node:path';
 
 
 export function createWorkspaceTools(workspace: Workspace, unrestricted = false, skillRoots: string[] = []): AgentTool[] {
-  const upstream = { read: createReadTool(workspace.root, { autoResizeImages: false }), write: createWriteTool(workspace.root), edit: createEditTool(workspace.root), ls: createLsTool(workspace.root), grep: createGrepTool(workspace.root), find: createFindTool(workspace.root), bash: createBashTool(workspace.root, { exposeSessionEnvironment: false }), powershell: createPowerShellTool(workspace.root, { exposeSessionEnvironment: false }) };
+  // AgentTool factories drop native prompt metadata; keep definitions through registration.
+  const upstream = { read: createReadToolDefinition(workspace.root, { autoResizeImages: false }), write: createWriteToolDefinition(workspace.root), edit: createEditToolDefinition(workspace.root), ls: createLsToolDefinition(workspace.root), grep: createGrepToolDefinition(workspace.root), find: createFindToolDefinition(workspace.root), bash: createBashToolDefinition(workspace.root, { exposeSessionEnvironment: false }), powershell: createPowerShellToolDefinition(workspace.root, { exposeSessionEnvironment: false }) };
   const shell = process.platform === 'win32' ? 'powershell' : 'bash';
   return [
     'read',
@@ -33,7 +34,7 @@ export function createWorkspaceTools(workspace: Workspace, unrestricted = false,
           }) : undefined;
           args.path = await workspacePath(skillRoot ?? workspace.root, selected);
         }
-        return tool.execute(id, args as never, signal, update);
+        return tool.execute(id, args as never, signal, update, undefined as never);
       },
     };
   });

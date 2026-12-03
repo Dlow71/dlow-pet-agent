@@ -7,6 +7,7 @@ export function createSubagentTool(options: {
   streamFn: AgentOptions['streamFn'];
   tools: AgentTool[];
   instructions: string;
+  sessionId?: string;
   redact: (text: string) => string;
 }): AgentTool {
   let dispatched = 0;
@@ -79,6 +80,9 @@ export function createSubagentTool(options: {
           let limited = false;
           const child = new Agent({
             streamFn: options.streamFn,
+            // Parallel subagents from the same parent share identical system prompt & read tools,
+            // so sharing one subagent cache key lets them reuse the same provider KV prefix.
+            ...(options.sessionId ? { sessionId: `${options.sessionId}:subagent` } : {}),
             initialState: {
               model: options.model,
               thinkingLevel: options.thinkingLevel,

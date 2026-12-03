@@ -76,6 +76,20 @@ export class ModelProxy {
           const value = req.headers[name];
           if (typeof value === 'string') headers.set(name, value);
         }
+        // Forward safe session-affinity headers so upstream gateways keep KV-cache locality.
+        for (const name of ['session-id', 'session_id', 'x-session-id', 'x-session-affinity', 'x-client-request-id']) {
+          const value = req.headers[name];
+          if (
+            typeof value === 'string' &&
+            value.length > 0 &&
+            value.length <= 256 &&
+            /^[\x21-\x7e]+$/.test(value) &&
+            value !== this.token &&
+            value !== apiKey
+          ) {
+            headers.set(name, value);
+          }
+        }
         if (route.api === 'anthropic-messages') headers.set('x-api-key', apiKey);
         else headers.set('authorization', `Bearer ${apiKey}`);
         const upstream = await fetch(`${route.baseUrl.replace(/\/$/, '')}/${match![2]}${requestUrl.search}`, {

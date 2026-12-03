@@ -1179,7 +1179,7 @@ export class Host extends EventEmitter {
         const route = provider.id === settings.provider.providerId ? proxy : await this.modelProxy.registerLazy({ ...provider, providerId: provider.id,
           resolveApiKey: () => this.credentials.load({ ...provider, providerId: provider.id, model: provider.models[0].id }) });
         return { providerId: provider.id, providerName: provider.name, api: provider.api,
-          proxyBaseUrl: route.proxyBaseUrl, models: provider.models };
+          baseUrl: provider.baseUrl, proxyBaseUrl: route.proxyBaseUrl, models: provider.models };
       }));
     const ids = a.attachmentIds ?? [];
     assert(Array.isArray(ids) && ids.length <= 4, 'Attach at most four files');

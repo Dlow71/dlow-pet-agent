@@ -57,7 +57,7 @@ export class TemporaryChat {
     const usage=estimateRequestUsage(context,model);
     if(usage.usedTokens+model.maxTokens+Math.ceil((message.length+prompt.length)/2)>model.contextWindow)
       throw Error('This context exceeds the selected model’s context window');
-    const agent=new Agent({streamFn:providerStream,convertToLlm,initialState:{model,thinkingLevel:thinking as never,tools:[],messages:structuredClone(context),systemPrompt:prompt}});
+    const agent=new Agent({streamFn:providerStream,convertToLlm,sessionId:chat.id,initialState:{model,thinkingLevel:thinking as never,tools:[],messages:structuredClone(context),systemPrompt:prompt}});
     chat.agent=agent;chat.status='running';chat.error=undefined;chat.requestId=String(input.requestId);
     const generation=++chat.generation;
     const user:Message={id:randomUUID(),role:'user',text:redact(message)};

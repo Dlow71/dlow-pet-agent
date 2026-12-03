@@ -9,12 +9,21 @@ export interface PolicyState {
   beforeToolCall: (event: ToolCallEvent) => Promise<ToolCallEventResult | void>;
   onContext?: (messages: AgentMessage[]) => void;
   afterToolResult?: (name: string) => Promise<string | undefined>;
+  contextFiles?: () => { path: string; content: string }[];
   scope?: { root: string; unrestricted: boolean; skillRoots: () => string[] };
 }
 export function createDlowPolicyExtension(state: PolicyState): InlineExtension {
   return { name: 'dlow-policy', factory(pi: ExtensionAPI) {
     pi.on('before_agent_start', event => {
-      event.systemPromptOptions.customPrompt = state.systemPrompt;
+      if (state.contextFiles) event.systemPromptOptions.contextFiles = state.contextFiles();
+      // Preserve Pi's native preamble, tool summaries, and extension/tool guidelines by
+      // attaching host policy in appendSystemPrompt instead of replacing customPrompt.
+      const existing = event.systemPromptOptions.appendSystemPrompt;
+      if (!existing) {
+        event.systemPromptOptions.appendSystemPrompt = state.systemPrompt;
+      } else if (!existing.includes(state.systemPrompt)) {
+        event.systemPromptOptions.appendSystemPrompt = `${state.systemPrompt}\n\n${existing}`;
+      }
     });
     pi.on('tool_call', async event => {
       const decision = await state.beforeToolCall(event);

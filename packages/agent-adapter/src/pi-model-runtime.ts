@@ -9,6 +9,68 @@ function proxyUrl(value: unknown) {
   return url.href;
 }
 
+const STRICT_NON_OPENAI_HOSTS = [
+  'api.mistral.ai',
+  'api.groq.com',
+  'api.cerebras.ai',
+  'api.together.ai',
+  'api.together.xyz',
+  'workers.ai',
+  'gateway.ai.cloudflare.com',
+];
+
+function normalizedModelId(modelId: string) {
+  const value = modelId.trim().toLowerCase();
+  const slash = value.lastIndexOf('/');
+  return slash >= 0 ? value.slice(slash + 1) : value;
+}
+
+/**
+ * Derive provider/model caching compatibility from the real upstream base URL and model ID.
+ * Without this, Pi sees only the local 127.0.0.1 Host proxy URL and disables `prompt_cache_key`
+ * and session-affinity headers on OpenAI-compatible gateways such as New API.
+ */
+export function resolveModelCompat(input: {
+  api: 'anthropic-messages' | 'openai-responses' | 'openai-completions';
+  modelId: string;
+  upstreamBaseUrl?: unknown;
+  maxTokensField?: unknown;
+}) {
+  const upstream = typeof input.upstreamBaseUrl === 'string' ? input.upstreamBaseUrl.toLowerCase() : '';
+  const isOpenRouter = upstream.includes('openrouter.ai');
+  const isStrictNonOpenAIHost = STRICT_NON_OPENAI_HOSTS.some(host => upstream.includes(host));
+  const id = normalizedModelId(input.modelId);
+  const isGpt6OrModernResponses = /^gpt-(?:6(?:\.\d+)?|5\.[6-9]|daybreak-)/i.test(id);
+  const sessionAffinityFormat = isOpenRouter ? ('openrouter' as const) : ('openai' as const);
+
+  if (input.api === 'openai-responses') {
+    return {
+      supportsDeveloperRole: true,
+      promptCacheKeyMode: isStrictNonOpenAIHost ? ('disabled' as const) : ('enabled' as const),
+      sessionAffinityFormat,
+      supportsLongCacheRetention: !isStrictNonOpenAIHost,
+      ...(isGpt6OrModernResponses
+        ? {
+            supportsExplicitPromptCacheMode: true,
+            supportsMidConvoSystemMessages: true,
+            supportsMidConvoEffort: true,
+          }
+        : {}),
+    };
+  }
+
+  return {
+    supportsStore: false,
+    supportsDeveloperRole: false,
+    supportsUsageInStreaming: true,
+    maxTokensField: input.maxTokensField === 'max_completion_tokens' ? ('max_completion_tokens' as const) : ('max_tokens' as const),
+    promptCacheKeyMode: isStrictNonOpenAIHost ? ('disabled' as const) : ('enabled' as const),
+    sendSessionAffinityHeaders: !isStrictNonOpenAIHost,
+    sessionAffinityFormat,
+    supportsLongCacheRetention: !isStrictNonOpenAIHost,
+  };
+}
+
 /** The only credential accepted here is an ephemeral, loopback-only Host proxy token. */
 export async function createPiModelRuntime(input: Record<string, unknown>) {
   if ('apiKey' in input || 'accessToken' in input) throw new Error('Host credentials are forbidden in Runtime');
@@ -31,8 +93,7 @@ export async function createPiModelRuntime(input: Record<string, unknown>) {
       contextWindow: Math.min(2000000, Math.max(maxTokens, Number(provider.contextWindow) || 131072)),
       maxTokens, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       samplingParams: { ...(thinking ? {} : { temperature: provider.temperature }), maxTokens },
-      compat: { supportsStore: false, supportsDeveloperRole: false, supportsUsageInStreaming: true,
-        maxTokensField: provider.maxTokensField === 'max_completion_tokens' ? 'max_completion_tokens' : 'max_tokens' },
+      compat: resolveModelCompat({ api, modelId: String(input.model), upstreamBaseUrl: provider.baseUrl, maxTokensField: provider.maxTokensField }),
     }],
   });
   if (input.extraProviders !== undefined && !Array.isArray(input.extraProviders)) throw new Error('Invalid extra model providers');
@@ -49,7 +110,7 @@ export async function createPiModelRuntime(input: Record<string, unknown>) {
         return { id: m.id, name: String(m.name ?? m.id), api: extra.api, reasoning: !!m.reasoning && m.reasoning !== 'off', input: m.vision ? ['text', 'image'] : ['text'],
           maxTokens: budget, contextWindow: Math.min(2000000, Math.max(budget, Number(m.contextWindow) || 131072)),
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          compat: { supportsStore: false, supportsDeveloperRole: false, supportsUsageInStreaming: true, maxTokensField: m.maxTokensField === 'max_completion_tokens' ? 'max_completion_tokens' : 'max_tokens' } };
+          compat: resolveModelCompat({ api: extra.api, modelId: m.id, upstreamBaseUrl: extra.baseUrl, maxTokensField: m.maxTokensField }) };
       }),
     });
   }

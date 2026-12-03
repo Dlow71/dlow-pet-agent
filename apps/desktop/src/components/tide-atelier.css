@@ -414,10 +414,21 @@ html.dark .canvas-backdrop,
 
 .chat-welcome h1 {
   font-size: clamp(25px, 2.5vw, 31px);
-  font-weight: 400;
+  font-weight: 420;
   letter-spacing: -0.022em;
   line-height: 1.32;
   color: var(--text);
+  text-rendering: optimizeLegibility;
+}
+.page-heading h1 {
+  text-rendering: optimizeLegibility;
+  letter-spacing: -0.02em;
+}
+kbd,
+.sidebar .session-pane .new-chat > span,
+.tool-group time,
+.tool-step-duration {
+  font-variant-numeric: tabular-nums;
 }
 
 .welcome-mode-dial {
