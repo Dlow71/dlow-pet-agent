@@ -1,3 +1,4 @@
+import { openSettings, openConversationResource } from './helpers/navigation.ts';
 /** Real built UI + compiled runtime, with a clearly isolated native-dialog/account fixture. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -323,7 +324,7 @@ try {
   };
   const settingsCategory = async (name: string) => {
     if (!(await page.locator('.settings-workspace').isVisible()))
-      await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+      await openSettings(page);
     if (!(await page.locator('.settings-navigation').isVisible()))
       await page.getByRole('button', { name: 'Open settings categories', exact: true }).click();
     await page
@@ -370,7 +371,7 @@ try {
     path: resolve('.local/screenshots/dlowapi-overview.png'),
     fullPage: true,
   });
-  await page.getByRole('button', { name: 'Project files', exact: true }).click();
+  await openConversationResource(page, 'Project files');
   await page.getByRole('button', { name: 'Open project folder', exact: true }).click();
   await page.getByRole('button', { name: 'demo.ts', exact: true }).click();
   const editor = page.getByRole('textbox', { name: 'Source editor' });
@@ -552,7 +553,7 @@ try {
   await page.getByTitle('Stop agent', { exact: true }).click();
   await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
   await composer.fill('Draft preserved while configuring the app');
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('heading', { name: 'General', exact: true }).waitFor();
   assert.equal(await page.locator('.app-shell').isVisible(), false);
   assert.equal(await page.locator('.settings-navigation').isVisible(), true);
@@ -1397,7 +1398,7 @@ try {
     .locator('.desktop-chat-markdown')
     .getByRole('button', { name: '复制', exact: true })
     .waitFor();
-  await page.getByRole('button', { name: '打开设置', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '内置工具', exact: true }).click();
   assert.equal(await page.getByRole('checkbox', { name: 'Codex 电脑控制', exact: true }).isChecked(), true);
   await page.getByRole('button', { name: '检测安装', exact: true }).click();
@@ -1437,7 +1438,7 @@ try {
     .waitFor();
   await page.screenshot({ path: resolve('.local/screenshots/context-meter-zh.png') });
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '打开设置', exact: true }).click();
+  await openSettings(page);
   await page
     .getByRole('navigation', { name: '设置分类', exact: true })
     .getByRole('button', { name: '模型服务', exact: true })
@@ -1511,7 +1512,7 @@ try {
   assert.equal(state.sessions[0].workspace.id, secondId);
   await page.locator('.session-sidebar-open').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.session-sidebar-open').count(), 0);
-  await page.getByRole('button', { name: 'Project files', exact: true }).click();
+  await openConversationResource(page, 'Project files');
   await page.locator('.session-sidebar-open').waitFor({ state: 'hidden' });
   await page.getByText('No files in this folder.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'demo.ts', exact: true }).count(), 0);

@@ -4,6 +4,8 @@ import { modelUiChinese } from './model-ui-translations';
 import { platformUiChinese } from './platform-ui-translations';
 
 const zh: Record<string, string> = {
+  'Window toolbar': '窗口工具栏',
+  'Open side tools': '打开侧边工具',
   'Backdrop opacity': '背景不透明度',
   'Your backdrop stays visible on the welcome screen and throughout conversations.': '空白页与对话过程中，持续显示你选择的背景。',
   '0% hides the image. Increase it for a clearer backdrop; your choice also applies during conversations.': '0% 为完全透明，数值越高背景越清晰；对话过程中同样生效。',

@@ -1,3 +1,4 @@
+import { openSettings, openConversationResource } from './helpers/navigation.ts';
 /** Built product UI against explicit isolated fixtures. No model calls, user credentials, or user data. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -308,12 +309,12 @@ try {
   await page.getByRole('button', { name: '输入框选项', exact: true }).click();
   await page.getByRole('button', { name: '刷新模型列表', exact: true }).waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '打开设置', exact: true }).click();
+  await openSettings(page);
   await shot('settings-dark');
   await page.getByRole('button', { name: '返回工作台', exact: true }).click();
   state.settings.language = 'en';
   service.broadcast('host-changed', {});
-  await page.getByRole('button', { name: 'Open settings', exact: true }).waitFor();
+  await page.locator('.sidebar-tools').waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   await withinViewport();
   await shot('mobile-conversation');

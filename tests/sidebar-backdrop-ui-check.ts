@@ -1,3 +1,4 @@
+import { openConversationResource } from './helpers/navigation.ts';
 /** Built product UI against explicit isolated fixtures. No model calls, user credentials, or user data. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -287,9 +288,11 @@ try {
     await page.locator('.canvas-backdrop').evaluate((el) => getComputedStyle(el).opacity),
     '0',
   );
+  await page.getByRole('button', { name: '当前会话资源', exact: true }).click();
   await page.getByRole('button', { name: '项目文件', exact: true }).click();
   await page.locator('.page-workspace').waitFor();
   await page.getByRole('button', { name: '返回对话' }).click();
+  await page.getByRole('button', { name: '当前会话资源', exact: true }).click();
   await page.getByRole('button', { name: '附件与产物' }).click();
   await page.locator('.page-files').waitFor();
   await page.getByRole('button', { name: '返回对话' }).click();

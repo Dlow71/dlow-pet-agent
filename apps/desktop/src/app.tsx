@@ -45,7 +45,7 @@ import { SettingsWorkspace } from './components/settings-workspace';
 import type { SettingsCategory } from './components/settings-page';
 import { ContextIndicator } from './components/context-indicator';
 import { skillUnavailable } from './components/skills-panel';
-import { ToolProgress, EngineStatus } from './components/tool-progress';
+import { ToolProgress } from './components/tool-progress';
 import { ConversationMessages } from './components/conversation-messages';
 import { ComposerOptions } from './components/composer-options';
 import { ComposerAttachments } from './components/composer-attachments';
@@ -393,7 +393,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 }}
               />
             </div>
-            <SidebarTools active={tab} pending={pending.length} onNavigate={navigate} />
+            <SidebarTools active={tab} pending={pending.length} onNavigate={navigate} host={host} dark={isDarkTheme} onThemeChange={() => setThemePreference(isDarkTheme ? 'light' : 'dark')} />
           </aside>
         )}
         <div className="workspace">
@@ -403,8 +403,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               {t('Browser preview · AI and native desktop controls require the desktop app.')}
             </div>
           )}
-          <header className="topbar">
-            <div>
+          <header className="topbar" aria-label={t('Window toolbar')}>
+            <div className="toolbar-leading">
               {!panel && (
                 <button
                   ref={sidebarToggle}
@@ -429,15 +429,14 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               ) : tab === 'chat' ? (
                 <>
 
-                  <strong title={currentSession?.title}>{currentSession?.title || t('New conversation')}</strong>
+                  <strong className="toolbar-title" title={currentSession?.title}>{currentSession?.title || t('New conversation')}</strong>
                 </>
               ) : (
-                <strong>{t(navigation.find(item => item.id === tab)!.label)}</strong>
+                <strong className="toolbar-title">{t(navigation.find(item => item.id === tab)!.label)}</strong>
               )}
             </div>
-            {!panel && <ConversationResources active={tab} onNavigate={navigate} />}
+            {!panel && <ConversationResources active={tab} onNavigate={navigate} hasWorkspace={!!currentSession?.workspace} assetCount={state.assets.length} />}
             <div className="topbar-right">
-              <EngineStatus host={host} />
               {['starting', 'failed'].includes(state.runtime.state) && <span className={`runtime-pill ${state.runtime.state}`}>
                 <span className="status-dot" />{t(runtimeLabels[state.runtime.state])}
               </span>}
@@ -450,20 +449,8 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 >
                   <Expand size={16} />
                 </IconButton>
-              ) : (
-                <>
-                  <IconButton
-                    label={t(isDarkTheme ? 'Switch to light theme' : 'Switch to dark theme')}
-                    onClick={() => setThemePreference(isDarkTheme ? 'light' : 'dark')}
-                  >
-                    {isDarkTheme ? <Sun size={16} strokeWidth={1.65} /> : <Moon size={16} strokeWidth={1.65} />}
-                  </IconButton>
-                  <IconButton label={t('Open settings')} onClick={() => navigate('settings')}>
-                    <Settings2 size={17} strokeWidth={1.65} />
-                  </IconButton>
-                </>
-              )}
-              {!panel && <SidePanelLauncher onNew={() => openSidePanel('start')} />}
+              ) : null}
+              {!panel && <SidePanelLauncher active={!!sidePanel} onNew={() => openSidePanel('start')} />}
             </div>
 
           </header>

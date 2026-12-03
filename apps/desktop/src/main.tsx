@@ -17,6 +17,7 @@ import './components/workbench.css';
 import './components/tide-atelier.css';
 import './components/window-chrome.css';
 import './components/sidebar-refinement.css';
+import './components/window-toolbar.css';
 import { initializeWindowChrome } from './window-chrome';
 
 initializeAppearance();

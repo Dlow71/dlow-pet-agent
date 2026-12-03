@@ -6,12 +6,16 @@ import {
   Files,
   FolderCode,
   Home,
+  Moon,
+  Sun,
   Palette,
   Puzzle,
   Settings2,
   UserRound,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { Host } from '../use-host';
+import { EngineStatus } from './tool-progress';
 import { FloatingPanel } from './floating-panel';
 
 const destinations = [
@@ -24,6 +28,9 @@ const destinations = [
 export function SidebarTools(props: {
   active: string;
   pending: number;
+  host: Host;
+  dark: boolean;
+  onThemeChange: () => void;
   onNavigate: (
     tab: 'overview' | 'marketplace' | 'appearance' | 'settings' | 'account' | 'reminders',
   ) => void;
@@ -73,7 +80,7 @@ export function SidebarTools(props: {
         above
         onClose={() => setOpen(false)}
         label={t('More tools')}
-        width={200}
+        width={280}
         className="sidebar-tools-popover"
       >
         <div ref={content} className="sidebar-tools-list">
@@ -89,6 +96,16 @@ export function SidebarTools(props: {
               <span>{t(item.label)}</span>
             </button>
           ))}
+          <button
+            onClick={() => {
+              setOpen(false);
+              props.onThemeChange();
+            }}
+          >
+            {props.dark ? <Sun size={17} /> : <Moon size={17} />}
+            <span>{t(props.dark ? 'Switch to light theme' : 'Switch to dark theme')}</span>
+          </button>
+          <EngineStatus host={props.host} />
         </div>
       </FloatingPanel>
     </nav>
@@ -97,10 +114,22 @@ export function SidebarTools(props: {
 
 export function ConversationResources(props: {
   active: string;
+  hasWorkspace: boolean;
+  assetCount: number;
   onNavigate: (tab: 'chat' | 'workspace' | 'files') => void;
 }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => content.current?.querySelector('button')?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   if (!['chat', 'workspace', 'files'].includes(props.active)) return null;
+  const available = props.hasWorkspace || props.assetCount > 0 || props.active !== 'chat';
+  if (!available) return null;
   return (
     <div className="conversation-resources" role="group" aria-label={t('Conversation resources')}>
       {props.active !== 'chat' && (
@@ -111,27 +140,53 @@ export function ConversationResources(props: {
           title={t('Back to conversation')}
           onClick={() => props.onNavigate('chat')}
         >
-          <ArrowLeft size={17} />
+          <ArrowLeft size={18} />
         </button>
       )}
-      <button
-        type="button"
-        className="icon-button"
-        aria-label={t('Project files')}
-        title={t('Project files')}
-        onClick={() => props.onNavigate('workspace')}
+      {available && (
+        <button
+          ref={anchor}
+          type="button"
+          className={`icon-button conversation-resources-trigger ${open ? 'active' : ''}`}
+          aria-label={t('Conversation resources')}
+          title={t('Conversation resources')}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <Files size={18} strokeWidth={1.65} />
+          {props.assetCount > 0 && <span className="resource-count">{props.assetCount}</span>}
+        </button>
+      )}
+      <FloatingPanel
+        open={open && available}
+        anchor={anchor}
+        above={false}
+        onClose={() => setOpen(false)}
+        label={t('Conversation resources')}
+        width={220}
       >
-        <FolderCode size={17} />
-      </button>
-      <button
-        type="button"
-        className="icon-button"
-        aria-label={t('Attachments and outputs')}
-        title={t('Attachments and outputs')}
-        onClick={() => props.onNavigate('files')}
-      >
-        <Files size={17} />
-      </button>
+        <div ref={content} className="sidebar-tools-list">
+          <button
+            onClick={() => {
+              setOpen(false);
+              props.onNavigate('workspace');
+            }}
+          >
+            <FolderCode size={17} />
+            <span>{t('Project files')}</span>
+          </button>
+          <button
+            onClick={() => {
+              setOpen(false);
+              props.onNavigate('files');
+            }}
+          >
+            <Files size={17} />
+            <span>{t('Attachments and outputs')}</span>
+            {props.assetCount > 0 && <small>{props.assetCount}</small>}
+          </button>
+        </div>
+      </FloatingPanel>
     </div>
   );
 }

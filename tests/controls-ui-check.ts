@@ -1,3 +1,4 @@
+import { openSettings, openConversationResource } from './helpers/navigation.ts';
 /** Actual renderer and controls; all provider data and saves are explicit isolated test fixtures. */
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -374,7 +375,7 @@ try {
   );
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Close New tab tab', exact: true }).click();
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await openSettings(page);
   assert.equal(await page.locator('.settings-rail').count(), 0, 'Settings has one navigation pane');
   const settingsBack = page
     .locator('.settings-navigation-heading')
@@ -401,7 +402,7 @@ try {
   );
   await shot('settings-unified');
   await settingsBack.click();
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await openSettings(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Open settings categories', exact: true }).click();
   await page.locator('.settings-menu-close').click();

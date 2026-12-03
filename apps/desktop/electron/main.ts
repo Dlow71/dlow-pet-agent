@@ -102,7 +102,7 @@ function createWindow(kind: string) {
     minHeight: pet ? 420 : 520,
     frame: !pet,
     ...(!pet && process.platform === 'darwin'
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 21 } }
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 17 } }
       : {}),
     ...(!pet && process.platform === 'win32'
       ? {
@@ -110,7 +110,7 @@ function createWindow(kind: string) {
           titleBarOverlay: {
             color: '#00000000',
             symbolColor: '#193c47',
-            height: 44,
+            height: 48,
           },
         }
       : {}),
@@ -391,7 +391,7 @@ if (!app.requestSingleInstanceLock()) {
               owner.setTitleBarOverlay({
                 color: '#00000000',
                 symbolColor,
-                height: 44,
+                height: 48,
               });
             }
           }
