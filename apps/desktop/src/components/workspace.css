@@ -35,7 +35,7 @@
   box-shadow: 0 15px 45px var(--shadow-color);
   border: 1px solid var(--border);
   border-radius: 24px;
-  color: var(--accent);
+  color: var(--accent-text);
   margin-bottom: 24px;
 }
 .workspace-empty h2 {
@@ -69,7 +69,7 @@
   padding: 17px 20px;
   border-radius: 12px;
   margin-bottom: 12px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .workspace-banner > div {
   display: flex;
@@ -157,7 +157,7 @@
   padding: 0;
 }
 .workspace-explorer-tabs > button.active {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .workspace-explorer-tabs > .icon-button {
@@ -205,7 +205,7 @@
 .workspace-file-list > button:hover,
 .workspace-file-list > button.active {
   background: var(--bg-hover);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .workspace-file-list > button > span:not(.git-file-status) {
   flex: 1;
@@ -345,7 +345,7 @@
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: white;
+  background: var(--bg);
   font-size: 0.866667rem;
   color: var(--text-muted);
 }

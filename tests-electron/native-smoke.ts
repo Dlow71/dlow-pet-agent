@@ -224,18 +224,25 @@ try {
     }
   };
   await assert.rejects(invoke('set_window_surface', { color: 'url(file:///invalid)' }), /Invalid window surface/);
-  if (process.platform === 'darwin') {
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.nativeChrome), 'mac');
-    for (const dark of [false, true]) {
-      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark);
+  for (const theme of ['light', 'dark']) {
+    if (await page.evaluate(() => document.documentElement.dataset.theme) !== theme)
+      await page.locator('.topbar .theme-toggle').click();
+    await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
+    if (process.platform === 'darwin') {
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.nativeChrome), 'mac');
       const colors = await page.evaluate(() => ({
         title: getComputedStyle(document.querySelector('.native-window-titlebar')!).backgroundColor,
         shell: getComputedStyle(document.querySelector('.sidebar')!).backgroundColor,
       }));
       assert.equal(colors.title, colors.shell, 'Native title area and sidebar share one surface in both themes');
     }
-    await page.evaluate(() => document.documentElement.classList.remove('dark'));
+    await page.evaluate(() => Promise.all(document.getAnimations()
+      .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+      .map(animation => animation.finished.catch(() => {}))));
+    await page.screenshot({ path: resolve(`.local/m4-evidence/native-theme-${theme}.png`) });
   }
+  await page.locator('.topbar .theme-toggle').click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   if (process.platform === 'darwin' && process.env.DLOW_VERIFY_TITLEBAR === '1') {
     const center = await page.locator('.topbar').evaluate(el => { const r=el.getBoundingClientRect(); return r.y+r.height/2; });
     await page.evaluate(y => { const dot=document.createElement('div'); dot.id='titlebar-alignment-reference'; Object.assign(dot.style,{position:'fixed',left:'180px',top:`${y-2}px`,width:'4px',height:'4px',background:'#ff00ff',zIndex:'99999',pointerEvents:'none'});document.body.append(dot); },center);
@@ -567,6 +574,7 @@ try {
       packaged: packagedIndex >= 0,
       checks: [
         'real-window',
+        'native-light-dark-theme-toggle',
         'DLOWAPI-runtime-and-bundle-icons',
         ...(process.platform === 'win32' ? ['native-window-brand-icon-pixels'] : []),
         'offline-five-package-SHA-install-and-hot-reload',

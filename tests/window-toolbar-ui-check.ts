@@ -182,7 +182,7 @@ try {
   await aligned();
   assert.equal(await page.locator('.topbar .engine-status').count(), 0);
   assert.equal(await page.locator('.topbar .conversation-resources-trigger').count(), 0);
-  assert.equal(await page.locator('.topbar-right > button').count(), 1);
+  assert.equal(await page.locator('.topbar-right > button').count(), 2);
   await page.locator('.sidebar-mobile-toggle').click();
   assert.equal(await page.locator('.sidebar').isVisible(), false);
   await aligned();

@@ -57,12 +57,78 @@
 .app-shell .topbar .icon-button:hover,
 .app-shell .topbar .icon-button.active {
   background: var(--bg-hover);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .app-shell .topbar .icon-button > svg {
   width: 18px;
   height: 18px;
   stroke-width: 1.65;
+}
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--window-control-size);
+  height: var(--window-control-size);
+  flex-shrink: 0;
+  border: 1px solid var(--border-hairline);
+  border-radius: 9px;
+  background: var(--shelf-pill-bg);
+  color: var(--text-muted);
+  -webkit-app-region: no-drag;
+}
+.app-shell .topbar .theme-toggle {
+  border-radius: 9px;
+}
+.theme-toggle:hover,
+.app-shell .topbar .theme-toggle:hover {
+  background: var(--shelf-pill-hover);
+  border-color: var(--control-border);
+  color: var(--accent-text);
+}
+.theme-toggle > svg {
+  stroke-width: 1.7;
+  transition: transform 180ms ease;
+}
+.theme-toggle:hover > svg {
+  transform: rotate(-12deg);
+}
+.settings-toolbar {
+  position: relative;
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  min-height: var(--window-toolbar-height);
+  gap: 8px;
+  padding: 8px 18px;
+  -webkit-app-region: drag;
+}
+.settings-toolbar button {
+  -webkit-app-region: no-drag;
+}
+.settings-toolbar + .settings-scroll {
+  padding-top: 20px;
+}
+[data-native-chrome='win'] .settings-toolbar {
+  padding-right: 150px;
+}
+@media (max-width: 760px) {
+  [data-native-chrome='mac'] .settings-toolbar {
+    padding-left: 100px;
+  }
+  .settings-toolbar {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .settings-toolbar .settings-mobile-header {
+    flex: 1;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+  }
 }
 .app-shell .topbar .sidebar-mobile-toggle {
   position: fixed;
@@ -132,7 +198,7 @@
   min-width: 13px;
   padding: 0 2px;
   border-radius: 5px;
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--bg-panel);
 }
 .sidebar-tools-list .engine-status {

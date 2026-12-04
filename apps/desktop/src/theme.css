@@ -21,6 +21,8 @@
   --accent-hover: #006b84;
   --accent-contrast: #ffffff;
   --accent-soft: #e7f6f9;
+  /* Accent fills and accent text need different contrast on tinted surfaces. */
+  --accent-text: color-mix(in srgb, var(--accent) 80%, var(--text));
   --tide-wave: #008ba3;
   --spark: #a47716;
   --spark-soft: #fbf5e8;
@@ -151,7 +153,7 @@ html.dark,
 :root[data-palette='monochrome'] {
   --control-border: #d8dde5;
   --disabled-bg: #f1f2f4;
-  --disabled-text: #68707c;
+  --disabled-text: #5f6875;
   --surface-shadow: 0 8px 28px -8px rgba(20, 23, 28, 0.1);
   --bg: #ffffff;
   --bg-panel: #f1f2f4;

@@ -260,7 +260,7 @@
   transform: rotate(90deg);
 }
 .tool-group[data-running='true'] > summary > svg:first-child {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .tool-group-failure,
 .tool-group[data-failed='true'] > summary > svg:first-child {
@@ -320,7 +320,7 @@
   color: var(--danger);
 }
 .tool-step[data-status='running'] .tool-step-status {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .tool-step-snippet {
   min-width: 0;
@@ -579,7 +579,7 @@
   color: var(--text-muted);
 }
 .run-status .spin {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .chat-layout[data-running='true'] .desktop-composer {
   border-color: color-mix(in srgb, var(--accent) 60%, var(--border));

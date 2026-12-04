@@ -10,8 +10,10 @@ declare module 'pi-web/components' {
   export const I18nProvider: ComponentType<{ children: ReactNode }>;
   export function useI18n(): { setLocale: (locale: 'en' | 'zh-CN' | 'zh-TW') => void };
   export function useTheme(): {
-    preference: string;
-    setThemePreference: (theme: 'auto' | 'light' | 'dark') => void;
+    preference: 'auto' | 'light' | 'dark';
+    theme: 'light' | 'dark';
+    isDark: boolean;
+    setThemePreference: (theme: 'auto' | 'light' | 'dark', origin?: { x: number; y: number }) => void;
   };
   export function syncChatFontSize(value: number): void;
   export const MessageView: ComponentType<{

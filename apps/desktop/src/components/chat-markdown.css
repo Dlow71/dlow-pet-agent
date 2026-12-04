@@ -92,7 +92,7 @@
   color: var(--text-muted);
 }
 .desktop-chat-markdown a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
 }
 .desktop-chat-markdown hr {

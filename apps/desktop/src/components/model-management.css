@@ -366,12 +366,6 @@
   color: var(--text-dim);
   font-size: 0.8rem;
 }
-.provider-save-bar .button.primary {
-  background: var(--accent);
-}
-.provider-save-bar .button.primary:hover {
-  background: var(--accent-hover);
-}
 .model-inline-editor {
   margin-top: 20px;
   padding-top: 18px;
@@ -686,8 +680,8 @@
 .provider-group-tab { display: flex; align-items: center; gap: 7px; flex-shrink: 0; max-width: 220px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--text-muted); text-align: left; }
 .provider-group-tab > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
 .provider-group-tab > small { color: var(--text-dim); font-size: .7rem; }
-.provider-group-tab.selected { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); color: var(--accent); }
-.provider-group-add { display: flex; flex-shrink: 0; align-items: center; gap: 5px; padding: 8px; background: transparent; color: var(--accent); font-size: .76rem; border-radius: 8px; }
+.provider-group-tab.selected { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); color: var(--accent-text); }
+.provider-group-add { display: flex; flex-shrink: 0; align-items: center; gap: 5px; padding: 8px; background: transparent; color: var(--accent-text); font-size: .76rem; border-radius: 8px; }
 .provider-group-add:hover { background: var(--bg-hover); }
 .provider-group-heading { display: flex; align-items: center; gap: 8px; margin: 2px 0 17px; }
 .provider-group-heading > div { flex: 1; min-width: 0; }

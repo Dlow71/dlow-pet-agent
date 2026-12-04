@@ -20,6 +20,7 @@ import './settings-workspace.css';
 import { SkillsPanel } from './skills-panel';
 import { ModelManagement } from './model-management';
 import { McpPanel } from './mcp-panel';
+import { ThemeToggle } from './theme-toggle';
 
 const categories = [
   { id: 'mcp', label: 'MCP services', group: 'Services', icon: Command, keywords: ['MCP', 'Codemode', 'Tool Search', 'OAuth'] },
@@ -200,20 +201,23 @@ export function SettingsWorkspace({
         </div>
       </aside>
       <div className="settings-main">
-        <header className="settings-mobile-header">
-          <button className="icon-button" aria-label={t('Back to workbench')} onClick={onClose}>
-            <ArrowLeft size={19} />
-          </button>
-          <span>{t('Settings')}</span>
-          <button
-            className="icon-button"
-            aria-label={t('Open settings categories')}
-            aria-expanded={menuOpen}
-            aria-controls="settings-navigation"
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <PanelLeft size={19} />
-          </button>
+        <header className="settings-toolbar">
+          <div className="settings-mobile-header">
+            <button className="icon-button" aria-label={t('Back to workbench')} onClick={onClose}>
+              <ArrowLeft size={19} />
+            </button>
+            <span>{t('Settings')}</span>
+            <button
+              className="icon-button"
+              aria-label={t('Open settings categories')}
+              aria-expanded={menuOpen}
+              aria-controls="settings-navigation"
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <PanelLeft size={19} />
+            </button>
+          </div>
+          <ThemeToggle />
         </header>
         <main
           ref={scroll}

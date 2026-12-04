@@ -452,7 +452,8 @@
 .conversation-confirm > strong { display:block; overflow-wrap:anywhere; font-weight:500; }
 .conversation-confirm p { color:var(--text-muted); font-size:.875rem; line-height:1.8; margin:12px 0 24px; }
 .conversation-confirm footer { display:flex; justify-content:flex-end; gap:10px; }
-.button.danger { color:white; background:#bf3d43; border-color:#bf3d43; }
+.button.danger:not(:disabled) { color:var(--danger); background:var(--danger-bg); border-color:var(--danger-border); }
+.button.danger:hover:not(:disabled) { background:color-mix(in srgb,var(--danger) 12%,var(--danger-bg)); border-color:var(--danger); }
 @media (hover:none) { .conversation-row .conversation-delete, .project-remove { opacity:1; } }
 .archived-link {
   display: flex;

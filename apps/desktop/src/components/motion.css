@@ -167,7 +167,7 @@
   margin-top: 4px;
 }
 .select-option > svg {
-  color: var(--accent);
+  color: var(--accent-text);
   flex-shrink: 0;
 }
 .app-dialog {

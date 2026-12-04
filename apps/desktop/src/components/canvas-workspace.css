@@ -92,7 +92,7 @@
   background-size: 100% 100%, 100% 100%, 24px 24px;
 }
 .canvas-workspace-empty > svg {
-  color: var(--accent);
+  color: var(--accent-text);
   padding: 10px;
   width: 48px;
   height: 48px;

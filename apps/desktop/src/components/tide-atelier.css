@@ -111,7 +111,7 @@ html.dark .sidebar .session-pane .new-chat {
   transform: translateY(-0.5px);
 }
 .sidebar .session-pane .new-chat > svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .sidebar .rail-primary {
@@ -134,7 +134,7 @@ html.dark .sidebar .session-pane .new-chat {
 }
 .sidebar .rail-primary .rail-button.active {
   background: var(--shelf-active-bg);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 540;
   box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
@@ -142,7 +142,7 @@ html.dark .sidebar .rail-primary .rail-button.active {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .sidebar .rail-primary .rail-button.active > svg {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .session-search {
@@ -212,7 +212,7 @@ html.dark .session-pane .conversation-row.selected {
   }
 }
 .run-status {
-  color: var(--accent);
+  color: var(--accent-text);
   gap: 8px;
 }
 .chat-layout[data-activity='working'] .run-status .wave-loader {
@@ -233,7 +233,7 @@ html.dark .session-pane .conversation-row.selected {
 }
 .rail-utilities .rail-button.active {
   background: var(--shelf-active-bg);
-  color: var(--accent);
+  color: var(--accent-text);
   box-shadow: 0 1px 3px rgba(8, 42, 60, 0.06);
 }
 .rail-notification {
@@ -478,7 +478,7 @@ kbd,
 .welcome-suggestions button:hover {
   background: transparent;
   border-color: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .welcome-suggestions button > svg:first-child {
   width: 13px;
@@ -495,7 +495,7 @@ kbd,
   display: none;
 }
 .welcome-mode-jump {
-  color: var(--accent) !important;
+  color: var(--accent-text) !important;
   font-weight: 520;
   margin-left: 4px;
 }
@@ -735,7 +735,7 @@ kbd,
   height: 62px;
   border-radius: 8px;
   border: 1px solid var(--border-hairline);
-  background-color: #ffffff;
+  background-color: var(--bg-raised);
   background-size: cover;
   background-position: center bottom;
   overflow: hidden;
@@ -754,7 +754,7 @@ kbd,
   pointer-events: none;
 }
 .backdrop-none .backdrop-preview {
-  background: linear-gradient(150deg, #ffffff 0%, #f4f9fc 100%);
+  background: linear-gradient(150deg, var(--bg-raised), var(--bg-subtle));
 }
 .backdrop-none .backdrop-preview::after {
   display: none;
@@ -774,7 +774,7 @@ kbd,
   padding: 0 2px;
 }
 .backdrop-caption > svg {
-  color: var(--accent);
+  color: var(--accent-text);
   flex-shrink: 0;
 }
 .backdrop-actions {

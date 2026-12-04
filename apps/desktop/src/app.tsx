@@ -74,6 +74,7 @@ import { UpdateBadge } from './components/update-panel';
 import { NewSideTab, SidePanelLauncher, sidePanelTools, type SidePanelKind } from './components/side-panel-launcher';
 import './components/side-panel.css';
 import { SidebarTools, ConversationResources } from './components/sidebar-tools';
+import { ThemeToggle } from './components/theme-toggle';
 
 type Tab =
   'overview' | 'chat' | 'workspace' | 'files' | 'canvas' | 'marketplace' | 'account' | 'reminders' | 'appearance' | 'settings';
@@ -169,12 +170,7 @@ export function App() {
 function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const { t } = useTranslation();
   const { setLocale } = useI18n();
-  const { preference: themePreference, setThemePreference } = useTheme();
-  const isDarkTheme =
-    themePreference === 'dark' ||
-    (themePreference === 'auto' &&
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const { isDark: isDarkTheme, setThemePreference } = useTheme();
   const state = host.state!;
   useEffect(() => {
     setLocale(state.settings.language === 'zh' ? 'zh-CN' : 'en');
@@ -438,6 +434,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             </div>
             {!panel && <ConversationResources active={tab} onNavigate={navigate} hasWorkspace={!!currentSession?.workspace} assetCount={state.assets.length} />}
             <div className="topbar-right">
+              <ThemeToggle />
               {['starting', 'failed'].includes(state.runtime.state) && <span className={`runtime-pill ${state.runtime.state}`}>
                 <span className="status-dot" />{t(runtimeLabels[state.runtime.state])}
               </span>}

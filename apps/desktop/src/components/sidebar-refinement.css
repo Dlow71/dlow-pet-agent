@@ -46,7 +46,7 @@
 }
 .sidebar-search-toggle[aria-expanded='true'] {
   background: var(--bg-hover);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .sidebar .session-search {
   margin: 8px 0 0;
@@ -103,7 +103,7 @@
 }
 .sidebar-task-count {
   font-size: 0.67rem;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .sidebar-tools-list {
   display: grid;
