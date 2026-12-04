@@ -93,4 +93,6 @@ await writeFile(
 await cp(resolve(root, 'assets/skills'), resolve(desktop, 'resources/skills'), { recursive: true });
 await cp(resolve(root, 'assets/branding/window-icon.png'), resolve(desktop, 'resources/icon.png'));
 await cp(resolve(root, 'assets/branding/app-icon.png'), resolve(desktop, 'resources/app-icon.png'));
+await cp(resolve(root, 'vendor/zcode-model-option-map/LICENSE'), resolve(desktop, 'resources/licenses/ZCode-LICENSE.txt'));
+await cp(resolve(root, 'vendor/zcode-model-option-map/UPSTREAM-NOTICE.md'), resolve(desktop, 'resources/licenses/ZCode-NOTICE.md'));
 console.log('Built Electron main process and sandboxed preload.');

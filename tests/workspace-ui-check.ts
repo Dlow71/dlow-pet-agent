@@ -10,6 +10,7 @@ import { chromium } from '../packages/capabilities/node_modules/playwright-core/
 import { WorkbenchServer } from './helpers/ui-server.ts';
 import { RuntimeClient } from './helpers/runtime-client.ts';
 import { getModelProviders, modelConfiguration } from '../apps/desktop/src/model-providers.ts';
+import { resolveModelRules } from '../packages/contracts/src/model-rules.ts';
 
 const resources = resolve('apps/desktop/resources');
 const directory = await mkdtemp(join(tmpdir(), 'dlow-workspace-ui-'));
@@ -227,7 +228,11 @@ const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method,
     return result;
   }
   if (method === 'test_connection')
-    return { selectedModelListed: true, models: ['fixture-model', 'fixture-coder'] };
+    return { selectedModelListed: true, models: ['fixture-model', 'gpt-6-astra'] };
+  if (method === 'resolve_model_config') {
+    const { optionMaps: _, ...resolution } = resolveModelRules(args as Parameters<typeof resolveModelRules>[0]);
+    return resolution;
+  }
   if (method === 'save_settings') {
     providerSaves++;
     state.settings = args.settings;
@@ -427,16 +432,18 @@ try {
   await page.getByRole('button', { name: 'Composer options', exact: true }).click();
   await page.getByRole('button', { name: 'Refresh models', exact: true }).click();
   await page.locator('.model-selector>button').click();
-  await page.getByText('fixture-coder', { exact: true }).click();
+  await page.getByText('gpt-6-astra', { exact: true }).click();
   await page.waitForFunction(() =>
-    document.querySelector('.model-selector>button')?.textContent?.includes('fixture-coder'),
+    document.querySelector('.model-selector>button')?.textContent?.includes('gpt-6-astra'),
   );
-  assert.equal(state.settings.provider.model, 'fixture-coder');
+  assert.equal(state.settings.provider.model, 'gpt-6-astra');
   assert.equal(providerSaves, 1);
   await page.getByRole('button', { name: 'Change reasoning level', exact: true }).click();
   await page.getByRole('slider', { name: 'Reasoning effort', exact: true }).focus();
   await page.keyboard.press('Home');
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+  const highIndex = state.settings.provider.reasoningLevels.indexOf('high');
+  assert(highIndex >= 0);
+  for (let i = 0; i < highIndex; i++) await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() =>
     document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('high'),
@@ -671,7 +678,7 @@ try {
   assert.equal(state.settings.capabilities.computer, true);
   assert.equal(
     state.settings.provider.model,
-    'fixture-coder',
+    'gpt-6-astra',
     'Saving tools must not submit unsaved model edits',
   );
   assert.equal(state.settings.reducedMotion, false);
@@ -681,7 +688,7 @@ try {
     'fixture-unsaved-model',
     'Category switches and host updates preserve drafts',
   );
-  await modelId.fill('fixture-coder');
+  await modelId.fill('gpt-6-astra');
   await settingsCategory('Built-in tools');
   await page.getByRole('checkbox', { name: 'Office files', exact: true }).check();
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
@@ -710,9 +717,14 @@ try {
   await page.getByRole('option', { name: 'Local configuration file (no keychain prompts)', exact: true }).click();
   await page.getByText('Re-enter your API key to change storage. Existing keys are not copied automatically.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Fetch models', exact: true }).isDisabled(), true);
+  await page.getByRole('textbox', { name: 'API key', exact: true }).fill('FIXTURE_DRAFT_STORAGE_KEY');
+  assert.equal(await page.getByRole('button', { name: 'Fetch models', exact: true }).isEnabled(), true);
+  await page.getByRole('textbox', { name: 'API key', exact: true }).fill('');
+  assert.equal(await page.getByRole('button', { name: 'Fetch models', exact: true }).isDisabled(), true);
   await page.getByRole('combobox', { name: /^API key storage/ }).click();
   await page.getByRole('option', { name: 'System credential store', exact: true }).click();
   await page.getByLabel('Maximum output tokens', { exact: true }).fill('4096');
+  await page.getByLabel('Context window (tokens)', { exact: true }).fill('131072');
   await page
     .getByRole('textbox', { name: 'Base URL', exact: true })
     .fill('https://example.test/v1/');
@@ -740,7 +752,7 @@ try {
   assert.equal(submissions.length, submissionsBeforeModelCommand);
   await conversations();
   assert.equal(state.settings.provider.maxTokens, 4096);
-  assert.equal(state.settings.provider.model, 'fixture-coder');
+  assert.equal(state.settings.provider.model, 'gpt-6-astra');
   // A project is a persistent group with multiple independent conversations.
   const group = page.locator(`[data-workspace-id="${projectId}"]`);
   assert.equal(await group.locator('.project-conversation').count(), 1);

@@ -14,6 +14,7 @@ const METHODS = new Set([
   'save_settings',
   'set_access_mode',
   'test_connection',
+  'resolve_model_config',
   'inspect_computer_use',
   'choose_workspace',
   'select_workspace',

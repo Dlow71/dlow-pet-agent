@@ -310,9 +310,9 @@ try {
   await page.mouse.down();
   await page.waitForFunction(() => (document.querySelector('.reasoning-content') as HTMLElement)?.dataset.dragging === 'true');
   await page.mouse.move(rangeBox.x + thumb / 2 + (rangeBox.width - thumb) * 0.64, rangeBox.y + rangeBox.height / 2, { steps: 20 });
-  const continuous = Number(await reasoning.inputValue());
-  assert(Math.abs(continuous - Math.round(continuous)) > 0.01,
-    `The native thumb moves continuously between levels: ${JSON.stringify({ continuous, rangeMax, rangeBox, actualBox: await reasoning.boundingBox(), thumb, dragging: await reasoning.evaluate(el => (el.closest('.reasoning-content') as HTMLElement)?.dataset.dragging) })}`);
+  const reasoningPreview = Number(await reasoning.inputValue());
+  assert.equal(await reasoning.getAttribute('step'), '1');
+  assert.equal(reasoningPreview, Math.round(rangeMax * 0.64), 'Native dragging previews discrete model levels');
   assert.equal((await invoke('get_snapshot')).settings.provider.reasoning, beforeReasoning, 'Dragging cannot save before release');
   await page.mouse.up();
   const changedReasoning = await waitSnapshot(s => s.settings.provider.reasoning !== beforeReasoning);
@@ -583,7 +583,7 @@ try {
         'real-stdio-MCP-actual-sum-42',
         'live-engine-proxy-extension-and-MCP-status',
         'no-owned-runtime-or-MCP-process-after-quit',
-        'model-picker-and-continuous-reasoning',
+        'model-picker-and-discrete-reasoning',
         'sandboxed-preload',
         'IPC-whitelist',
         'durable-reminder',

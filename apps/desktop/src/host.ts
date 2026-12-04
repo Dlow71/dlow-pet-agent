@@ -1,4 +1,5 @@
 import { invoke, isDesktop, listen } from './desktop-bridge';
+import { resolveModelRules } from '../../../packages/contracts/src/model-rules';
 import type { DomainEvent, HostSnapshot, Reminder, Settings } from '@dlow-pet/contracts';
 import { webWorkbench, webInvoke, webSubscribe } from './web-client';
 export { webWorkbench } from './web-client';
@@ -75,6 +76,10 @@ export async function command<T = void>(
   const state = preview();
   let result: unknown;
   switch (name) {
+    case 'resolve_model_config': {
+      const { optionMaps: _, ...resolution } = resolveModelRules(args as any);
+      return resolution as T;
+    }
     case 'set_access_mode': {
       if (!['default', 'full'].includes(String(args.mode))) throw new Error('Unsupported access mode');
       if (['running', 'starting'].includes(state.run?.status ?? '')) throw new Error('Wait for the current task before changing access mode');

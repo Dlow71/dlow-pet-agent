@@ -1,4 +1,5 @@
 import { ModelProxy, runtimeModelInput } from './model-proxy';
+import { resolveModelRules } from '../../../packages/contracts/src/model-rules';
 import { ProjectTrust } from './project-trust';
 import { McpConfig } from './mcp-config';
 import { Marketplace } from './marketplace';
@@ -22,7 +23,7 @@ import { Worker } from './runtime';
 import { Skills } from './skills';
 import { Account, fetchJson, providerUsage } from './account';
 import { providerLabel } from '../../../packages/contracts/src/model-catalog';
-import { assert, id, Serial, text, uuid, errorText, atomicWrite, hash } from './util';
+import { assert, id, Serial, text, uuid, errorText, atomicWrite, hash, modelUrl as modelUrlForRules } from './util';
 
 export const HOST_COMMANDS = new Set([
   'save_automation', 'automation_action', 'run_automation_now', 'review_learned_skill',
@@ -43,6 +44,7 @@ export const HOST_COMMANDS = new Set([
   'stop_runtime',
   'inspect_computer_use',
   'test_connection',
+  'resolve_model_config',
   'choose_workspace',
   'configure_workspace',
   'select_workspace',
@@ -992,16 +994,31 @@ export class Host extends EventEmitter {
             }
             this.changed(); return result;
           }
+          case 'resolve_model_config': {
+            const api = args.api ?? 'openai-completions';
+            assert(['openai-completions', 'openai-responses', 'anthropic-messages'].includes(api), 'Unsupported model API');
+            const baseUrl = modelUrlForRules(args.baseUrl);
+            const { optionMaps: _, ...resolution } = resolveModelRules({
+              modelId: text(args.modelId, 200, 'Model ID'), api, baseUrl,
+              templateId: typeof args.templateId === 'string' ? args.templateId : undefined,
+            });
+            return resolution;
+          }
           case 'test_connection': {
             const s = this.settings.get();
-            const p = args.providerId
+            const p = args.provider ? {
+              baseUrl: modelUrlForRules(args.provider.baseUrl), api: args.provider.api,
+              providerId: args.providerId, keyStorage: args.provider.keyStorage,
+            } : args.providerId
               ? {
                   ...s.modelProviders!.find((p) => p.id === args.providerId),
                   providerId: args.providerId,
                 }
               : s.provider;
             assert(p?.baseUrl, 'Provider does not exist');
-            const key = await this.credentials.load(p as any);
+            assert(['openai-completions', 'openai-responses', 'anthropic-messages'].includes(p.api ?? ''), 'Unsupported model API');
+            assert(args.apiKey == null || (typeof args.apiKey === 'string' && args.apiKey.length <= 8192), 'Invalid provider credentials');
+            const key = args.apiKey?.trim() || await this.credentials.load(p as any);
             const headers: Record<string, string> =
               p.api === 'anthropic-messages'
                 ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
@@ -1195,7 +1212,8 @@ export class Host extends EventEmitter {
     const projectTrusted = workspace ? automation ? await this.projectTrust.decision(workspace.root) === true : await this.ensureProjectTrust(workspace.root) : false;
     assert(settings.provider.enabled !== false, 'Enable this provider in model settings first');
     const apiKey = await this.credentials.load(settings.provider);
-    const proxy = await this.modelProxy.register({ ...settings.provider, apiKey });
+    const selectedGroup = settings.modelProviders?.find(group => group.id === settings.provider.providerId);
+    const proxy = await this.modelProxy.register({ ...selectedGroup, ...settings.provider, apiKey });
     const extraProviders = await Promise.all((settings.modelProviders ?? [])
       .filter(provider => provider.enabled && provider.hasApiKey && provider.models.length)
       .map(async provider => {
@@ -1267,7 +1285,8 @@ export class Host extends EventEmitter {
         settings = this.settings.get();
       assert(settings.provider.enabled !== false, 'Enable this provider first');
       const apiKey = await this.credentials.load(settings.provider);
-    const proxy = await this.modelProxy.register({ ...settings.provider, apiKey });
+      const selectedGroup = settings.modelProviders?.find(group => group.id === settings.provider.providerId);
+      const proxy = await this.modelProxy.register({ ...selectedGroup, ...settings.provider, apiKey });
       this.sideChat!.running = true;
       try {
         return await this.runtime.request('side_chat_submit', runtimeModelInput({

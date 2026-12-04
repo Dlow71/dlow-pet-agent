@@ -1,0 +1,182 @@
+/* Native range owns gestures and focus; the visual layers never intercept input. */
+.reasoning-content {
+  --reason-control-height: 32px;
+  --reason-track-height: 24px;
+  --reason-thumb-size: 28px;
+  --reason-ocean: #428ee5;
+  --reason-violet: #9370ed;
+}
+.reasoning-spectrum {
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent);
+  background: var(--border);
+}
+.reasoning-fill {
+  background: var(--reason-ocean);
+  transition: width 120ms ease-out;
+}
+.reasoning-track[data-filled='false'] .reasoning-fill {
+  width: 0;
+}
+.reasoning-fill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+  background: linear-gradient(90deg in oklab, var(--reason-ocean), var(--reason-violet));
+}
+.reasoning-fill[data-max='true']::before {
+  opacity: 1;
+}
+.reasoning-thumb {
+  position: absolute;
+  top: 2px;
+  left: calc((100% - 28px) * var(--reason-position));
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 1px 4px #0003,
+    inset 0 0 0 1px #00000008;
+  pointer-events: none;
+  transition: left 120ms ease-out;
+}
+.reasoning-track input::-webkit-slider-thumb {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.reasoning-track input::-moz-range-thumb {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.reasoning-ticks {
+  inset-inline: 12px;
+}
+.reasoning-ticks span {
+  flex-basis: 4px;
+  height: 4px;
+  opacity: 0.45;
+  transition:
+    scale 120ms ease-out,
+    opacity 120ms ease-out;
+}
+.reasoning-track[data-filled='true'] .reasoning-ticks span.passed {
+  background: white;
+  opacity: 0.35;
+}
+.reasoning-track[data-filled='false'] .reasoning-ticks span.passed {
+  background: var(--text-dim);
+}
+.reasoning-ticks span[data-hovered='true'] {
+  scale: 1.75;
+  opacity: 1;
+}
+.reasoning-fill > .reasoning-bubbles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: none;
+}
+.reasoning-bubble {
+  position: absolute;
+  inset-inline: 0;
+  animation: reasoning-bubble linear infinite;
+}
+.reasoning-bubble i {
+  display: block;
+  border-radius: 50%;
+  background: #fff;
+}
+@keyframes reasoning-bubble {
+  0% {
+    transform: translateX(104%);
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(-4%);
+    opacity: 0;
+  }
+}
+.reasoning-rolling-label {
+  animation: reasoning-roll 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes reasoning-roll {
+  from {
+    transform: translateY(0.6em);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.reasoning-content[aria-busy='true'] .reasoning-track {
+  opacity: 0.65;
+}
+.reasoning-track input[aria-disabled='true'] {
+  cursor: default;
+}
+.model-picker-effort {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+.model-picker-effort .reasoning-content {
+  padding: 12px 14px 10px;
+  background: transparent;
+}
+.model-picker-effort .reasoning-heading {
+  margin-bottom: 8px;
+}
+.model-picker-effort .reasoning-symbol,
+.model-picker-effort .reasoning-heading small,
+.model-picker-effort .reasoning-selection small,
+.model-picker-effort .reasoning-caption {
+  display: none;
+}
+.model-picker-effort .reasoning-selection {
+  min-height: 22px;
+}
+.model-picker-effort .reasoning-selection > span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.model-picker-effort .reasoning-track {
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reasoning-bubbles {
+    display: none;
+  }
+  .reasoning-bubble,
+  .reasoning-rolling-label {
+    animation: none;
+  }
+  .reasoning-thumb,
+  .reasoning-fill,
+  .reasoning-fill::before,
+  .reasoning-ticks span {
+    transition: none;
+  }
+}
+html[data-reduced-motion='true'] .reasoning-bubbles {
+  display: none;
+}
+html[data-reduced-motion='true'] .reasoning-bubble,
+html[data-reduced-motion='true'] .reasoning-rolling-label {
+  animation: none;
+}
+html[data-reduced-motion='true'] .reasoning-thumb,
+html[data-reduced-motion='true'] .reasoning-fill,
+html[data-reduced-motion='true'] .reasoning-fill::before,
+html[data-reduced-motion='true'] .reasoning-ticks span {
+  transition: none;
+}

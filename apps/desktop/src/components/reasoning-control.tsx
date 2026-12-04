@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import type { ReasoningLevel } from '@dlow-pet/contracts';
 import { FloatingPanel } from './floating-panel';
 import './reasoning-control.css';
+import './reasoning-slider.css';
+import { isReasoningOff } from '../../../../packages/contracts/src/model-rules';
 
 const descriptions: Record<ReasoningLevel, string> = {
   off: 'Direct answers without extended reasoning.',
@@ -34,6 +36,7 @@ export function ReasoningControl({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState<number | null>(null);
   const choices = levels.length ? levels : [value];
   const lastIndex = Math.max(0, choices.length - 1);
   const selectedIndex = Math.max(0, choices.indexOf(value));
@@ -51,6 +54,8 @@ export function ReasoningControl({
   committed.current = value;
   const choicesKey = choices.join(',');
   const preview = choices[Math.min(lastIndex, previewIndex)] ?? value;
+  const valid = choices.includes(value);
+  const filled = (valid || dragging.current) && !isReasoningOff(preview);
   const cancelFrame = () => {
     if (frame.current != null) cancelAnimationFrame(frame.current);
     frame.current = null;
@@ -97,6 +102,7 @@ export function ReasoningControl({
   }, [disabled]);
 
   const change = (next: number, native = false) => {
+    if (disabled || saving) return;
     const bounded = Math.min(lastIndex, Math.max(0, next));
     position.current = bounded;
     pending.current = choices[Math.round(bounded)];
@@ -174,48 +180,63 @@ export function ReasoningControl({
         </button>
       </div>
       <div className="reasoning-selection">
-        <span>{t(preview)}</span>
-        <small>{t(descriptions[preview])}</small>
+        <span key={preview} className="reasoning-rolling-label">{valid || dragging.current ? t(preview) : '—'}</span>
+        <small>{t(descriptions[preview] ?? (isReasoningOff(preview) ? descriptions.off : 'Adjust how deeply the model thinks.'))}</small>
       </div>
-      <div className="reasoning-track">
-        <div className="reasoning-spectrum" aria-hidden="true">
-          <div className="reasoning-fill">
-            <span />
+      {choices.length > 1 && <div className="reasoning-track" data-filled={filled}>
+        <div className="reasoning-spectrum" aria-hidden="true" key={`${model}:${choicesKey}`}>
+          <div className="reasoning-fill" data-max={filled && previewIndex === lastIndex}>
+            {filled && previewIndex === lastIndex && !disabled && !saving && <span className="reasoning-bubbles">
+              {Array.from({ length: 12 }, (_, i) => <span className="reasoning-bubble" key={i} style={{ top: 3 + (i * 7) % 17, animationDuration: `${2.6 + (i % 5) * .23}s`, animationDelay: `${-i * .31}s` }}><i style={{ width: 2 + i % 3, height: 2 + i % 3 }} /></span>)}
+            </span>}
           </div>
           <div className="reasoning-ticks">
-            {choices.map((level) => (
-              <span key={level} />
+            {choices.map((level, i) => (
+              <span key={level} data-hovered={hovered === i && !disabled && !saving} />
             ))}
           </div>
         </div>
+        <div key={`thumb:${model}:${choicesKey}`} className="reasoning-thumb" aria-hidden="true" />
         <input
           ref={input}
           type="range"
           aria-label={t('Reasoning effort')}
-          aria-valuetext={t(preview)}
+          aria-valuetext={valid || dragging.current ? t(preview) : '—'}
           aria-valuenow={Math.min(lastIndex, previewIndex)}
           min={0}
           max={lastIndex}
-          step="any"
+          step={1}
           defaultValue={selectedIndex}
-          disabled={disabled || saving || choices.length === 1}
+          aria-disabled={disabled || saving}
           onChange={(event) => change(Number(event.target.value), true)}
           onPointerDown={(event) => {
+            if (disabled || saving) { event.preventDefault(); return; }
             clearTimeout(keyTimer.current);
             dragging.current = true;
             if (content.current) content.current.dataset.dragging = 'true';
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerUp={(event) => {
+            if (!dragging.current) return;
+            pending.current = choices[Math.round(Number(event.currentTarget.value))];
             void commit();
             if (event.currentTarget.hasPointerCapture(event.pointerId))
               event.currentTarget.releasePointerCapture(event.pointerId);
           }}
           onPointerCancel={restore}
+          onPointerLeave={() => setHovered(null)}
+          onPointerMove={event => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            const width = rect.width - 28;
+            const index = Math.round((event.clientX - rect.left - 14) / width * lastIndex);
+            const center = rect.left + 14 + width * index / lastIndex;
+            setHovered(event.pointerType !== 'touch' && width > 0 && index >= 0 && index <= lastIndex && Math.abs(event.clientX - center) <= 10 ? index : null);
+          }}
           onLostPointerCapture={() => {
             if (dragging.current) restore();
           }}
           onKeyDown={(event) => {
+            if ((disabled || saving) && !['Tab', 'Escape'].includes(event.key)) { event.preventDefault(); return; }
             const next = keyPosition(event.key);
             if (next == null) return;
             event.preventDefault();
@@ -232,14 +253,15 @@ export function ReasoningControl({
             if (!dragging.current) void commit();
           }}
         />
-      </div>
-      <div className="reasoning-caption">
+      </div>}
+      {choices.length > 1 && <div className="reasoning-caption">
         <span>{t('Faster')}</span>
         <span>{t('Deeper')}</span>
-      </div>
+      </div>}
     </div>
   );
   if (inline) return body;
+  if (!levels.length || (levels.length === 1 && isReasoningOff(levels[0]))) return null;
   return (
     <div className="reasoning-control">
       <button

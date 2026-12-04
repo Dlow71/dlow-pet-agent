@@ -29,6 +29,42 @@ import { providerServices } from '../packages/contracts/src/model-catalog';
 
 const resources = resolve('apps/desktop/resources');
 
+test('smart models resolve in Host, preserve sparse overrides and reach real Pi transport without token truncation', async () => {
+  const root = directory(), system = secrets();
+  const host = new Host(root, resources, 'test', native, new Credentials(root, system.store));
+  let received: any;
+  const server = createServer(async (req, res) => {
+    assert.equal(req.headers.authorization, 'Bearer FIXTURE_SMART_KEY');
+    if (req.method === 'GET') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'glm-5.2' }] })); return; }
+    let body = ''; for await (const part of req) body += part; received = JSON.parse(body);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    chunk(res, { role: 'assistant', content: 'Fixture smart model response.' }); chunk(res, {}, 'stop'); res.end('data: [DONE]\n\n');
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  try {
+    const baseUrl = `http://127.0.0.1:${(server.address() as any).port}/v1`;
+    const initial = host.settings.get();
+    const resolved = await host.command('resolve_model_config', { modelId: 'glm-5.2', api: 'openai-completions', baseUrl });
+    assert.equal(resolved.matched, true); assert.equal(resolved.model.reasoning, 'max');
+    const discovered = await host.command('test_connection', { providerId: initial.provider.providerId, provider: { baseUrl, api: 'openai-completions', keyStorage: 'system' }, apiKey: 'FIXTURE_SMART_KEY' });
+    assert.deepEqual(discovered.models, ['glm-5.2']);
+    assert.equal(system.values.size, 0, 'Draft discovery must not persist a key or settings');
+    const group = { ...initial.modelProviders![0], baseUrl, models: [{ ...resolved.model, overrides: { reasoning: 'disabled', autoCompact: false } }] };
+    const { id: modelId, name: _, ...parameters } = group.models[0];
+    await host.settings.save({ ...initial, modelProviders: [group], provider: { ...initial.provider, ...parameters, baseUrl, model: modelId } }, 'FIXTURE_SMART_KEY');
+    const saved = host.settings.get();
+    assert.equal(saved.provider.maxTokens, 128000); assert.equal(saved.provider.reasoning, 'disabled');
+    assert.deepEqual(saved.provider.overrides, { reasoning: 'disabled', autoCompact: false });
+    assert(!host.store.get('settings')!.includes('FIXTURE_SMART_KEY'));
+    await host.command('send_message', { sessionId: host.snapshot().activeSessionId, requestId: uuid(), message: 'Reply briefly' });
+    await until(() => !host.mainBusy());
+    assert.equal(host.run?.status, 'completed', host.run?.error);
+    assert.equal(received.model, 'glm-5.2'); assert.equal(received.max_completion_tokens, 128000); assert.equal(received.max_tokens, undefined);
+    assert.equal(received.reasoning_effort, 'none'); assert.equal(received.enable_thinking, false);
+    await assert.rejects(host.settings.save({ ...saved, provider: { ...saved.provider, overrides: { apiKey: 'forbidden' } } }), /overrides/);
+  } finally { host.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
 test('real Host and Pi requests route identical endpoint/model groups to their own credentials', async () => {
   const root = directory(),
     system = secrets();

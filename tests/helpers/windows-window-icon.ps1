@@ -20,7 +20,7 @@ public class DlowWindowIcon {
     EnumWindows((hwnd, param) => {
       uint owner; GetWindowThreadProcessId(hwnd, out owner);
       var title = new StringBuilder(256); GetWindowTextW(hwnd, title, title.Capacity);
-      if (owner == pid && title.ToString().StartsWith("DLOWAPI")) { result = hwnd; return false; }
+      if (owner == pid && (title.ToString().StartsWith("Waven") || title.ToString().StartsWith("DLOWAPI"))) { result = hwnd; return false; }
       return true;
     }, IntPtr.Zero);
     return result;

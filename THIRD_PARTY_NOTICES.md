@@ -23,3 +23,6 @@ This is a private development preview. No public distribution license has been s
 - **Application icon** — SVG drawn for this project, separate from the atlas.
 
 New API remains a separate project by QuantumNous. This application connects through compatible network APIs and does not bundle its backend or dashboard.
+# ZCode
+
+模型规则快照与受限 CEL 参数映射器来自 [zai-org/ZCode](https://github.com/zai-org/ZCode)，Apache-2.0。映射器提交为 `a4b4445141eb7d3b3e99eada9292775383bfc44e`，规则采用公开分发的 revision 50，来源和 SHA-256 见 `packages/contracts/data/model-rules.source.json`。许可证、上游 NOTICE 和修改记录位于 `vendor/zcode-model-option-map/`；许可证与 NOTICE 同时随桌面安装包分发。

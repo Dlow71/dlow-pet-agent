@@ -13,28 +13,33 @@ import {
   providerService,
 } from '../../../packages/contracts/src/model-catalog';
 
-const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-function model(m: any): ModelConfiguration {
+import { MODEL_PARAMETER_KEYS, resolveSmartModel } from '../../../packages/contracts/src/model-rules';
+
+const validLevel = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(value);
+function model(m: any, provider?: ModelProvider): ModelConfiguration {
+  assert(m.configurationMode == null || ['smart', 'manual'].includes(m.configurationMode), 'Invalid model configuration mode');
+  if (m.overrides != null) assert(typeof m.overrides === 'object' && !Array.isArray(m.overrides) && Object.keys(m.overrides).every(key => MODEL_PARAMETER_KEYS.includes(key as any)), 'Invalid model overrides');
+  if (provider) m = resolveSmartModel(provider, m);
   const output = m.maxTokens ?? 8192,
     context = m.contextWindow ?? 131072,
     reasoning = m.reasoning ?? 'off';
   assert(
     Number.isInteger(output) &&
       output >= 256 &&
-      output <= 65536 &&
+      output <= 2000000 &&
       Number.isInteger(context) &&
       context >= 4096 &&
-      context <= 2000000 &&
+      context <= 10000000 &&
       output <= context,
     'Invalid model context or output token limit',
   );
-  assert(levels.includes(reasoning), 'Invalid reasoning level');
+  assert(validLevel(reasoning), 'Invalid reasoning level');
   if (m.reasoningLevels != null)
     assert(
       Array.isArray(m.reasoningLevels) &&
         m.reasoningLevels.length > 0 &&
-        m.reasoningLevels.length <= 7 &&
-        m.reasoningLevels.every((l: string) => levels.includes(l)) &&
+        m.reasoningLevels.length <= 24 &&
+        m.reasoningLevels.every(validLevel) && new Set(m.reasoningLevels).size === m.reasoningLevels.length &&
         m.reasoningLevels.includes(reasoning),
       'Select supported reasoning levels including the default level',
     );
@@ -44,6 +49,8 @@ function model(m: any): ModelConfiguration {
     'Temperature must be between 0 and 2',
   );
   return {
+    configurationMode: m.configurationMode,
+    overrides: m.configurationMode === 'smart' ? m.overrides : undefined,
     id: text(m.id, 200, 'Model ID'),
     name: String(m.name || m.id).slice(0, 200),
     maxTokens: output,
@@ -133,6 +140,12 @@ export class SettingsStore {
       }
       p.hasApiKey = this.credentials.configured(p.baseUrl, p.keyStorage, p.hasApiKey, p.id);
     }
+    for (const p of s.modelProviders) p.models = p.models.map(m => resolveSmartModel(p, m));
+    const activeModel = s.modelProviders.find(p => p.id === s.provider.providerId)?.models.find(m => m.id === s.provider.model);
+    if (activeModel?.configurationMode === 'smart') {
+      const { id: _, name: __, ...parameters } = activeModel;
+      Object.assign(s.provider, parameters);
+    }
     const selected = s.modelProviders.find((p) => p.id === s.provider.providerId);
     if (selected)
       Object.assign(s.provider, {
@@ -183,10 +196,10 @@ export class SettingsStore {
         'At most 2000 models per provider',
       );
       const models: ModelConfiguration[] = p.models.map((m: any) =>
-        model(pid === active && m.id === c.model ? { ...c, id: c.model, name: m.name } : m),
+        model(pid === active && m.id === c.model ? { ...c, id: c.model, name: m.name } : m, { ...p, baseUrl: modelUrl(c.baseUrl), api }),
       );
       if (pid === active && !models.some((m) => m.id === c.model))
-        models.push(model({ ...c, id: c.model }));
+        models.push(model({ ...c, id: c.model }, { ...p, baseUrl: modelUrl(c.baseUrl), api }));
       assert(new Set(models.map((m) => m.id)).size === models.length, 'Duplicate model ID');
       const service =
         p.service == null
@@ -207,6 +220,7 @@ export class SettingsStore {
       serviceNames.set(serviceId, serviceName);
       return {
         id: pid,
+        ...(typeof p.templateId === 'string' ? { templateId: text(p.templateId, 100, 'Provider template') } : {}),
         name: text(p.name, 100, 'Provider name'),
         ...(service ? { service } : {}),
         ...(p.accountGroup == null
@@ -254,7 +268,7 @@ export class SettingsStore {
         );
       p.hasApiKey = this.credentials.configured(p.baseUrl, p.keyStorage, known, p.id);
     }
-    const configuration = model({ ...input.provider, id: input.provider.model });
+    const configuration = model({ ...input.provider, id: input.provider.model }, selected);
     const { id: modelId, name: _, ...metadata } = configuration;
     const provider: ProviderSettings = {
       ...metadata,
