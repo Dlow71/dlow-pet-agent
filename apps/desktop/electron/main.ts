@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFileSync, existsSync } from 'node:fs';
 import { Host, HOST_COMMANDS, type NativeActions } from './host';
 import { Credentials, Keychain } from './credentials';
+import { AgentBrowser } from './agent-browser';
 import { EmbeddedBrowser, resolveLink } from './browser';
 import { Terminals } from './terminal';
 import { Updates } from './updates';
@@ -28,6 +29,7 @@ import { commandsAllowed } from './skills';
 const directory = dirname(fileURLToPath(import.meta.url));
 const info = JSON.parse(readFileSync(join(directory, 'build-info.json'), 'utf8')) as {
   preview: boolean;
+  lite?: boolean;
   updates: boolean;
   version: string;
   updateFeedUrl?: string | null;
@@ -76,7 +78,8 @@ function send(name: string, payload?: unknown) {
 function workbench() {
   return windows.get('workbench');
 }
-const browser = new EmbeddedBrowser(workbench, () => send('browser-changed'));
+const agentBrowser = new AgentBrowser(info.lite === true, () => send('browser-changed'));
+const browser = new EmbeddedBrowser(workbench, () => send('browser-changed'), agentBrowser);
 const canvas = new CanvasWorkspace(workbench);
 const terminals = new Terminals(resources, dataDir, (owner, event) => {
   const win = [...windows.values()].find((w) => w.webContents.id === owner);
@@ -148,7 +151,7 @@ function createWindow(kind: string) {
     if (!quitting) {
       e.preventDefault();
       win.hide();
-      if (kind === 'workbench') browser.layout(null, false);
+      if (kind === 'workbench') { agentBrowser.revoke(); browser.layout(null, false); }
     }
   });
   win.on('closed', () => {
@@ -169,6 +172,7 @@ async function openPath(path: string) {
   assert(!error, 'Cannot open this path with its default application');
 }
 const native: NativeActions = {
+  browser: agentBrowser,
   async choose(kind) {
     const options: Electron.OpenDialogOptions = {
       properties:
@@ -236,7 +240,12 @@ const native: NativeActions = {
       case 'canvas_file': return canvas.file(a.key);
       case 'canvas_layout': canvas.layout(a.bounds??undefined,a.visible===true); if(a.theme==='light'||a.theme==='dark')await canvas.setTheme(a.theme); return;
       case 'embedded_browser_action':
-        return browser.action(a.action, a.id);
+        if (a.action === 'share') {
+          assert(owner === workbench()?.webContents.id && a.sessionId === host.store.get('activeSessionId') &&
+            !host.busy(), 'Finish the current task before sharing');
+          assert(host.settings.get().capabilities.browser, 'Enable the browser capability in Settings first');
+        }
+        return browser.action(a.action, a.id, a.sessionId);
       case 'embedded_browser_layout':
         browser.layout(a.bounds, a.visible);
         return;
@@ -445,7 +454,7 @@ if (!app.requestSingleInstanceLock()) {
         notification.show();
       });
       deliver();
-      app.on('activate', () => createWindow('workbench'));
+      app.on('activate', () => { if (!quitting) createWindow('workbench'); });
       app.on('before-quit', (event) => {
         if (quitting) return;
         if (host.busy() || host.pendingChanges > 0) {
@@ -459,6 +468,7 @@ if (!app.requestSingleInstanceLock()) {
         clearInterval(reminderTimer);
         updates.dispose();
         browser.close();
+        agentBrowser.sync(undefined);
         terminals.close();
         host.close();
       });

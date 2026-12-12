@@ -85,6 +85,7 @@ await writeFile(
   JSON.stringify({
     version: (await Bun.file(resolve(desktop, 'package.json')).json()).version,
     preview: isPreview,
+    lite: isPreview && process.env.WAVEN_LITE === '1',
     updates: !isPreview && Boolean(updateFeedUrl),
     updateFeedUrl: !isPreview ? updateFeedUrl : null,
     updateSigned,

@@ -407,3 +407,7 @@
     border-left: 0;
   }
 }
+.browser-share { display:flex; gap:8px; align-items:center; justify-content:space-between; padding:6px 10px; color:var(--muted); font-size:12px; line-height:1.45; }
+.browser-share button { flex-shrink:0; border:1px solid var(--border); border-radius:7px; padding:4px 8px; color:var(--text); background:var(--bg); }
+.browser-share[data-shared=true] { background:color-mix(in srgb, var(--accent) 9%, transparent); color:var(--text); }
+.browser-share button:hover { border-color:var(--accent); }

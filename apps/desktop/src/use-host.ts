@@ -85,7 +85,7 @@ export function useHost() {
             : previous,
         );
       if (event.type === 'tool.completed' || event.type === 'tool.failed') setActivity('thinking');
-      if (event.type === 'run.completed') setActivity('happy');
+      if (event.type === 'run.completed') setActivity(event.payload.browserOutcome === 'unconfirmed' ? 'idle' : 'happy');
       if (event.type === 'run.failed') setActivity('error');
       if (event.type === 'run.cancelled') setActivity('idle');
       if (event.type === 'context.failed')

@@ -12,6 +12,7 @@ apps/desktop/src-tauri/resources/
 apps/desktop/resources/
 apps/desktop/electron-dist/
 apps/desktop/release/
+apps/desktop/release-lite/
 apps/desktop/src-tauri/gen/
 test-results/
 playwright-report/

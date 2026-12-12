@@ -131,6 +131,7 @@ export interface ChatMessage {
   /** Runtime-owned execution metadata. Absent on older transcripts. */
   tool?: {
     callId: string;
+    evidence?: 'dispatched' | 'observed' | 'downloaded';
     runId?: string;
     name: string;
     category?: 'coding' | 'office' | 'browser' | 'canvas' | 'mcp' | 'codemode' | 'subagent' | 'extension' | 'builtin';

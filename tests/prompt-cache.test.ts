@@ -270,12 +270,12 @@ test('Pi native tools/rules sections, CLAUDE.md discovery with workspace boundar
   expect(runtime.events.find(e => e.runId === requestId && e.type === 'run.completed')).toBeDefined();
   expect(calls).toBe(2);
   expect(runtime.events.some(e => e.type === 'extension.working' && String(e.payload?.message ?? '').includes('Retrying'))).toBe(true);
-  // Pi native sections preserved alongside DLOWAPI addendum
+  // Pi native sections preserved alongside Waven addendum
   expect(capturedSystem).toContain('<rules>');
   expect(capturedSystem).toContain('Use read to examine files');
   expect(capturedSystem).toContain('- read: Read file contents');
   expect(capturedSystem).toContain('<addendum>');
-  expect(capturedSystem).toContain('You are DLOWAPI');
+  expect(capturedSystem).toContain('You are Waven');
   // Native CLAUDE.md inside workspace is loaded; parent outside workspace is blocked in default mode
   expect(capturedSystem).toContain('INNER_CLAUDE_PROJECT_RULE');
   expect(capturedSystem).not.toContain('OUTER_PARENT_SECRET_RULE');

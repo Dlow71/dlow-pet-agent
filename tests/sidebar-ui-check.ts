@@ -247,6 +247,9 @@ try {
   assert.equal(await group.locator('.project-conversation').count(), 0);
   await disclosure.click();
   await group.getByRole('button', { name: '调整应用图标为白底', exact: true }).click();
+  // Wait for the async host selection to reach the UI before checking fixture state.
+  const selectedConversation = group.locator('[aria-current="page"][aria-label="调整应用图标为白底"]');
+  await selectedConversation.waitFor();
   assert.equal(state.activeSessionId, 'conversation-1');
   await group.getByRole('button', { name: '优化页面视觉与布局', exact: true }).click();
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();
@@ -261,6 +264,7 @@ try {
   await group.getByRole('button', { name: 'Archive 调整应用图标为白底', exact: true }).click();
   await page.getByRole('button', { name: /Archived conversations/ }).click();
   await page.getByRole('button', { name: 'Restore 调整应用图标为白底', exact: true }).click();
+  await selectedConversation.waitFor();
   assert.equal(state.activeSessionId, 'conversation-1');
   await group.getByRole('button', { name: '优化页面视觉与布局', exact: true }).click();
 
