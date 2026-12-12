@@ -944,3 +944,52 @@ function chunk(res: ServerResponse, delta: unknown, finish: string | null = null
     `data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1700000000, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
   );
 }
+
+test('browser downloads verify stored bytes, honor run scope and never overwrite a duplicate name', async () => {
+  const root = directory();
+  const host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    const sessionId = host.store.get('activeSessionId')!, runId = uuid();
+    host.run = { id: runId, sessionId, status: 'running' };
+    const save = (body: string, operationId = uuid(), name = 'report.csv', run = runId) =>
+      host.tool({ name: 'browser_download', sessionId, runId: run, operationId,
+        args: { name, dataBase64: Buffer.from(body).toString('base64') } });
+    const operation = uuid();
+    const original = await save('row,total\n71,42', operation);
+    const next = await save('row,total\n72,98765');
+    assert.equal(original.evidence, 'downloaded');
+    assert.match(next.sha256, /^[0-9a-f]{64}$/);
+    assert.notEqual(original.assetId, next.assetId);
+    assert.equal(readFileSync(host.vault.path(original.assetId), 'utf8'), 'row,total\n71,42');
+    assert.equal(readFileSync(host.vault.path(next.assetId), 'utf8'), 'row,total\n72,98765');
+    await assert.rejects(save('modified', operation), /verification/);
+    await assert.rejects(save('x', uuid(), 'bad.exe'), /supported documents/);
+    await assert.rejects(save('x', uuid(), '../bad.csv'), /plain file/);
+    await assert.rejects(save('x', uuid(), 'report.csv', uuid()), /another task/);
+    host.endPermissions(runId);
+    await assert.rejects(save('x'), /No active task/);
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('synchronous quit cannot query browser session ownership after SQLite closes', async () => {
+  const root = directory();
+  let host: Host;
+  const quitting: NativeActions = {
+    ...native,
+    browser: { sync() {} } as NonNullable<NativeActions['browser']>,
+    async dispatch(name) {
+      if (name === 'quit_app') host.close();
+    },
+  };
+  host = new Host(root, resources, 'test', quitting, new Credentials(root, secrets().store));
+  try {
+    await host.command('quit_app');
+    assert.doesNotThrow(() => host.changed());
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

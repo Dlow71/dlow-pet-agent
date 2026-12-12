@@ -27,6 +27,7 @@ const port = (portServer.address() as any).port;
 await new Promise<void>((r) => portServer.close(() => r()));
 let providerCalls = 0;
 let browserCalls = 0;
+let sharedCalls = 0, receipts = 0, downloads = 0;
 let browserAccessMode = 'default';
 let cancelledStreamClosed = false;
 let fixtureError: unknown;
@@ -39,9 +40,17 @@ function chunk(res: ServerResponse, delta: unknown, finish: string | null = null
   );
 }
 const site = createServer((req, res) => {
+  if (req.url === '/submit') { receipts++; res.end('received'); return; }
+  if (req.url === '/export') {
+    downloads++;
+    res.writeHead(200,{'content-type':'text/csv','content-disposition':'attachment; filename="verified.csv"'});
+    res.end('row,total\n72,98765\n'); return;
+  }
   if (req.url !== '/v1/chat/completions') {
     res.setHeader('Content-Type', 'text/html');
-    res.end('<!doctype html><title>Isolated browser fixture</title><h1>Real page</h1>');
+    res.end(`<!doctype html><title>Isolated browser fixture</title><h1>Real page</h1>
+      <button onclick="fetch('/submit').then(()=>setTimeout(()=>document.querySelector('p').textContent='Job 72 complete',650))">Submit job</button>
+      <a href="/export" download>Export</a><p>Pending</p><input hidden type=password value="private-fixture-field">`);
     return;
   }
   void (async () => {
@@ -59,6 +68,35 @@ const site = createServer((req, res) => {
         chunk(res, { role: 'assistant', tool_calls: [{ index: 0, id: 'native-mcp', type: 'function', function: { name: 'mcp__native__add', arguments: '{"a":19,"b":23}' } }] }); chunk(res, {}, 'tool_calls');
       } else { assert(JSON.stringify(request.messages).includes('actual sum=42')); chunk(res, { role: 'assistant', content: 'Native MCP returned actual sum=42.' }); chunk(res, {}, 'stop'); }
       res.end('data: [DONE]\n\n'); return;
+    }
+    if (latestUser.includes('NATIVE_SHARED_TEST')) {
+      const names = request.tools.map((t:any)=>t.function.name);
+      assert(names.includes('browser_inspect') && !names.includes('browser_open') && !names.includes('browser_tab'));
+      assert(!names.includes('stage_learned_skill') && !names.includes('install_forged_plugin'));
+      assert(!body.includes('private-fixture-field'));
+      const last = request.messages.at(-1).content;
+      const call = (name:string,args:any) => {
+        chunk(res,{role:'assistant',tool_calls:[{index:0,id:'shared-'+sharedCalls,type:'function',function:{name,arguments:JSON.stringify(args)}}]});
+        chunk(res,{},'tool_calls');
+      };
+      switch (++sharedCalls) {
+        case 1: call('browser_inspect',{}); break;
+        case 2: call('browser_click',{ref:JSON.parse(last).controls.find((c:any)=>c.label==='Submit job').ref,waitFor:'Job 72 complete',timeoutMs:250}); break;
+        case 3: assert.match(last,/timed out/i);call('browser_wait',{text:'Job 72 complete'}); break;
+        case 4: {
+          const observed = JSON.parse(last);
+          assert.equal(observed.evidence,'observed');
+          call('browser_download',{ref:observed.controls.find((c:any)=>c.label==='Export').ref}); break;
+        }
+        case 5: {
+          const result = JSON.parse(last);
+          assert.equal(result.evidence,'downloaded');assert.equal(result.name,'verified.csv');
+          assert.match(result.sha256,/^[a-f0-9]{64}$/);
+          chunk(res,{role:'assistant',content:'Observed Job 72 complete and verified file integrity.'});chunk(res,{},'stop');break;
+        }
+        default: throw Error('Unexpected tool replay');
+      }
+      res.end('data: [DONE]\n\n');return;
     }
     if (latestUser.includes('NATIVE_BROWSER_TEST')) {
       if (browserAccessMode === 'full') {
@@ -475,12 +513,13 @@ try {
   assert.equal(typeof computer.available, 'boolean');
   assert.equal(typeof computer.supported, 'boolean');
   const url = `http://127.0.0.1:${(site.address() as any).port}/`;
+  const beforeOpen = new Set(context.pages());
   await invoke('open_chat_link', { sessionId: snapshot.activeSessionId, href: url });
   const remoteEnd = Date.now() + 10000;
-  let remote = context.pages().find((p) => p.url() === url);
+  let remote = context.pages().find((p) => !beforeOpen.has(p) && p.url() === url);
   while (!remote && Date.now() < remoteEnd) {
     await new Promise((r) => setTimeout(r, 100));
-    remote = context.pages().find((p) => p.url() === url);
+    remote = context.pages().find((p) => !beforeOpen.has(p) && p.url() === url);
   }
   assert(remote, 'Embedded browser must load a real page');
   await remote.waitForLoadState();
@@ -519,6 +558,29 @@ try {
   await sidePanel.getByRole('button', { name: 'Close Terminal tab', exact: true }).click();
   assert.equal(await sidePanel.locator('.terminal-panel').count(), 0);
   assert.equal(await sidePanel.locator('[data-side-tab="browser"]').getAttribute('aria-selected'), 'true');
+  const share = sidePanel.getByRole('button',{name:'Share next turn',exact:true});
+  await share.click();
+  await sidePanel.getByRole('button',{name:'Take back control'}).click();
+  await share.click();
+  await sidePanel.getByRole('button',{name:'Take back control'}).waitFor();
+  await invoke('send_message',{...message,requestId:randomUUID(),message:'NATIVE_SHARED_TEST'});
+  for (;;) {
+    const state = await waitSnapshot(s=>s.approvals.length || !['starting','running'].includes(s.run?.status));
+    for(const approval of state.approvals){
+      assert.equal(approval.capability,'browser');
+      await invoke('resolve_approval',{id:approval.id,allow:true});
+    }
+    if(!['starting','running'].includes(state.run?.status)){
+      if(fixtureError)throw fixtureError;
+      assert.equal(state.run.status,'completed',state.run.error);
+      const file=state.assets.find((a:any)=>a.name==='verified.csv');
+      assert(file);
+      assert(JSON.stringify(await invoke('preview_asset',{id:file.id})).includes('98765'));
+      break;
+    }
+  }
+  assert.equal(sharedCalls,5); assert.equal(receipts,1); assert.equal(downloads,1);
+  await share.waitFor();
   await sidePanel.getByRole('button', { name: 'Close Browser tab', exact: true }).click();
   assert.equal(await sidePanel.locator('[data-side-tab="start"]').getAttribute('aria-selected'), 'true');
   assert.equal(await startAddress.inputValue(), 'unfinished native draft');
@@ -559,6 +621,8 @@ try {
   assert(restored.sessions.some((s: any) => s.id === snapshot.activeSessionId));
   const transcript = await invoke('get_transcript', { sessionId: snapshot.activeSessionId });
   assert(JSON.stringify(transcript).includes('Verified real bundled browser content.'), 'Committed history must survive restart');
+  assert(JSON.stringify(transcript).includes('"evidence":"observed"'));
+  assert(JSON.stringify(transcript).includes('"evidence":"downloaded"'));
   assert(restored.reminders.some((r: any) => r.id === reminder.id && r.status === 'pending'));
   assert(restored.assets.some((a: any) => a.id === artifact.id));
   assert(JSON.stringify(await invoke('preview_asset', { id: artifact.id })).includes('Real editable output'));
@@ -590,7 +654,8 @@ try {
         'IPC-Pi-Office-artifact-preview',
         'request-deduplication',
         'provider-stream-cancellation',
-        'bundled-Playwright-browser-and-approval',
+        'assistant-browser-and-approval',
+        'shared-tab-timeout-recovery-and-verified-download',
         'full-access-browser-and-default-restoration',
         'busy-settings-and-quit-guard',
         'real-PTY',

@@ -44,12 +44,15 @@ function normalizeBuildFeedUrl(raw?: string): string | null {
 }
 if (!['dev', 'build'].includes(mode)) throw new Error('Use desktop dev or desktop build');
 const isRelease = args.includes('--release');
+const lite = args.includes('--lite');
+if (lite && (isRelease || mode !== 'build')) throw Error('Use desktop:preview --lite for this experimental package');
+process.env.WAVEN_LITE = lite ? '1' : '0';
 const isUnsigned = args.includes('--unsigned');
 const updateFeedUrl = normalizeBuildFeedUrl(
   parseOption('--feed-url') ?? process.env.DLOW_UPDATE_FEED_URL,
 );
 if (updateFeedUrl) process.env.DLOW_UPDATE_FEED_URL = updateFeedUrl;
-const outputDir = resolve(parseOption('--output-dir') ?? join(desktop, 'release'));
+const outputDir = resolve(parseOption('--output-dir') ?? join(desktop, lite ? 'release-lite' : 'release'));
 if (isRelease) {
   if (!isUnsigned) {
     if (!process.env.CSC_LINK || !process.env.CSC_KEY_PASSWORD)
@@ -181,7 +184,7 @@ if (mode === 'dev') {
         {
           from: join(desktop, 'resources'),
           to: 'runtime',
-          filter: ['**/*', '!web/**', '!node_modules{,/**/*}'],
+          filter: ['**/*', '!web/**', '!node_modules{,/**/*}', ...(lite ? ['!browser-runtime{,/**/*}', '!browser-runtime.json'] : [])],
         },
         // Keep the entire hoisted tree, including worker/WASM transitive assets.
         {
@@ -252,6 +255,8 @@ if (mode === 'dev') {
             `${configuration.productName}.app/Contents/Resources`,
           )
         : join(outputDir, 'win-unpacked/resources');
+    if (existsSync(join(packagedResources, 'runtime/browser-runtime')) === lite)
+      throw new Error('Packaged browser does not match build variant');
     for (const name of [
       'node-pty', 'playwright-core', '@earendil-works/pi-coding-agent',
       '@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-tui',

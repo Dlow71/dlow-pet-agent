@@ -5,7 +5,7 @@ import {command,native} from '../host';
 import {BrowserPanel} from './browser-panel';
 
 type Tab={id:string;url:string;title:string;loading:boolean};
-type BrowserState={tabs:Tab[];active:string|null};
+type BrowserState={tabs:Tab[];active:string|null;shared?:string|null};
 
 export function EmbeddedBrowserPanel({sessionId,revision,visible,onTool}:{sessionId:string;revision:number;visible:boolean;onTool:(tool:'terminal'|'chat')=>void}) {
   const {t}=useTranslation();
@@ -25,6 +25,12 @@ export function EmbeddedBrowserPanel({sessionId,revision,visible,onTool}:{sessio
   const apply=(next:BrowserState)=>{if(mounted.current)setState(next);};
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>{setAssistant(false);},[revision]);
+  useEffect(()=>{
+    if(!native)return;
+    const revoke=()=>{void command('embedded_browser_action',{action:'revoke'}).catch(()=>{});};
+    if(!visible||assistant)revoke();
+    return revoke;
+  },[visible,assistant,sessionId]);
   useEffect(()=>{
     if(!native)return;
     let disposed=false;
@@ -66,7 +72,7 @@ export function EmbeddedBrowserPanel({sessionId,revision,visible,onTool}:{sessio
   const action=async(name:string,id?:string)=>{
     setError('');
     try{
-      const next=await command<BrowserState>('embedded_browser_action',{action:name,id});apply(next);
+      const next=await command<BrowserState>('embedded_browser_action',{action:name,id,sessionId});apply(next);
       if(['new','select'].includes(name)){setAssistant(false);editing.current=false;if(name==='new')input.current?.focus();}
     }catch(error){setError(String(error));}
   };
@@ -105,6 +111,13 @@ export function EmbeddedBrowserPanel({sessionId,revision,visible,onTool}:{sessio
       </div>
       <button type="button" className="icon-button" disabled={!active?.url} title={t('Open in system browser')} aria-label={t('Open in system browser')} onClick={()=>void action('external')}><ExternalLink size={15}/></button>
     </form>
+    {hasPage && active && /^https?:/.test(active.url) &&
+      <div className="browser-share" data-shared={!!state.shared}>
+        <span>{state.shared?t('Sharing this tab for one message'):t('Sharing lets the model read and operate this tab for one message.')}</span>
+        <button disabled={!state.shared && active.loading} onClick={()=>void action(state.shared?'revoke':'share',active.id)}>
+          {state.shared?t('Take back control'):t('Share next turn')}
+        </button>
+      </div>}
     {error && <p className="browser-error" role="alert">{t(error.replace(/^Error: /,''))}</p>}
     <div className="embedded-browser-surface" ref={surface} aria-label={t('Browser page')}>
       {assistant?<AssistantBrowserPreview/>:!hasPage?<div className="browser-start-page">

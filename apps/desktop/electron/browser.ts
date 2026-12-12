@@ -104,16 +104,17 @@ export class EmbeddedBrowser {
   constructor(
     readonly window: () => BrowserWindow | undefined,
     readonly changed: () => void,
+    readonly agent?: import('./agent-browser').AgentBrowser,
   ) {}
   state() {
-    return { tabs: this.tabs.map(({ view: _, root: __, ...t }) => t), active: this.active ?? null };
+    return { shared: this.agent?.shared ?? null, tabs: this.tabs.map(({ view: _, root: __, ...t }) => t), active: this.active ?? null };
   }
   private getSession() {
     if (!this.session) {
       const s = session.fromPartition(`dlow-browser-${uuid()}`, { cache: false });
       s.setPermissionRequestHandler((_c, _p, done) => done(false));
       s.setPermissionCheckHandler(() => false);
-      s.on('will-download', (e) => e.preventDefault());
+      s.on('will-download', (e, item, wc) => this.agent ? this.agent.onDownload(e, item, wc) : e.preventDefault());
       s.webRequest.onBeforeRequest((details, callback) => {
         const tab = this.tabs.find((t) => t.view?.webContents.id === details.webContentsId);
         callback({ cancel: !tab || !browserAllowed(details.url, tab.root) });
@@ -139,6 +140,10 @@ export class EmbeddedBrowser {
     });
     tab.view = view;
     const wc = view.webContents;
+    wc.on('did-start-navigation', ({ url, isMainFrame }) => {
+      if (isMainFrame) this.agent?.navigated(wc, url);
+    });
+    wc.on('destroyed', () => this.agent?.navigated(wc, ''));
     wc.setWindowOpenHandler(({ url }) => {
       if (browserAllowed(url, tab.root)) void wc.loadURL(url).catch(() => {});
       return { action: 'deny' };
@@ -208,6 +213,7 @@ export class EmbeddedBrowser {
     this.apply();
   }
   async open(url: URL, root: string, replace: boolean) {
+    this.agent?.revoke();
     let tab = this.tabs.find((t) => t.id === this.active && (replace || !t.url));
     if (!tab) {
       assert(this.tabs.length < 8, 'Close a browser tab before opening another');
@@ -229,8 +235,10 @@ export class EmbeddedBrowser {
     this.changed();
     return { kind: 'browser' };
   }
-  async action(action: string, tabId?: string) {
+  async action(action: string, tabId?: string, sessionId?: string) {
     if (action === 'state') return this.state();
+    this.agent?.revoke();
+    if (action === 'revoke') return this.state();
     if (action === 'new') {
       assert(this.tabs.length < 8, 'Close a browser tab before opening another');
       const t = { id: `browser-${uuid()}`, url: '', title: '', loading: false, root: '' };
@@ -241,6 +249,10 @@ export class EmbeddedBrowser {
       assert(tab, 'Browser tab has closed');
       const wc = tab.view?.webContents;
       switch (action) {
+        case 'share':
+          assert(this.agent && this.visible && wc && sessionId && tabId === this.active, 'Select a visible website first');
+          this.agent.share(wc, tab.id, sessionId);
+          break;
         case 'select':
           this.active = tab.id;
           this.ensure(tab);
@@ -281,6 +293,7 @@ export class EmbeddedBrowser {
     return this.state();
   }
   close() {
+    this.agent?.revoke();
     for (const t of this.tabs) t.view?.webContents.close();
     this.tabs = [];
     this.active = undefined;

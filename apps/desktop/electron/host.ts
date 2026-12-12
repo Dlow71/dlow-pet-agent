@@ -101,6 +101,7 @@ export const HOST_COMMANDS = new Set([
   'window_drag',
 ]);
 export interface NativeActions {
+  browser?: import('./agent-browser').AgentBrowser;
   choose(kind: 'workspace' | 'files' | 'skill-folder' | 'skill-zip'): Promise<string[]>;
   openPath(path: string): Promise<void>;
   savePath(name: string): Promise<string | null>;
@@ -196,6 +197,9 @@ export class Host extends EventEmitter {
     this.idleTimer.unref();
   }
   changed() {
+    // Native quit can close SQLite synchronously before dispatch returns.
+    if (this.closed) return;
+    this.native.browser?.sync(this.store.get('activeSessionId'));
     this.emit('host-changed');
   }
   mainBusy() {
@@ -358,6 +362,7 @@ export class Host extends EventEmitter {
     return this.run;
   }
   endPermissions(run: string) {
+    this.native.browser?.end(run);
     this.reviewedSkillContent.delete(run);
     this.cancelExtensionUi(run);
     this.revoked.add(run);
@@ -595,6 +600,34 @@ export class Host extends EventEmitter {
           decode(args.dataBase64),
           text(request.operationId, 200, 'Operation ID'),
         );
+      case 'browser_execute':
+      case 'browser_download': {
+        this.capability('browser');
+        const execute = request.name === 'browser_execute';
+        let download;
+        if (execute) {
+          const browser = this.native.browser;
+          assert(browser, 'Embedded browser unavailable');
+          const result = await browser.execute(run.id, args.action, args.input, async (origin, access, summary) => {
+            await this.tool({ ...request, name: 'request_approval', operationId: uuid(),
+              args: { capability: 'browser', origin, access, summary } });
+          });
+          this.identity(request);
+          this.capability('browser');
+          if (args.action !== 'download') return result;
+          download = result;
+        } else {
+          download = { name: args.name, bytes: decode(args.dataBase64) };
+        }
+        const { name, bytes } = download;
+        assert(typeof name === 'string' && /\.(csv|txt|json|md|docx|xlsx|pptx)$/i.test(name), 'Only supported documents can be downloaded');
+        const asset = this.vault.create(run.sessionId, name, 'artifact', bytes,
+          text(request.operationId, 200, 'Operation ID'));
+        const saved = this.vault.read(asset.id, run.sessionId);
+        assert(saved.asset.name === name && bytes.equals(Buffer.from(saved.dataBase64, 'base64')), 'Download verification failed');
+        return { evidence: 'downloaded', assetId: asset.id, name, size: asset.size, sha256: hash(bytes),
+          note: 'File integrity verified. Check document contents separately.' };
+      }
       case 'register_browser_process':
         assert(Number.isInteger(args.pid) && args.pid > 1, 'Invalid browser process');
         this.capability('browser');
@@ -1123,6 +1156,7 @@ export class Host extends EventEmitter {
               ['assistant', 'user'].includes(args.source ?? 'assistant'),
               'Unknown browser source',
             );
+            if (this.native.browser?.lite && args.source !== 'user') return this.native.browser.preview();
             return this.runtime.child
               ? this.runtime.request('browser_preview', { source: args.source ?? 'assistant' })
               : null;
@@ -1139,6 +1173,7 @@ export class Host extends EventEmitter {
               ['assistant', 'user'].includes(args.source ?? 'assistant'),
               'Unknown browser source',
             );
+            if (this.native.browser?.lite && args.source !== 'user') return this.native.browser.preview(true);
             return this.runtime.request('ui_browser_show', { source: args.source ?? 'assistant' });
           default:
             result = await this.native.dispatch(name, args, owner);
@@ -1249,6 +1284,7 @@ export class Host extends EventEmitter {
         message,
         requestId,
         skills: this.trustedSkills(settings, workspace, projectTrusted),
+        browserMode: !automation && settings.capabilities.browser ? this.native.browser?.begin(sessionId, requestId) : undefined,
         execution: { ...this.skills.execution(settings, workspace), ...(automation ? { commands: automation.allowCommands } : {}) },
         accessMode: automation ? 'default' : settings.accessMode,
         automation: automation ? { unattended: true, allowCommands: automation.allowCommands, kind: automation.kind } : undefined,

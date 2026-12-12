@@ -9,7 +9,8 @@ const output = resolve(root, 'apps/desktop/resources');
 await mkdir(output, { recursive: true });
 await import('./prepare-marketplace');
 await writeFile(resolve(output, 'pi-host-sdk.mjs'), "export { ProjectTrustStore } from '@earendil-works/pi-coding-agent';\n");
-await import('./prepare-browser');
+const lite = process.env.WAVEN_LITE === '1';
+if (!lite) await import('./prepare-browser');
 await import('./prepare-code-tools');
 await import('./prepare-runtime-dependencies');
 if (process.platform === 'darwin' || process.platform === 'win32') {
@@ -95,7 +96,7 @@ await writeFile(
       computerUse: { adapter: process.platform === 'win32' ? 'official-windows-sky' : 'codex-computer-use-mcp', version: process.platform === 'win32' ? 'installed' : '0.7.1', bundled: ['darwin', 'win32'].includes(process.platform), requires: 'User-installed official Codex/ChatGPT Computer Use runtime' },
       platform: process.platform,
       arch: process.arch,
-      browser: JSON.parse(await readFile(resolve(output, 'browser-runtime.json'), 'utf8')),
+      browser: lite ? { engine: 'electron' } : JSON.parse(await readFile(resolve(output, 'browser-runtime.json'), 'utf8')),
     },
     null,
     2,
