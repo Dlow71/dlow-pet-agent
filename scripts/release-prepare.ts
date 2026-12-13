@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -175,6 +176,30 @@ async function treeDigests(root: string): Promise<Array<{ path: string; sha256?:
   return rows;
 }
 
+export async function assertNodeMatchesToolchain(bundledNode: string, trustedNode: string): Promise<void> {
+  const originals = await Promise.all([bundledNode, trustedNode].map(digestFile));
+  const scratch = await mkdtemp(join(tmpdir(), 'waven-node-verify-'));
+  try {
+    const normalized: FileDigest[] = [];
+    for (const [index, executable] of [bundledNode, trustedNode].entries()) {
+      requireCondition(await command('/usr/bin/lipo', ['-archs', executable]) === 'arm64', 'Bundled and trusted Node must be arm64');
+      await command('/usr/bin/codesign', ['--verify', '--strict', executable]);
+      const directory = join(scratch, String(index));
+      await mkdir(directory);
+      const copy = join(directory, 'node');
+      await cp(executable, copy);
+      // Re-sign only scratch copies: removing signatures alone leaves different LINKEDIT sizes.
+      await command('/usr/bin/codesign', ['--remove-signature', copy]);
+      await command('/usr/bin/codesign', ['--force', '--sign', '-', '--identifier', 'waven-node-validation', '--timestamp=none', copy]);
+      normalized.push(await digestFile(copy));
+    }
+    requireCondition(normalized[0].sha256 === normalized[1].sha256, 'Bundled Node differs from trusted pinned toolchain bytes after signature normalization');
+    assertUnchanged(originals, await Promise.all([bundledNode, trustedNode].map(digestFile)));
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
 async function inspectBundle(app: string, root: string, version: string) {
   requireCondition((await lstat(app)).isDirectory(), `Missing app directory: ${app}`);
   await assertSafeTree(app);
@@ -194,8 +219,7 @@ async function inspectBundle(app: string, root: string, version: string) {
   const bundledNode = join(runtime, 'node');
   const trustedNode = await command('node', ['-p', 'process.execPath']);
   requireCondition(await command('node', ['--version']) === 'v22.22.0', 'Trusted Node must be 22.22.0');
-  requireCondition((await digestFile(bundledNode)).sha256 === (await digestFile(trustedNode)).sha256, 'Bundled Node differs from trusted pinned toolchain bytes');
-  requireCondition(await command('/usr/bin/lipo', ['-archs', bundledNode]) === 'arm64', 'Bundled Node must be arm64');
+  await assertNodeMatchesToolchain(bundledNode, trustedNode);
   for (const file of ['runtime.mjs', 'pi-host-sdk.mjs', 'node_modules/@earendil-works/pi-coding-agent/package.json', 'node_modules/@earendil-works/pi-agent-core/package.json', 'node_modules/@earendil-works/pi-ai/package.json', 'node_modules/@earendil-works/pi-tui/package.json', 'node_modules/playwright-core/package.json']) {
     requireCondition((await stat(join(runtime, file))).size > 0, `Missing runtime asset: ${file}`);
   }

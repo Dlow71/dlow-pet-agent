@@ -1,15 +1,44 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, mkdir, writeFile, rm, symlink, readFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, open, writeFile, rm, symlink, readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { assertContained, assertSafeTree, assertUnchanged, digestFile, FEED_URL, inspectArtifacts, RELEASE_NOTES, validateBundleFacts, validateManifest, validateProvenance, validateZipEntries } from '../scripts/release-prepare';
+import { assertContained, assertNodeMatchesToolchain, assertSafeTree, assertUnchanged, digestFile, FEED_URL, inspectArtifacts, RELEASE_NOTES, validateBundleFacts, validateManifest, validateProvenance, validateZipEntries } from '../scripts/release-prepare';
 import { buildCnbDownloadBaseUrl, prepareUpdateFeed } from '../scripts/prepare-update-feed';
 
 const version = '0.6.0';
 const prefix = `Waven-${version}-mac-arm64`;
 const temporary: string[] = [];
 afterAll(async () => { for (const path of temporary) await rm(path, { recursive: true, force: true }); });
+
+test.skipIf(process.platform !== 'darwin' || process.arch !== 'arm64')('Node validation accepts signing changes, rejects re-signed code changes and preserves original files', async () => {
+  const exec = promisify(execFile);
+  const { stdout } = await exec('node', ['-p', 'process.execPath']);
+  const trusted = stdout.trim();
+  const root = await mkdtemp(join(tmpdir(), 'waven-node-signing-test-'));
+  temporary.push(root);
+  const candidate = join(root, 'node');
+  await cp(trusted, candidate);
+  await exec('/usr/bin/codesign', ['--force', '--sign', '-', '--options', 'runtime', '--entitlements', join(import.meta.dir, '../apps/desktop/electron/entitlements.mac.plist'), candidate]);
+  const originalTrusted = await digestFile(trusted);
+  const originalCandidate = await digestFile(candidate);
+  expect(originalCandidate.sha256).not.toBe(originalTrusted.sha256);
+  await assertNodeMatchesToolchain(candidate, trusted);
+  expect(await digestFile(trusted)).toEqual(originalTrusted);
+  expect(await digestFile(candidate)).toEqual(originalCandidate);
+  const file = await open(candidate, 'r+');
+  try {
+    const byte = Buffer.alloc(1);
+    await file.read(byte, 0, 1, 0x10000);
+    byte[0] ^= 1;
+    await file.write(byte, 0, 1, 0x10000);
+  } finally { await file.close(); }
+  await exec('/usr/bin/codesign', ['--force', '--sign', '-', candidate]);
+  await expect(assertNodeMatchesToolchain(candidate, trusted)).rejects.toThrow('differs from trusted');
+  expect(await digestFile(trusted)).toEqual(originalTrusted);
+}, 60000);
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'waven-060-release-test-'));

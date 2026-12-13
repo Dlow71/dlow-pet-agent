@@ -8,7 +8,7 @@
 - 复用 `prepareUpdateFeed`，生成一份 `electron-mac.yml` 和中英手动更新说明。兼容字段指向 ZIP，真实客户端解析器应选择 DMG。
 - 拒绝 Preview、Lite、版本/架构混合、缺失或空 ZIP blockmap、链接归档、目录越界和同名替包。保留构建生成的 DMG blockmap。
 - 从 Info.plist 和 asar 中读取身份、版本、更新配置。构建时嵌入 Git SHA、锁文件摘要和工具版本，准备时与干净源码核对。
-- 不执行候选包内的 Node 来做版本探测；比较它和可信 Node 22.22.0 的摘要，再静态检查架构。
+- 不执行候选包内的 Node 来做版本探测。先校验签名及 arm64 架构，再复制候选 Node 和可信 Node 22.22.0 到专用临时目录，在副本上去签名并以固定标识重签，比较规范化后的完整文件摘要。仅去签名仍有 LINKEDIT 大小差异；此步骤不修改原始 Node、候选应用或隔离属性。
 - 对 DMG 和 ZIP 分别做完整性校验、只读挂载/隔离解压、身份和签名检查，并比较应用文件摘要。ZIP 在解压前检查路径和链接。
 - 原子写出本地 `release-record.json`。失败不写通过结论；生成清单后的失败会清理本次生成目录。人工与公网验收状态始终单独记录。
 - 正式版 smoke 与 Preview 分开断言。使用真实 Updates 模块和本地回环清单覆盖同版、较高版、较低版、离线、重试与撤回。测试不得下载或安装，也不打开真实外部地址。
@@ -20,7 +20,7 @@
 3. 为依赖、Chromium/Node/Pi、完整 app、DMG/ZIP 和隔离验收副本预留至少 12 GiB 可用空间（估算值；实际构建持续检查）。源码、临时目录和输出卷都要检查。
 4. 不删除历史包、缓存或用户数据来腾空间，除非用户另行授权。不得动原 waven-visual 工作区的未提交版本改动。
 
-本次空间不足时采用了只链接已有依赖、让 workspace 链接回本任务源码的方式做有限验证。它不替代一次独立的 `bun install --frozen-lockfile`。只做过 `--lockfile-only --frozen-lockfile --ignore-scripts` 的一致性检查。
+首次因系统盘空间不足，只链接已有依赖做有限验证。接入外置 APFS 卷后，已在 `/Volumes/Mac/Waven-0.6.0-stage-A-991oib4p/source` 建立同提交的独立源码副本，并使用 Bun 1.3.14 成功执行完整 `bun install --frozen-lockfile`（1843 个包）。构建缓存、下载、TMPDIR 和日志均在该外置任务目录；原工作树与历史包保留。续跑时通过任务根的 `run-command.zsh` 执行命令，确认外置盘挂载后再操作。
 
 ## 空间解决后继续阶段 A
 
