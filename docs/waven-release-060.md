@@ -10,7 +10,7 @@
 - 从 Info.plist 和 asar 中读取身份、版本、更新配置。构建时嵌入 Git SHA、锁文件摘要和工具版本，准备时与干净源码核对。
 - 不执行候选包内的 Node 来做版本探测。先校验签名及 arm64 架构，再复制候选 Node 和可信 Node 22.22.0 到专用临时目录，在副本上去签名并以固定标识重签，比较规范化后的完整文件摘要。仅去签名仍有 LINKEDIT 大小差异；此步骤不修改原始 Node、候选应用或隔离属性。
 - 对 DMG 和 ZIP 分别做完整性校验、只读挂载/隔离解压、身份和签名检查，并比较应用文件摘要。ZIP 在解压前检查路径和链接。
-- 原子写出本地 `release-record.json`。失败不写通过结论；生成清单后的失败会清理本次生成目录。人工与公网验收状态始终单独记录。
+- 每次校验写入独立的 `.release-attempt-*/status.json`，记录运行中、通过或失败；成功记录关联对应 attempt。复跑前保留旧记录为历史证据，失败不能留下当前有效的通过记录。成功时原子写出本地 `release-record.json`；生成清单后的失败会清理本次生成目录。人工与公网验收状态始终单独记录。
 - 正式版 smoke 与 Preview 分开断言。使用真实 Updates 模块和本地回环清单覆盖同版、较高版、较低版、离线、重试与撤回。测试不得下载或安装，也不打开真实外部地址。
 
 ## 构建前置条件
@@ -45,12 +45,12 @@ bun run test:electron:smoke
 RUN_DIR="$(mktemp -d "$PWD/.local/waven-0.6.0.XXXXXX")"
 OUT="$RUN_DIR/artifacts"
 FEEDS="$RUN_DIR/feeds"
-DLOW_UPDATE_FEED_URL='https://updates.dlowapi.me/dlowapi/' \
-  bun run desktop:release:unsigned --output-dir "$OUT"
+bun run desktop:release:unsigned \
+  --feed-url 'https://updates.dlowapi.me/dlowapi/' --output-dir "$OUT"
 bun run test:electron:smoke --packaged "$OUT/mac-arm64/Waven.app/Contents/MacOS/Waven"
 ```
 
-不使用旧的手动 zip/dmg 打包方式，不使用 `--allow-missing-blockmap`。
+不使用旧的手动 zip/dmg 打包方式，不使用 `--allow-missing-blockmap`。外置任务包装脚本会清空继承的 `DLOW_UPDATE_FEED_URL`，因此正式打包使用上面的显式 `--feed-url` 参数；校验时仍清空环境，防止环境变量掩盖漏配。
 
 匿名读取线上清单仅用于发现并发发布，不涉及登录或写入。原始快照放 `.local/release-baseline/electron-mac.yml`；本次基线 SHA-256 为 `e691f4cec9869cc23220e18d98a708b092cf0bf6515d1be699df65b22a4fc0f7`。若已改变，先复核，不要更新常量来强行放行。
 

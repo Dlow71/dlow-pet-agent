@@ -63,14 +63,27 @@ export async function assertSafeTree(path: string, boundary = path): Promise<voi
 export function validateZipEntries(entries: Array<{ name: string; link?: string }>) {
   const names = new Set<string>();
   for (const entry of entries) {
-    requireCondition(!isAbsolute(entry.name) && !entry.name.includes('\\') && !entry.name.split('/').includes('..'), `Unsafe ZIP entry: ${entry.name}`);
+    requireCondition(!isAbsolute(entry.name) && !entry.name.includes('\\') && !entry.name.includes('\0') && !entry.name.split('/').includes('..'), `Unsafe ZIP entry: ${entry.name}`);
     requireCondition(entry.name.startsWith('Waven.app/') || entry.name.startsWith('__MACOSX/'), `Unexpected ZIP entry: ${entry.name}`);
-    requireCondition(!names.has(entry.name), `Duplicate ZIP entry: ${entry.name}`);
-    names.add(entry.name);
+    const normalizedName = resolve('/', entry.name);
+    requireCondition(!names.has(normalizedName), `Duplicate ZIP entry: ${entry.name}`);
+    names.add(normalizedName);
     if (entry.link !== undefined) {
       requireCondition(!isAbsolute(entry.link) && !entry.link.includes('\\') && !entry.link.includes('\0'), `Unsafe ZIP link: ${entry.name}`);
       assertContained('/Waven.app', resolve('/', dirname(entry.name), entry.link));
     }
+  }
+  // Check normalized names in a second pass: archive ordering and ./ aliases
+  // must not allow extraction to traverse an earlier (or later) symlink.
+  const links = new Set(entries.filter(entry => entry.link !== undefined).map(entry => resolve('/', entry.name)));
+  for (const entry of entries) {
+    const path = resolve('/', entry.name);
+    let parent = dirname(path);
+    while (parent !== '/') {
+      requireCondition(!links.has(parent), `ZIP entry has symlink parent: ${entry.name}`);
+      parent = dirname(parent);
+    }
+    requireCondition(entry.link !== undefined || !links.has(path), `ZIP entry aliases symlink: ${entry.name}`);
   }
 }
 
@@ -269,7 +282,78 @@ export interface PrepareReleaseOptions {
   onlineBaseline?: string;
 }
 
+// Resolve nonexistent destinations through their nearest existing ancestor before
+// creating anything. lstat distinguishes a missing path from a dangling symlink.
+export async function assertSafeOutput(releaseDir: string, outputDir: string) {
+  const candidate = await realpath(releaseDir);
+  let ancestor = resolve(outputDir);
+  const missing: string[] = [];
+  while (true) {
+    try {
+      await lstat(ancestor);
+      break;
+    } catch (error: any) {
+      if (error.code !== 'ENOENT') throw error;
+      missing.unshift(basename(ancestor));
+      ancestor = dirname(ancestor);
+    }
+  }
+  const destination = resolve(await realpath(ancestor), ...missing);
+  for (const [boundary, target] of [[resolve(releaseDir), resolve(outputDir)], [candidate, destination]]) {
+    const rel = relative(boundary, target);
+    requireCondition(rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel), 'Output resolves inside artifact directory');
+  }
+}
+
+// Each invocation owns a fresh directory: never overwrite other files or old
+// evidence. A running record also makes interruptions distinguishable from pass.
+export async function withReleaseAttempt<T>(options: PrepareReleaseOptions, validate: (statusPath: string, previousReceiptPath: string) => Promise<T>): Promise<T> {
+  await assertSafeOutput(options.releaseDir, options.outputDir);
+  await mkdir(options.outputDir, { recursive: true });
+  await assertSafeOutput(options.releaseDir, options.outputDir);
+  const attemptDir = await mkdtemp(join(options.outputDir, '.release-attempt-'));
+  const statusPath = join(attemptDir, 'status.json');
+  const attempt = {
+    schemaVersion: 1, startedAt: new Date().toISOString(),
+    version: options.version, releaseDir: resolve(options.releaseDir),
+    receiptPath: join(resolve(options.outputDir), 'release-record.json'),
+  };
+  await writeFile(statusPath, JSON.stringify({ ...attempt, status: 'running' }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  async function finish(status: 'passed' | 'failed', error?: unknown) {
+    const temporary = join(attemptDir, 'status.tmp');
+    await writeFile(temporary, JSON.stringify({ ...attempt, status, finishedAt: new Date().toISOString(),
+      ...(error === undefined ? {} : { error: error instanceof Error ? error.message : String(error) }),
+    }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    await rename(temporary, statusPath);
+  }
+  const previousReceiptPath = join(attemptDir, 'previous-release-record.json');
+  try {
+    try {
+      const info = await lstat(attempt.receiptPath);
+      requireCondition(info.isFile() && !info.isSymbolicLink(), 'Refusing unrelated release receipt');
+      const previous = JSON.parse(await readFile(attempt.receiptPath, 'utf8'));
+      requireCondition(previous.schemaVersion === 1 && previous.status === 'candidate-validated-manual-acceptance-required'
+        && typeof previous.sourceSha === 'string' && /^[a-f0-9]{40}$/.test(previous.sourceSha)
+        && typeof previous.lockfile?.sha256 === 'string' && /^[a-f0-9]{64}$/.test(previous.lockfile.sha256)
+        && Array.isArray(previous.artifacts), 'Refusing unrelated release receipt');
+      await rename(attempt.receiptPath, previousReceiptPath);
+    } catch (error: any) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    const result = await validate(statusPath, previousReceiptPath);
+    await finish('passed');
+    return result;
+  } catch (error) {
+    await finish('failed', error);
+    throw error;
+  }
+}
+
 export async function prepareRelease(options: PrepareReleaseOptions) {
+  return withReleaseAttempt(options, (statusPath, previousReceiptPath) => validateRelease(options, statusPath, previousReceiptPath));
+}
+
+async function validateRelease(options: PrepareReleaseOptions, attemptStatusPath: string, previousReceiptPath: string) {
   requireCondition(process.platform === 'darwin' && process.arch === 'arm64', 'Native validation requires Darwin/arm64');
   requireCondition(options.platform === 'mac' && options.arch === 'arm64', 'Only mac/arm64 full releases are supported');
   requireCondition(!process.env.DLOW_UPDATE_FEED_URL, 'Unset DLOW_UPDATE_FEED_URL before validating embedded configuration');
@@ -295,7 +379,7 @@ export async function prepareRelease(options: PrepareReleaseOptions) {
   validateProvenance(expanded.info.releaseProvenance, sourceSha, lock.sha256);
   const receiptPath = join(outputDir, 'release-record.json');
   try {
-    const previous = JSON.parse(await readFile(receiptPath, 'utf8'));
+    const previous = JSON.parse(await readFile(previousReceiptPath, 'utf8'));
     requireCondition(previous.sourceSha === sourceSha && previous.lockfile.sha256 === lock.sha256, 'Previous receipt belongs to different source or lockfile');
     assertUnchanged(previous.artifacts, before);
   } catch (error: any) {
@@ -307,9 +391,7 @@ export async function prepareRelease(options: PrepareReleaseOptions) {
   await command('/usr/bin/unzip', ['-tq', zipPath]);
   await preflightZip(zipPath, root);
   const appSize = expanded.files.length;
-  await mkdir(outputDir, { recursive: true });
-  const physicalRelative = relative(await realpath(releaseDir), await realpath(outputDir));
-  requireCondition(physicalRelative === '..' || physicalRelative.startsWith(`..${sep}`) || isAbsolute(physicalRelative), 'Output resolves inside artifact directory');
+  await assertSafeOutput(releaseDir, outputDir);
   const free = await statfs(outputDir);
   const bundleBytes = (await Promise.all(expanded.files.filter(row => !row.link).map(row => stat(join(app, row.path))))).reduce((sum, item) => sum + item.size, 0);
   requireCondition(free.bavail * free.bsize > bundleBytes + 1024 ** 3, `Insufficient space for isolated ZIP extraction plus 1 GiB reserve (${appSize} bundle entries)`);
@@ -345,6 +427,7 @@ export async function prepareRelease(options: PrepareReleaseOptions) {
   const checksums = await digestFile(feed.checksumFile);
   const record = {
     schemaVersion: 1, status: 'candidate-validated-manual-acceptance-required', readyForPhaseB: false,
+    attempt: { id: basename(dirname(attemptStatusPath)), statusPath: resolve(attemptStatusPath) },
     version: options.version, tag: `v${options.version}`, platform: 'mac', arch: 'arm64',
     sourceSha, buildProvenance: expanded.info.releaseProvenance,
     dependencyReproducibility: 'Root lockfile recorded; staging production install is not frozen to the root lockfile.',

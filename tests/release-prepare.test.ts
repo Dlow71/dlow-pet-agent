@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { cp, mkdtemp, mkdir, open, writeFile, rm, symlink, readFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, open, writeFile, rm, symlink, readFile, readdir } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { assertContained, assertNodeMatchesToolchain, assertSafeTree, assertUnchanged, digestFile, FEED_URL, inspectArtifacts, RELEASE_NOTES, validateBundleFacts, validateManifest, validateProvenance, validateZipEntries } from '../scripts/release-prepare';
+import { assertContained, assertNodeMatchesToolchain, assertSafeOutput, assertSafeTree, assertUnchanged, digestFile, FEED_URL, inspectArtifacts, prepareRelease, RELEASE_NOTES, validateBundleFacts, validateManifest, validateProvenance, validateZipEntries, withReleaseAttempt } from '../scripts/release-prepare';
 import { buildCnbDownloadBaseUrl, prepareUpdateFeed } from '../scripts/prepare-update-feed';
 
 const version = '0.6.0';
@@ -164,6 +164,105 @@ describe('strict local Mac release validation', () => {
     expect(() => validateZipEntries([{ name: 'Waven.app/file' }, { name: 'Waven.app/file' }])).toThrow('Duplicate');
     expect(() => validateZipEntries([{ name: 'Waven.app/Contents/Framework/Versions/Current', link: 'A' }])).not.toThrow();
     expect(() => assertContained('/candidate', '/candidate-other/file')).toThrow();
+  });
+
+  test('rejects ZIP symlink parents regardless of order and normalized aliases', () => {
+    const link = { name: 'Waven.app/a', link: '.' };
+    for (const child of ['Waven.app/a/payload', 'Waven.app/./a/payload', 'Waven.app/a//payload']) {
+      for (const entries of [[link, { name: child }], [{ name: child }, link]]) {
+        expect(() => validateZipEntries(entries)).toThrow('symlink parent');
+      }
+    }
+    // Each link is lexically contained, but b resolves through a to outside.
+    const chain = [link, { name: 'Waven.app/a/b', link: '..' }, { name: 'Waven.app/a/b/payload' }];
+    expect(() => validateZipEntries(chain)).toThrow('symlink parent');
+    expect(() => validateZipEntries([link, { name: 'Waven.app/./a/' }])).toThrow('Duplicate');
+    for (const alias of ['Waven.app/./file', 'Waven.app/file/']) {
+      expect(() => validateZipEntries([{ name: 'Waven.app/file' }, { name: alias }])).toThrow('Duplicate');
+    }
+    expect(() => validateZipEntries([
+      { name: 'Waven.app/Framework/Versions/A/binary' },
+      { name: 'Waven.app/Framework/Versions/Current', link: 'A' },
+      { name: 'Waven.app/Framework/binary', link: 'Versions/Current/binary' },
+    ])).not.toThrow();
+  });
+
+  test('rejects output through candidate symlink before creating directories or evidence', async () => {
+    const { root, artifacts } = await fixture();
+    const alias = join(root, 'outside-alias');
+    await symlink(artifacts, alias);
+    const before = await readdir(artifacts);
+    for (const outputDir of [artifacts, join(artifacts, 'new/deep'), alias, join(alias, 'new/deep')]) {
+      await expect(prepareRelease({ version, platform: 'mac', arch: 'arm64', releaseDir: artifacts, outputDir })).rejects.toThrow('inside artifact');
+      expect(await readdir(artifacts)).toEqual(before);
+    }
+    const safeAlias = join(root, 'safe-alias');
+    const safe = join(root, 'safe');
+    await mkdir(safe);
+    await symlink(safe, safeAlias);
+    await assertSafeOutput(artifacts, join(safeAlias, 'new/deep'));
+    expect(await readdir(safe)).toEqual([]);
+    const dangling = join(root, 'dangling');
+    await symlink(join(artifacts, 'missing'), dangling);
+    await expect(assertSafeOutput(artifacts, join(dangling, 'deep'))).rejects.toThrow();
+    expect(await readdir(artifacts)).toEqual(before);
+  });
+
+  test('records a failed rerun independently without replacing prior success or unrelated files', async () => {
+    const { artifacts, output } = await fixture();
+    const options = { version, platform: 'mac', arch: 'arm64', releaseDir: artifacts, outputDir: output };
+    const receiptPath = join(output, 'release-record.json');
+    const receipt = JSON.stringify({ schemaVersion: 1, sourceSha: 'a'.repeat(40), lockfile: { sha256: 'b'.repeat(64) }, artifacts: [], status: 'candidate-validated-manual-acceptance-required', checks: { archiveIntegrity: 'pass' } });
+    await withReleaseAttempt(options, async statusPath => {
+      const attempts = (await readdir(output)).filter(name => name.startsWith('.release-attempt-'));
+      expect(statusPath).toBe(join(output, attempts[0], 'status.json'));
+      expect(JSON.parse(await readFile(statusPath, 'utf8')).status).toBe('running');
+      await writeFile(receiptPath, receipt, { flag: 'wx' });
+    });
+    await writeFile(join(output, 'unrelated.txt'), 'keep me');
+    // Enter the real prepareRelease path and fail before baseline/bundle work.
+    await expect(prepareRelease({ ...options, platform: 'invalid' })).rejects.toThrow();
+    await expect(readFile(receiptPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(output, 'unrelated.txt'), 'utf8')).toBe('keep me');
+    const attempts = (await readdir(output)).filter(name => name.startsWith('.release-attempt-'));
+    expect(attempts).toHaveLength(2);
+    const statuses = await Promise.all(attempts.map(async name => JSON.parse(await readFile(join(output, name, 'status.json'), 'utf8'))));
+    expect(statuses.map(status => status.status).sort()).toEqual(['failed', 'passed']);
+    const failedIndex = statuses.findIndex(status => status.status === 'failed');
+    expect(await readFile(join(output, attempts[failedIndex], 'previous-release-record.json'), 'utf8')).toBe(receipt);
+    const failed = statuses[failedIndex];
+    expect(failed.receiptPath).toBe(receiptPath);
+    expect(failed.error).toBeTruthy();
+    expect(failed.finishedAt).toBeTruthy();
+    // Repeated failures append evidence instead of clobbering earlier attempts.
+    await expect(withReleaseAttempt(options, async () => { throw new Error('later failure'); })).rejects.toThrow('later failure');
+    for (const name of attempts) {
+      const current = JSON.parse(await readFile(join(output, name, 'status.json'), 'utf8'));
+      expect(statuses).toContainEqual(current);
+    }
+    expect((await readdir(output)).filter(name => name.startsWith('.release-attempt-'))).toHaveLength(3);
+  });
+
+  test('refuses to archive or overwrite unrelated receipt files and symlinks', async () => {
+    for (const linked of [false, true]) {
+      const { root, artifacts, output } = await fixture();
+      await mkdir(output);
+      const receiptPath = join(output, 'release-record.json');
+      const original = 'unrelated user evidence';
+      const outside = join(root, 'outside.json');
+      if (linked) {
+        await writeFile(outside, original);
+        await symlink(outside, receiptPath);
+      } else {
+        await writeFile(receiptPath, JSON.stringify({ schemaVersion: 1, status: 'not-our-receipt' }));
+      }
+      const before = await readFile(receiptPath, 'utf8');
+      let called = false;
+      await expect(withReleaseAttempt({ version, platform: 'mac', arch: 'arm64', releaseDir: artifacts, outputDir: output }, async () => { called = true; })).rejects.toThrow('unrelated');
+      expect(called).toBe(false);
+      expect(await readFile(receiptPath, 'utf8')).toBe(before);
+      if (linked) expect(await readFile(outside, 'utf8')).toBe(original);
+    }
   });
 
   test('detects same-name/same-size replacement', async () => {
