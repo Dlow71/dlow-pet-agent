@@ -1,11 +1,19 @@
 import { useSyncExternalStore } from 'react';
 import { syncChatFontSize } from 'pi-web/components';
-import oceanBackdropUrl from './assets/ocean-sunlight-light.webp';
+import swellUrl from './assets/waven-swell.webp';
+import reflectedLightUrl from './assets/waven-light.webp';
+import shallowsUrl from './assets/waven-shallows.webp';
+import classicUrl from './assets/ocean-sunlight-light.webp';
 
 // Display preferences only. Model settings and credentials remain behind the host API.
 const STORAGE_KEY = 'dlow-appearance-v1';
 const CUSTOM_BACKDROP_KEY = 'dlow-backdrop-image-v1';
-export const DEFAULT_OCEAN_BACKDROP_URL = oceanBackdropUrl;
+export const BUILT_IN_BACKDROPS = {
+  ocean: swellUrl,
+  light: reflectedLightUrl,
+  shallows: shallowsUrl,
+  classic: classicUrl,
+} as const;
 
 export const FONT_FAMILIES = {
   system:
@@ -16,7 +24,7 @@ export const FONT_FAMILIES = {
     '"JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei UI", ui-monospace, monospace',
 } as const;
 
-export type BackdropMode = 'ocean' | 'none' | 'custom';
+export type BackdropMode = keyof typeof BUILT_IN_BACKDROPS | 'none' | 'custom';
 export type BackdropStrength = 'soft' | 'balanced' | 'vivid';
 
 export interface AppearancePreferences {
@@ -46,7 +54,10 @@ function validSize(value: unknown, min: number, max: number, fallback: number): 
 }
 
 function validBackdrop(value: unknown): BackdropMode {
-  return value === 'none' || value === 'custom' || value === 'ocean' ? value : DEFAULT_APPEARANCE.backdrop;
+  if (value === 'none' || value === 'custom') return value;
+  return typeof value === 'string' && Object.hasOwn(BUILT_IN_BACKDROPS, value)
+    ? (value as keyof typeof BUILT_IN_BACKDROPS)
+    : DEFAULT_APPEARANCE.backdrop;
 }
 
 function validStrength(value: unknown): BackdropStrength {
@@ -96,10 +107,10 @@ function apply(preferences: AppearancePreferences, customBackdrop: string | null
   root.style.setProperty('--canvas-backdrop-opacity', String(preferences.backdropOpacity / 100));
   if (effectiveBackdrop === 'none') {
     root.style.setProperty('--canvas-backdrop-image', 'none');
-  } else if (effectiveBackdrop === 'custom' && customBackdrop) {
+  } else if (effectiveBackdrop === 'custom') {
     root.style.setProperty('--canvas-backdrop-image', `url("${customBackdrop}")`);
   } else {
-    root.style.setProperty('--canvas-backdrop-image', `url("${DEFAULT_OCEAN_BACKDROP_URL}")`);
+    root.style.setProperty('--canvas-backdrop-image', `url("${BUILT_IN_BACKDROPS[effectiveBackdrop]}")`);
   }
   root.style.setProperty('--font-sans', FONT_FAMILIES[preferences.font]);
   root.style.setProperty('--ui-font-size', `${preferences.uiFontSize}px`);

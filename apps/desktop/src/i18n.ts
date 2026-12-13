@@ -330,7 +330,7 @@ const zh: Record<string, string> = {
   'Make room for your focus.': '让专注更舒适。',
   'Choose a theme that feels comfortable for your work.': '选择适合你的界面主题。',
   'Reduce interface animation. Reminders stay active.': '减少界面动画，提醒继续正常运行。',
-  'What would you like to work on?': '今天，想完成什么？',
+  'What would you like to work on?': '今天想做点什么？',
   'Explore a project, work with documents, or ask a question.':
     '了解项目、处理文档，或从一个问题开始。',
   'Your model API key and account login are kept separate. Account login is not required to use the app.':
@@ -405,6 +405,10 @@ const zh: Record<string, string> = {
   'Canvas backdrop': '画布背景',
   'Shown on the light welcome screen, and fades out automatically once a conversation starts.':
     '浅色模式下的欢迎页展示，进入对话后自动柔隐；深色模式保持纯净深海氛围。',
+  'Moonlit tide': '月光海浪',
+  'Daylight tide': '日光海浪',
+  'Reflected light': '浮光',
+  'Blue shallows': '蔚蓝浅滩',
   'Ocean sunlight': '浅海晨光',
   'Clean porcelain': '纯净白瓷',
   'Custom image': '自定义图片',
@@ -813,8 +817,8 @@ const zh: Record<string, string> = {
   'Work modes': '工作模式',
   Coding: '编程',
   Documents: '文档',
-  'Let ideas become runnable code.': '让想法，直接变成可运行的代码。',
-  'Work with Office files directly, no extra apps needed.': '免装 Office，直接处理真实文档。',
+  'What shall we build?': '今天想写点什么？',
+  'Which document shall we work on?': '想先处理哪份文档？',
   'Review recent changes': '审查代码变更',
   'Run checks and tests': '跑通类型检查与测试',
   'Refactor a component': '重构核心组件',

@@ -1,9 +1,14 @@
 .sidebar-brand-header {
+  height: 32px;
+  margin: 4px 2px 14px;
+  gap: 8px;
+}
+.sidebar-brand-logo {
+  width: 28px;
   height: 28px;
-  margin: 4px 2px 12px;
 }
 .sidebar-brand-name {
-  font-size: 0.93rem;
+  font-size: 1.16rem;
   font-weight: 650;
   letter-spacing: -0.025em;
 }
@@ -11,19 +16,24 @@
   display: none;
 }
 .sidebar .session-pane .new-chat {
-  min-height: 42px;
+  min-height: 40px;
+  box-shadow: 0 2px 4px -2px var(--shadow-color) !important;
+  font-size: 0.9rem;
   border-radius: 10px;
   margin: 0;
 }
 .sidebar .rail-primary {
-  margin-block: 12px 18px !important;
-  gap: 4px;
+  flex-direction: row;
+  margin-block: 12px 24px !important;
+  gap: 5px !important;
 }
 .sidebar .rail-primary .rail-button {
   min-height: 40px !important;
   height: auto !important;
-  padding-block: 9px;
-  font-size: 0.933333rem;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 4px;
+  font-size: 0.91rem;
   line-height: 1.5;
   border-radius: 9px;
 }
@@ -73,6 +83,30 @@
   padding-block: 8px;
   font-size: 0.9rem;
 }
+.session-pane .flat .conversation-row .project-conversation {
+  padding: 9px 14px;
+  min-height: 38px;
+  font-size: 0.91rem;
+  color: var(--text-muted);
+}
+.session-pane .flat .conversation-row:is(:hover, :focus-within) .project-conversation,
+.session-pane .flat .conversation-row .project-conversation:has(.conversation-running-indicator) {
+  padding-right: 50px;
+}
+.session-pane .flat .conversation-row .project-conversation.selected {
+  color: var(--text);
+  font-weight: 550;
+}
+.session-pane .conversation-row.selected {
+  border-radius: 10px;
+  background: var(--shelf-active-bg);
+  box-shadow: 0 1px 4px -1px var(--shadow-color), 0 0 0 1px var(--border-hairline);
+}
+.sidebar .project-list-heading > span {
+  font-size: 0.78rem;
+  letter-spacing: 0;
+  font-weight: 500;
+}
 .recent-workspace-label {
   display: block;
   color: var(--text-dim);
@@ -99,7 +133,7 @@
   width: auto;
   padding: 5px 4px;
   border-radius: 8px;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
 }
 .sidebar-task-count {
   font-size: 0.67rem;

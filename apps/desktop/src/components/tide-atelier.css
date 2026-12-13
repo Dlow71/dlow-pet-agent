@@ -36,10 +36,6 @@
   position: relative;
 }
 
-.app-shell.sidebar-collapsed > .workspace {
-  margin-left: 9px;
-}
-
 /* Keep mobile / narrow overlay sidebar opaque with the Tide Frame gradient */
 @media (max-width: 1279px) {
   .app-shell.has-side-panel.session-sidebar-open > .sidebar {
@@ -276,13 +272,7 @@ html.dark .session-pane .conversation-row.selected {
   transition: opacity 420ms var(--ease-out);
 }
 
-.morning-light::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--light-sun), var(--light-sky);
-}
-/* The backdrop is independent of conversation state and follows the saved opacity. */
+/* Fit the waterline to the window, not to the scrollable transcript. */
 .canvas-backdrop {
   position: absolute;
   inset: 0;
@@ -290,56 +280,51 @@ html.dark .session-pane .conversation-row.selected {
   background-size: cover;
   background-position: center bottom;
   opacity: var(--canvas-backdrop-opacity, 0.52);
-  transition: opacity 160ms var(--ease-out);
+  transition: opacity 160ms var(--ease-out), transform 580ms var(--ease-out);
 }
-html.dark .canvas-backdrop { filter: brightness(0.35) saturate(0.65); }
+:root:is([data-backdrop='ocean'], [data-backdrop='light'], [data-backdrop='shallows']) .canvas-backdrop {
+  background-size: 100% 100%;
+  mask-image: linear-gradient(to bottom, transparent 0%, black 34%);
+}
+:root[data-backdrop='ocean'] .chat-layout:not(.is-empty) .canvas-backdrop {
+  transform: translateY(8%);
+}
 :root[data-backdrop='none'] .canvas-backdrop { opacity: 0; }
-.sun-ray {
+html.dark .canvas-backdrop {
+  filter: invert(1) hue-rotate(180deg) brightness(0.75);
+}
+html.dark[data-backdrop='ocean'] .canvas-backdrop {
+  background-image: url('../assets/waven-moonlight.webp');
+  filter: saturate(0.9);
+}
+html.dark[data-backdrop='custom'] .canvas-backdrop { filter: brightness(0.35) saturate(0.65); }
+:root[data-backdrop='none'] .paper-grain { display: none; }
+
+/* Fade the water under text across the whole canvas, so there is no edge at
+   the boundary between the transcript and the input. */
+.morning-light::after {
+  content: '';
   position: absolute;
-  top: -120px;
-  right: -80px;
-  width: 660px;
-  height: 500px;
-  background: var(--light-ray-1);
-  filter: blur(34px);
-  transform: rotate(-8deg);
-  transform-origin: top right;
-  opacity: 0.9;
-  animation: tide-light-drift 16s ease-in-out infinite alternate;
+  inset: 0;
+  background: radial-gradient(ellipse 62% 56% at 50% 47%, var(--bg) 20%, transparent 95%);
 }
-.sun-ray-2 {
-  position: absolute;
-  top: -80px;
-  right: 40px;
-  width: 460px;
-  height: 440px;
-  background: var(--light-ray-2);
-  filter: blur(38px);
-  transform: rotate(-16deg);
-  transform-origin: top right;
-  opacity: 0.82;
-  animation: tide-light-drift-2 20s ease-in-out infinite alternate;
+.chat-layout:not(.is-empty) .morning-light::after {
+  background:
+    radial-gradient(ellipse 66% 66% at 50% 36%, var(--bg) 36%, transparent 94%),
+    linear-gradient(180deg, transparent 60%, color-mix(in srgb, var(--bg) 26%, transparent) 74%, transparent 86%);
 }
-@keyframes tide-light-drift {
-  from {
-    transform: rotate(-8deg) translate3d(0, 0, 0);
-    opacity: 0.85;
-  }
-  to {
-    transform: rotate(-5.5deg) translate3d(-10px, 6px, 0);
-    opacity: 1;
-  }
+:root:is([data-backdrop='custom'], [data-backdrop='classic']) .morning-light::after {
+  background: radial-gradient(ellipse 70% 76% at 50% 43%, color-mix(in srgb, var(--bg) 78%, transparent) 45%, transparent 108%);
 }
-@keyframes tide-light-drift-2 {
-  from {
-    transform: rotate(-16deg) translate3d(0, 0, 0);
-    opacity: 0.78;
-  }
-  to {
-    transform: rotate(-13.5deg) translate3d(8px, -4px, 0);
-    opacity: 0.94;
-  }
+:root[data-backdrop='ocean'] .chat-layout.is-empty .canvas-backdrop {
+  animation: tide-arrive 1.4s var(--ease-out);
 }
+@keyframes tide-arrive {
+  from { transform: translateY(4%) scaleX(1.04); }
+  to { transform: none; }
+}
+
+
 .paper-grain {
   position: absolute;
   inset: 0;
@@ -353,24 +338,18 @@ html.dark .canvas-backdrop { filter: brightness(0.35) saturate(0.65); }
 }
 
 /* 5. Light-Regular Editorial Welcome + Fluid Mode Dial + Borderless Quick Phrases */
-.welcome-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 12px;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 500;
-  letter-spacing: 0.16em;
-  color: var(--text-dim);
+.chat-welcome::before {
+  content: '';
+  display: block;
+  width: 70px;
+  height: 54px;
+  background: center / 100% auto no-repeat url('../assets/brand.png');
+  filter: drop-shadow(0 6px 10px rgba(33, 151, 230, 0.14));
+  margin-bottom: 18px;
 }
-.welcome-eyebrow > svg {
-  color: var(--spark);
-}
-
 .chat-welcome h1 {
-  font-size: clamp(25px, 2.5vw, 31px);
-  font-weight: 420;
+  font-size: clamp(26px, 2.3vw, 34px);
+  font-weight: 560;
   letter-spacing: -0.022em;
   line-height: 1.32;
   color: var(--text);
@@ -390,39 +369,34 @@ kbd,
 .welcome-mode-dial {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 24px;
-  margin-top: 20px;
-  padding-bottom: 2px;
+  gap: 3px;
+  margin-top: 24px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--bg-subtle) 84%, var(--border));
+  border-radius: 14px;
 }
 .welcome-mode-tab {
-  position: relative;
-  padding: 5px 2px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 10px;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--text-muted);
   font-size: 0.866667rem;
-  font-weight: 450;
-  letter-spacing: 0.01em;
-  transition: color 150ms var(--ease-out);
+  line-height: 1.25;
+  font-weight: 480;
+  transition: color 150ms var(--ease-out), background-color 150ms var(--ease-out);
 }
-.welcome-mode-tab:hover {
-  color: var(--text);
-}
+.welcome-mode-tab:hover { color: var(--text); }
 .welcome-mode-tab.active {
-  color: var(--text);
+  background: var(--bg-raised);
+  color: var(--accent-text);
+  box-shadow: 0 1px 4px var(--shadow-color), 0 0 0 1px var(--border-hairline);
   font-weight: 550;
 }
-.welcome-mode-tab.active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1.5px;
-  border-radius: 99px;
-  background: var(--accent);
-}
-
+html.dark .welcome-mode-tab.active { background: var(--bg-selected); }
 .welcome-connect-cta {
   margin-top: 16px;
   border-radius: 999px;
@@ -449,25 +423,19 @@ kbd,
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 6px 12px;
-  margin-top: 16px;
+  gap: 6px 14px;
+  margin-top: 18px;
 }
 .welcome-suggestion-wrap {
   display: inline-flex;
   align-items: center;
   gap: 12px;
 }
-.welcome-suggestion-dot {
-  color: var(--border-strong);
-  opacity: 0.55;
-  font-size: 0.75rem;
-  user-select: none;
-}
 .welcome-suggestions button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 4px;
+  gap: 7px;
+  padding: 6px 9px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -476,18 +444,17 @@ kbd,
   transition: color 150ms var(--ease-out);
 }
 .welcome-suggestions button:hover {
-  background: transparent;
-  border-color: transparent;
+  background: var(--bg-hover);
   color: var(--accent-text);
 }
 .welcome-suggestions button > svg:first-child {
-  width: 13px;
-  height: 13px;
-  opacity: 0.72;
+  width: 15px;
+  height: 15px;
+  color: var(--accent-text);
 }
 .welcome-suggestions strong {
-  font-size: 0.8rem;
-  font-weight: 450;
+  font-size: 0.85rem;
+  font-weight: 470;
   line-height: 1.5;
 }
 .welcome-suggestions small,
@@ -500,31 +467,86 @@ kbd,
   margin-left: 4px;
 }
 
-/* 6. Double-Rim Porcelain Floating Island Composer & Tactile Ceramic CTA */
-.desktop-composer-controls > .conversation-workspace {
-  min-height: 44px;
-  margin: 0 12px -12px;
-  padding: 7px 14px 18px;
-  border: 1px solid var(--border-hairline);
-  border-bottom: 0;
-  border-radius: 15px 15px 0 0;
-  background: var(--bg-subtle);
-  font-size: 0.78rem;
+/* 6. A single writing surface. Workspace and permissions share a lightweight footer. */
+.composer-footer .conversation-workspace {
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  flex-wrap: nowrap;
+  flex-shrink: 1;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  font-size: 0.8rem;
 }
+.composer-footer .workspace-picker-trigger,
+.composer-footer .access-mode-trigger {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  padding: 4px 5px;
+  gap: 5px;
+  min-height: 27px;
+}
+.composer-footer .workspace-picker-trigger {
+  max-width: min(190px, 29vw);
+}
+.composer-footer .workspace-picker-menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: -16px;
+  max-height: min(40vh, 300px);
+  box-shadow: var(--surface-shadow);
+}
+.composer-footer {
+  padding: 8px 6px 0;
+}
+.composer-footer-actions {
+  gap: 12px;
+}
+/* Local diffusion keeps the controls legible over uploaded photos too. */
+.composer-footer-actions,
+.composer-footer > span,
+.welcome-suggestion-wrap,
+.welcome-mode-jump {
+  position: relative;
+  isolation: isolate;
+}
+.composer-footer-actions::before,
+.composer-footer > span::before,
+.welcome-suggestion-wrap::before,
+.welcome-mode-jump::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: -4px -12px;
+  background: var(--bg);
+  opacity: 0.88;
+  filter: blur(9px);
+  border-radius: 20px;
+  z-index: -1;
+}
+.composer-footer > span {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.welcome-suggestions button { color: var(--text-muted); }
 
 .desktop-composer {
   position: relative;
-  border: 0;
-  border-radius: 22px;
-  background: var(--bg-raised);
+  border: 1px solid color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  border-radius: 23px;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--bg-raised) 92%, transparent), color-mix(in srgb, var(--bg-raised) 78%, transparent));
+  backdrop-filter: blur(28px) saturate(1.18);
   box-shadow: var(--composer-shadow);
-  transition:
-    box-shadow 220ms var(--ease-out),
-    transform 220ms var(--ease-out);
+  transition: box-shadow 200ms var(--ease-out);
+}
+/* The dark editor needs a solid base when the water has bright reflections. */
+html.dark .desktop-composer {
+  background: var(--bg-raised);
+  backdrop-filter: none;
 }
 .desktop-composer:focus-within {
   box-shadow: var(--composer-shadow-focus);
-  transform: translateY(-1px);
 }
 .chat-layout[data-running='true'] .desktop-composer {
   box-shadow:
@@ -574,9 +596,7 @@ kbd,
 }
 @media (prefers-reduced-motion: reduce) {
   .wave-loader .wave-flow,
-  .chat-layout[data-running='true'] .tide-progress-bar,
-  .sun-ray,
-  .sun-ray-2 {
+  .chat-layout[data-running='true'] .tide-progress-bar {
     animation: none;
   }
 }
@@ -592,12 +612,35 @@ kbd,
 }
 
 
-/* 7. Magazine-Calm Messages & Quiet Precision Tool Timeline */
+/* 7. Keep the small wave in the outer margin, away from markdown and code. */
+.message-list { container-type: inline-size; }
+@container (min-width: 896px) {
+  .message-user + .message-assistant::before {
+    content: '';
+    position: absolute;
+    left: -37px;
+    top: 0;
+    width: 24px;
+    height: 1.75em;
+    background: center / contain no-repeat url('../assets/brand.png');
+  }
+}
+:root[data-palette='blue'] .desktop-composer .chat-composer-send:not(:disabled) {
+  background: linear-gradient(160deg, #2595fa, #0561dc) !important;
+  color: white !important;
+  box-shadow: 0 3px 9px -2px rgba(8, 106, 220, 0.34), inset 0 1px 1px #ffffff66 !important;
+}
+:root[data-palette='blue'] .desktop-composer .chat-composer-send:disabled {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  opacity: 0.85;
+}
+
 .message-user .message-text {
   background: var(--user-bubble-bg);
   color: var(--user-bubble-text);
-  border-radius: 18px 18px 5px 18px;
-  box-shadow: 0 1px 4px -2px var(--shadow-color);
+  border-radius: 19px 19px 7px 19px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .tool-group > summary {
@@ -732,7 +775,7 @@ kbd,
   position: relative;
   display: grid;
   place-items: center;
-  height: 62px;
+  height: 74px;
   border-radius: 8px;
   border: 1px solid var(--border-hairline);
   background-color: var(--bg-raised);
@@ -741,23 +784,8 @@ kbd,
   overflow: hidden;
   color: var(--text-dim);
 }
-.backdrop-preview::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(255, 255, 255, 0.42) 48%,
-    rgba(255, 255, 255, 0.08) 100%
-  );
-  pointer-events: none;
-}
 .backdrop-none .backdrop-preview {
   background: linear-gradient(150deg, var(--bg-raised), var(--bg-subtle));
-}
-.backdrop-none .backdrop-preview::after {
-  display: none;
 }
 .backdrop-custom .backdrop-preview > svg {
   position: relative;
@@ -791,25 +819,48 @@ kbd,
 .backdrop-strength-row {
   margin-top: 2px;
 }
-@media (max-width: 640px) {
-  .backdrop-options {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* 10. Narrow / Mobile Refinements */
 @media (max-width: 760px) {
   .welcome-mode-dial {
-    gap: 16px;
-    margin-top: 14px;
+    gap: 0;
+    margin-top: 16px;
   }
   .welcome-suggestions {
     gap: 4px 10px;
   }
-  .welcome-suggestion-dot {
-    display: none;
+  .welcome-mode-tab {
+    padding: 8px clamp(6px, 2.2vw, 13px);
+    gap: 5px;
   }
-  .desktop-composer-controls > .conversation-workspace {
-    margin: 0 8px -12px;
+  .chat-welcome::before {
+    width: 52px;
+    height: 42px;
+    margin-bottom: 12px;
   }
+  .welcome-suggestions button { padding-inline: 4px; }
+  .composer-footer { padding-inline: 2px; }
+  .composer-footer .workspace-picker-menu {
+    min-width: min(240px, 75vw);
+    max-width: min(320px, calc(100vw - 66px));
+  }
+  .composer-footer-actions { gap: 4px; }
+  .composer-footer[data-uploading='false'] > span { display: none; }
+  .backdrop-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-height: 570px) {
+  .chat-welcome::before { display: none; }
+  .chat-layout.is-empty { padding-bottom: 18px; }
+  .is-empty .message-list { padding-top: 14px; }
+  .is-empty .composer-area { padding-top: 12px; }
+  .welcome-suggestions { margin-top: 8px; }
+}
+@media (max-height: 740px) {
+  :root[data-backdrop='ocean'] .chat-layout.is-empty .canvas-backdrop {
+    transform: translateY(8%);
+    animation: none;
+  }
+}
+@media (max-width: 480px) {
+  .welcome-mode-tab > svg { display: none; }
+  .welcome-mode-dial { max-width: 100%; flex-wrap: wrap; justify-content: center; }
 }

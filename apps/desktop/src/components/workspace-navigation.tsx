@@ -457,12 +457,14 @@ export function WorkspaceNavigation({
   );
 }
 
-export function ConversationWorkspace({ host, onInspect }: { host: Host; onInspect: () => void }) {
+export function ConversationWorkspace({
+  host, onInspect, disabled = false,
+}: { host: Host; onInspect: () => void; disabled?: boolean }) {
   const { t } = useTranslation();
   const state = host.state!;
   const session = state.sessions.find((session) => session.id === state.activeSessionId);
   const workspace = session?.workspace;
-  const busy = state.run?.status === 'running' || state.run?.status === 'starting';
+  const busy = disabled || state.run?.status === 'running' || state.run?.status === 'starting';
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [pending, setPending] = useState(false);

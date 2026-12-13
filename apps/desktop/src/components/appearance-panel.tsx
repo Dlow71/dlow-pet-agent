@@ -4,16 +4,16 @@ import { Check, Image as ImageIcon, Monitor, RotateCcw, Trash2, Type, Upload } f
 import { useTheme } from 'pi-web/components';
 import {
   DEFAULT_APPEARANCE,
-  DEFAULT_OCEAN_BACKDROP_URL,
+  BUILT_IN_BACKDROPS,
   useAppearance,
   type AppearancePreferences,
-  type BackdropMode,
 } from '../appearance';
 import type { Host } from '../use-host';
+import moonlightUrl from '../assets/waven-moonlight.webp';
 
 export function AppearancePanel({ host }: { host: Host }) {
   const { t } = useTranslation();
-  const { preference, setThemePreference } = useTheme();
+  const { preference, setThemePreference, isDark } = useTheme();
   const {
     preferences,
     customBackdrop,
@@ -113,12 +113,20 @@ export function AppearancePanel({ host }: { host: Host }) {
           <div className="backdrop-options" role="radiogroup" aria-label={t('Canvas backdrop')}>
             {(
               [
-                { id: 'ocean', label: 'Ocean sunlight' },
+                { id: 'ocean', label: isDark ? 'Moonlit tide' : 'Daylight tide' },
+                { id: 'light', label: 'Reflected light' },
+                { id: 'shallows', label: 'Blue shallows' },
+                { id: 'classic', label: 'Ocean sunlight' },
                 { id: 'none', label: 'Clean porcelain' },
                 { id: 'custom', label: 'Custom image' },
               ] as const
             ).map((option) => {
               const checked = preferences.backdrop === option.id;
+              const preview =
+                option.id === 'custom' ? customBackdrop :
+                option.id === 'none' ? null :
+                option.id === 'ocean' && isDark ? moonlightUrl :
+                BUILT_IN_BACKDROPS[option.id];
               return (
                 <label
                   className={`backdrop-option backdrop-${option.id} ${checked ? 'selected' : ''}`}
@@ -133,20 +141,14 @@ export function AppearancePanel({ host }: { host: Host }) {
                       if (option.id === 'custom' && !customBackdrop) {
                         backdropFileInput.current?.click();
                       } else {
-                        updateAppearance({ backdrop: option.id as BackdropMode });
+                        updateAppearance({ backdrop: option.id });
                       }
                     }}
                   />
                   <span
                     className="backdrop-preview"
                     aria-hidden="true"
-                    style={
-                      option.id === 'ocean'
-                        ? { backgroundImage: `url("${DEFAULT_OCEAN_BACKDROP_URL}")` }
-                        : option.id === 'custom' && customBackdrop
-                          ? { backgroundImage: `url("${customBackdrop}")` }
-                          : undefined
-                    }
+                    style={preview ? { backgroundImage: `url("${preview}")` } : undefined}
                   >
                     {option.id === 'custom' && !customBackdrop && <ImageIcon size={18} strokeWidth={1.6} />}
                   </span>

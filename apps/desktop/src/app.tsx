@@ -14,6 +14,8 @@ import {
   Clock3,
   Coffee,
   Command,
+  CodeXml,
+  FileText,
   Ellipsis,
   Expand,
   Home,
@@ -1069,9 +1071,9 @@ function Chat({
   };
   const welcomeHeadline =
     welcomeMode === 'code'
-      ? 'Let ideas become runnable code.'
+      ? 'What shall we build?'
       : welcomeMode === 'docs'
-        ? 'Work with Office files directly, no extra apps needed.'
+        ? 'Which document shall we work on?'
         : 'What would you like to work on?';
   const welcomeItems =
     welcomeMode === 'code'
@@ -1095,8 +1097,6 @@ function Chat({
     <div className={`chat-layout ${!session?.messages.length ? 'is-empty' : ''}`} data-running={busy || sending} data-activity={state.approvals.length ? 'waiting' : host.activity} data-welcome-mode={welcomeMode}>
       <div className="morning-light" aria-hidden="true">
         <div className="canvas-backdrop" />
-        <div className="sun-ray" />
-        <div className="sun-ray-2" />
         <div className="paper-grain" />
       </div>
       <ApprovalCards host={host} />
@@ -1105,16 +1105,15 @@ function Chat({
         {!session?.messages.length && (
           <div className="chat-welcome">
             <h1>{t(welcomeHeadline)}</h1>
-            <p>{t('Explore a project, work with documents, or ask a question.')}</p>
             <div className="welcome-mode-dial" role="group" aria-label={t('Work modes')}>
               {(
                 [
-                  ['chat', 'Chat'],
-                  ['code', 'Coding'],
-                  ['docs', 'Documents'],
-                  ['create', 'Create'],
+                  ['chat', 'Chat', MessageCircle],
+                  ['code', 'Coding', CodeXml],
+                  ['docs', 'Documents', FileText],
+                  ['create', 'Create', Sparkles],
                 ] as const
-              ).map(([mode, label]) => (
+              ).map(([mode, label, Icon]) => (
                 <button
                   key={mode}
                   type="button"
@@ -1125,6 +1124,7 @@ function Chat({
                     else setWelcomeMode(mode);
                   }}
                 >
+                  <Icon size={15} strokeWidth={1.7} aria-hidden="true" />
                   {t(label)}
                 </button>
               ))}
@@ -1199,7 +1199,6 @@ function Chat({
               ))}
             </div>
           )}
-          <ConversationWorkspace host={host} onInspect={openWorkspace}/>
           <div className="pi-composer-box desktop-composer" onInput={event => {
             if (!(event.target instanceof HTMLTextAreaElement) || !['ready', 'busy'].includes(state.runtime.state)) return;
             const text = event.target.value; clearTimeout(editorSync.current);
@@ -1335,7 +1334,12 @@ function Chat({
         </fieldset>
         <div className="composer-footer" data-uploading={uploading || importing}>
           <div className="composer-footer-actions">
-          <AccessModeControl host={host} disabled={busy || sending || modelSwitching} above />
+            <ConversationWorkspace
+              host={host}
+              onInspect={openWorkspace}
+              disabled={modelSwitching || reasoningSaving || uploading || importing}
+            />
+            <AccessModeControl host={host} disabled={busy || sending || modelSwitching} above />
           </div>
           <span>
             {uploading || importing
@@ -1344,8 +1348,7 @@ function Chat({
           </span>
         </div>
         {!session?.messages.length && <div className="welcome-suggestions">
-          {welcomeItems.map((item, index) => <span className="welcome-suggestion-wrap" key={item.label}>
-            {index > 0 && <span className="welcome-suggestion-dot" aria-hidden="true">·</span>}
+          {welcomeItems.map((item) => <span className="welcome-suggestion-wrap" key={item.label}>
             <button aria-label={t(item.label)} onClick={() => { input.current?.setText(t(item.text)); input.current?.focus(); }}>
               <item.icon size={15} strokeWidth={1.55}/><span><strong>{t(item.label)}</strong><small>{t(item.detail)}</small></span><ArrowRight size={13}/>
             </button>
