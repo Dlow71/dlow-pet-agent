@@ -23,20 +23,21 @@
   display: flex;
   gap: 4px;
   padding: 3px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-panel);
   flex-shrink: 0;
 }
 .skills-tabs button {
   padding: 7px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
   font-size: 0.866667rem;
 }
 .skills-tabs button[aria-pressed='true'] {
-  background: var(--bg-selected);
-  color: var(--text);
+  background: var(--bg-raised);
+  box-shadow: 0 1px 3px var(--shadow-color);
+  color: var(--accent-text);
 }
 .skills-library-tools > input {
   max-width: 220px;
@@ -81,7 +82,7 @@
   color: var(--text-muted);
   padding: 2px 7px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
 }
 .preferences-content.skills-panel .skill-card-heading > select {
   width: 155px;
@@ -154,7 +155,7 @@
   flex-direction: column;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   box-shadow: 0 16px 50px var(--shadow-color);
   overflow: hidden;
 }
@@ -193,7 +194,7 @@
 }
 .skills-used button {
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   border: 1px solid var(--border);
   background: var(--bg-panel);
   color: var(--text);

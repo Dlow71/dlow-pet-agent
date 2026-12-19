@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
-  Command,
+  Boxes,
+  Cpu,
   BookOpen,
   Palette,
   PanelLeft,
@@ -23,7 +24,13 @@ import { McpPanel } from './mcp-panel';
 import { ThemeToggle } from './theme-toggle';
 
 const categories = [
-  { id: 'mcp', label: 'MCP services', group: 'Services', icon: Command, keywords: ['MCP', 'Codemode', 'Tool Search', 'OAuth'] },
+  {
+    id: 'mcp',
+    label: 'MCP services',
+    group: 'Services',
+    icon: Boxes,
+    keywords: ['MCP', 'Codemode', 'Tool Search', 'OAuth'],
+  },
   {
     id: 'skills',
     label: 'Skills',
@@ -62,7 +69,7 @@ const categories = [
     id: 'model',
     label: 'Model service',
     group: 'Services',
-    icon: Command,
+    icon: Cpu,
     keywords: [
       'Base URL',
       'Model ID',
@@ -93,7 +100,13 @@ const categories = [
     label: 'Account',
     group: 'Account',
     icon: UserRound,
-    keywords: ['Browser login', 'Password login', 'Account access token', 'Wallet', 'Subscriptions'],
+    keywords: [
+      'Browser login',
+      'Password login',
+      'Account access token',
+      'Wallet',
+      'Subscriptions',
+    ],
   },
 ] as const;
 
@@ -117,19 +130,42 @@ export function SettingsWorkspace({
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  // Mount on first visit, then keep unsaved provider edits in memory across categories.
+  const [visitedModel, setVisitedModel] = useState(category === 'model');
   const scroll = useRef<HTMLElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const menuClose = useRef<HTMLButtonElement>(null);
+  const closeMenu = () => {
+    setMenuOpen(false);
+    menuTrigger.current?.focus();
+  };
+  useEffect(() => {
+    if (!menuOpen) return;
+    menuClose.current?.focus();
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMenu();
+      }
+    };
+    window.addEventListener('keydown', keyboard);
+    return () => window.removeEventListener('keydown', keyboard);
+  }, [menuOpen]);
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [category]);
   const normalized = query.trim().toLocaleLowerCase();
-  const matches = categories.filter((item) =>
-    [item.label, ...item.keywords].some((label) =>
-      `${label} ${t(label)}`.toLocaleLowerCase().includes(normalized),
-    ),
-  );
+  const matches = normalized
+    ? categories.filter((item) =>
+        [item.label, ...item.keywords].some((label) =>
+          `${label} ${t(label)}`.toLocaleLowerCase().includes(normalized),
+        ),
+      )
+    : categories;
   const select = (next: SettingsCategory) => {
+    if (next === 'model') setVisitedModel(true);
     onCategoryChange(next);
-    setMenuOpen(false);
+    if (menuOpen) closeMenu();
     setQuery('');
   };
   return (
@@ -138,7 +174,7 @@ export function SettingsWorkspace({
         <button
           className="settings-menu-backdrop"
           aria-label={t('Close settings categories')}
-          onClick={() => setMenuOpen(false)}
+          onClick={closeMenu}
         />
       )}
       <aside id="settings-navigation" className="settings-navigation">
@@ -154,9 +190,10 @@ export function SettingsWorkspace({
           </button>
           <h1>{t('Settings')}</h1>
           <button
+            ref={menuClose}
             className="icon-button settings-menu-close"
             aria-label={t('Close settings categories')}
-            onClick={() => setMenuOpen(false)}
+            onClick={closeMenu}
           >
             <X size={18} />
           </button>
@@ -185,7 +222,7 @@ export function SettingsWorkspace({
                     aria-current={item.id === category ? 'page' : undefined}
                     onClick={() => select(item.id)}
                   >
-                    <item.icon size={19} />
+                    <item.icon size={17} aria-hidden="true" />
                     <span>{t(item.label)}</span>
                   </button>
                 ))}
@@ -211,6 +248,7 @@ export function SettingsWorkspace({
               className="icon-button"
               aria-label={t('Open settings categories')}
               aria-expanded={menuOpen}
+              ref={menuTrigger}
               aria-controls="settings-navigation"
               onClick={() => setMenuOpen((open) => !open)}
             >
@@ -225,7 +263,11 @@ export function SettingsWorkspace({
           aria-label={t(categories.find((item) => item.id === category)!.label)}
         >
           <SettingsPage host={host} category={category} onSaved={onSaved} />
-          <div hidden={category !== 'model'}><ModelManagement host={host} onSaved={onSaved}/></div>
+          {(visitedModel || category === 'model') && (
+            <div hidden={category !== 'model'}>
+              <ModelManagement host={host} onSaved={onSaved} />
+            </div>
+          )}
           {category === 'appearance' && <AppearancePanel host={host} />}
           {category === 'skills' && <SkillsPanel host={host} onUse={onUseSkill} />}
           {category === 'mcp' && <McpPanel host={host} />}

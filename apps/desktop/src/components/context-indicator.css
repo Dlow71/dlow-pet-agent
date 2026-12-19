@@ -19,7 +19,7 @@
   gap: 4px;
   min-height: 30px;
   padding: 3px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   font-size: 0.8rem;
@@ -58,7 +58,7 @@
   overflow-y: auto;
   scrollbar-width: thin;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius);
   padding: 18px;
   color: var(--text);
   background: var(--bg);
@@ -97,7 +97,7 @@
 .context-source {
   padding: 3px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   color: var(--text-muted);
   font-size: 0.8rem;
   font-weight: 400;
@@ -139,7 +139,7 @@
 .context-capacity-track {
   height: 5px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-selected);
 }
 .context-capacity-track > span {
@@ -226,7 +226,7 @@
   display: flex;
   height: 4px;
   gap: 3px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
   margin-bottom: 10px;
 }
@@ -308,7 +308,7 @@
   gap: 5px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--bg-subtle);
   color: var(--text);
   font-size: 0.8rem;

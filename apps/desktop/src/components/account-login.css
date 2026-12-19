@@ -2,7 +2,7 @@
   padding: 28px 20px 24px;
   text-align: center;
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius);
   background: linear-gradient(
     145deg,
     color-mix(in srgb, var(--accent) 5%, var(--bg-raised)),
@@ -20,7 +20,7 @@
   height: 68px;
   object-fit: contain;
   padding: 9px;
-  border-radius: 20px;
+  border-radius: var(--radius);
   background: #fff;
   box-shadow: 0 6px 24px rgb(0 80 110 / 7%);
 }

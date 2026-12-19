@@ -21,7 +21,7 @@
   width: fit-content;
   max-width: calc(100% - 36px);
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
 }
@@ -51,7 +51,7 @@
   width: 100%;
   min-width: 0;
   height: 36px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 0.866667rem;
 }
 .rail-primary .rail-button svg {
@@ -92,7 +92,7 @@
   place-items: center;
   width: 34px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 .rail-utilities .rail-button > svg {
   width: 17px;
@@ -106,7 +106,7 @@
   z-index: 130;
   padding: 6px 9px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--bg-raised);
   color: var(--text);
   box-shadow: var(--surface-shadow);
@@ -170,7 +170,7 @@
   margin: 0 0 6px;
   gap: 8px;
   border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--bg-raised);
   box-shadow: 0 1px 2px var(--shadow-color);
   color: var(--text);
@@ -203,7 +203,7 @@
   height: 30px;
   margin: 0 1px 8px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text-dim);
 }
 .session-search:focus-within {
@@ -257,7 +257,7 @@
 }
 .session-pane .project-group-heading {
   gap: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 .sidebar .session-pane .project-disclosure {
   gap: 7px;
@@ -299,7 +299,7 @@
   gap: 2px;
 }
 .session-pane .conversation-row {
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 .session-pane .conversation-row .project-conversation {
   position: static;
@@ -307,7 +307,7 @@
   padding: 8px 48px 8px 31px;
   font-size: 0.833333rem;
   line-height: 1.45;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 .session-pane .conversation-row.selected {
   background: var(--bg-selected);

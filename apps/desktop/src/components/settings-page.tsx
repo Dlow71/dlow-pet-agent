@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, LoaderCircle, Power, ShieldCheck } from 'lucide-react';
+import { Check, Languages, LoaderCircle, Monitor, Power, ShieldCheck } from 'lucide-react';
 import type { ComputerUseStatus, ProviderSettings, Settings } from '@dlow-pet/contracts';
 import { native, webWorkbench } from '../host';
 import { UpdatePanel } from './update-panel';
@@ -172,7 +172,7 @@ export function SettingsPage({
       <form onSubmit={(event) => void save(event)} className="settings-form">
         {(category === 'general' || category === 'all') && (
           <section className="preferences-section general-settings">
-            <h2>{t('Language')}</h2>
+            <h2><Languages size={17} aria-hidden="true" />{t('Interface')}</h2>
             <SettingRow label="Language" detail={t('App interface language')}>
               <select
                 aria-label={t('Language')}
@@ -192,7 +192,7 @@ export function SettingsPage({
         )}
         {(category === 'tools' || category === 'all') && (
           <section className="preferences-section capability-settings">
-            <h2>{t('Built-in tools')}</h2>
+            <h2><ShieldCheck size={17} aria-hidden="true" />{t('Permissions')}</h2>
             <div className="setting-action-row">
               <div className="field-label">{t('Access mode')}<small>{t('Applies to all conversations. Changes take effect on the next task.')}</small></div>
               <AccessModeControl host={host} disabled={saving} />
@@ -336,7 +336,7 @@ export function SettingsPage({
       )}
       {(category === 'general' || category === 'all') && (
         <section className="preferences-section desktop-controls">
-          <h2>{t('Desktop controls')}</h2>
+          <h2><Monitor size={17} aria-hidden="true" />{t('Desktop controls')}</h2>
           <div className="setting-action-row">
             <div className="field-label">
               {t('AI runtime')}

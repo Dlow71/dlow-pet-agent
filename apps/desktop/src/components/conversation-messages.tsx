@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronRight,
@@ -110,11 +110,7 @@ function ToolGroup({
             status === 'running' && live && live.callId === tool?.callId && live.output
               ? live.output
               : message.text;
-          const snippet = output
-            .trim()
-            .split('\n')
-            .find((line) => line.trim())
-            ?.slice(0, 120);
+          const snippet = output.trimStart().slice(0, 120).split('\n', 1)[0];
           const elapsed = durationOf(message);
           return (
             <details className="tool-step" data-status={status} key={message.id}>
@@ -146,8 +142,15 @@ function ToolGroup({
                 {elapsed != null && <time>{seconds(elapsed)}</time>}
                 <ChevronRight size={12} />
               </summary>
-              {tool?.script && <details className="tool-script"><summary>{t('Script')}</summary><pre>{tool.script}</pre></details>}
-              {tool?.category === 'codemode' && <span className="tool-category">{t('Output')}</span>}
+              {tool?.script && (
+                <details className="tool-script">
+                  <summary>{t('Script')}</summary>
+                  <pre>{tool.script}</pre>
+                </details>
+              )}
+              {tool?.category === 'codemode' && (
+                <span className="tool-category">{t('Output')}</span>
+              )}
               <pre>
                 {output || t(status === 'running' ? 'Waiting for output…' : 'No text output')}
               </pre>
@@ -159,15 +162,23 @@ function ToolGroup({
   );
 }
 
-export function ConversationMessages({
+export const ConversationMessages = memo(function ConversationMessages({
   messages,
-  host,
+  sessionId,
+  act,
+  setError,
+  live,
+  run,
   cwd,
   onOpenLink,
   onEdit,
 }: {
   messages: ChatMessage[];
-  host: Host;
+  sessionId: string;
+  act: Host['act'];
+  setError: Host['setError'];
+  live: Host['tool'];
+  run: NonNullable<Host['state']>['run'];
   cwd?: string;
   onOpenLink: (href: string, options?: { external: boolean }) => void;
   onEdit?: (text: string) => void;
@@ -175,17 +186,32 @@ export function ConversationMessages({
   const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState('');
   const [forking, setForking] = useState(false);
-  const busy = forking || ['starting', 'running'].includes(host.state?.run?.status ?? '');
-  const fork = async (message: ChatMessage) => {
-    if (!message.entryId || busy) return;
-    setForking(true);
-    try { await host.act('session_fork', { sessionId: host.state!.activeSessionId, entryId: message.entryId }); }
-    catch { /* Host displays the error and preserves the current conversation. */ }
-    finally { setForking(false); }
-  };
+  const busy = forking || ['starting', 'running'].includes(run?.status ?? '');
+  const clock = useMemo(
+    () =>
+      new Intl.DateTimeFormat(i18n.language === 'zh' ? 'zh-CN' : 'en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    [i18n.language],
+  );
+  const fork = useCallback(
+    async (message: ChatMessage) => {
+      if (!message.entryId || busy) return;
+      setForking(true);
+      try {
+        await act('session_fork', { sessionId, entryId: message.entryId });
+      } catch {
+        /* Host displays the error and preserves the current conversation. */
+      } finally {
+        setForking(false);
+      }
+    },
+    [busy, act, sessionId],
+  );
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  useEffect(() => setCopied(''), [host.state?.activeSessionId]);
+  useEffect(() => setCopied(''), [sessionId]);
   const visible = messages.filter(
     (message) => message.text || message.role === 'tool' || message.status === 'streaming',
   );
@@ -195,82 +221,122 @@ export function ConversationMessages({
     if (message.role === 'tool' && previous?.[0].role === 'tool') previous.push(message);
     else groups.push([message]);
   }
-  const copy = async (message: ChatMessage) => {
-    try {
-      await navigator.clipboard.writeText(message.text);
-      setCopied(message.id);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(''), 1800);
-    } catch {
-      host.setError(t('Could not copy the message.'));
-    }
-  };
+  const copy = useCallback(
+    async (message: ChatMessage) => {
+      try {
+        await navigator.clipboard.writeText(message.text);
+        setCopied(message.id);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(''), 1800);
+      } catch {
+        setError(t('Could not copy the message.'));
+      }
+    },
+    [setError, t],
+  );
   return groups.map((group) => {
     const message = group[0];
     if (message.role === 'tool')
-      return (
-        <ToolGroup
-          key={message.id}
-          messages={group}
-          live={host.tool}
-          run={host.state?.run ?? null}
-        />
-      );
+      return <ToolGroup key={message.id} messages={group} live={live} run={run} />;
     return (
-      <article
+      <MessageRow
         key={message.id}
-        className={`message message-${message.role} ${message.status === 'failed' ? 'message-error' : ''}`}
-      >
-        <div className="message-content">
-          <div className="message-text">
-            {message.role === 'assistant' && message.text ? (
-              <MarkdownBody
-                className="desktop-chat-markdown"
-                isStreaming={message.status === 'streaming'}
-                cwd={cwd}
-                onOpenLink={onOpenLink}
-              >
-                {message.text}
-              </MarkdownBody>
-            ) : (
-              message.text || (
-                <span className="thinking-dots" aria-label={t('Thinking…')}>
-                  •••
-                </span>
-              )
-            )}
-          </div>
-          {message.text && message.status !== 'streaming' && (
-            <div className="message-actions">
-              {message.entryId && <button type="button" aria-label={t('Fork from here')} title={t('Fork from here')} disabled={busy} onClick={() => void fork(message)}><GitFork size={14} /></button>}
-              <button
-                type="button"
-                aria-label={t(copied === message.id ? 'Copied' : 'Copy message')}
-                title={t(copied === message.id ? 'Copied' : 'Copy message')}
-                onClick={() => void copy(message)}
-              >
-                {copied === message.id ? <Check size={14} /> : <Copy size={14} />}
-              </button>
-              {message.role === 'user' && onEdit && (
-                <button
-                  type="button"
-                  aria-label={t('Edit message')}
-                  title={t('Edit message')}
-                  onClick={() => onEdit(message.text)}
-                >
-                  <Pencil size={14} />
-                </button>
-              )}
-              <time dateTime={new Date(message.createdAt).toISOString()}>
-                {new Intl.DateTimeFormat(i18n.language === 'zh' ? 'zh-CN' : 'en-US', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                }).format(message.createdAt)}
-              </time>
-            </div>
-          )}
-        </div>
-      </article>
+        message={message}
+        cwd={cwd}
+        copied={copied === message.id}
+        clock={clock}
+        busy={busy}
+        fork={fork}
+        copy={copy}
+        onOpenLink={onOpenLink}
+        onEdit={onEdit}
+      />
     );
   });
-}
+});
+
+const MessageRow = memo(function MessageRow({
+  message,
+  cwd,
+  copied,
+  clock,
+  busy,
+  fork,
+  copy,
+  onOpenLink,
+  onEdit,
+}: {
+  message: ChatMessage;
+  cwd?: string;
+  copied: boolean;
+  clock: Intl.DateTimeFormat;
+  busy: boolean;
+  fork: (message: ChatMessage) => void;
+  copy: (message: ChatMessage) => void;
+  onOpenLink: (href: string, options?: { external: boolean }) => void;
+  onEdit?: (text: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <article
+      className={`message message-${message.role} ${message.status === 'failed' ? 'message-error' : ''}`}
+    >
+      <div className="message-content">
+        <div className="message-text">
+          {message.role === 'assistant' && message.text ? (
+            <MarkdownBody
+              className="desktop-chat-markdown"
+              isStreaming={message.status === 'streaming'}
+              cwd={cwd}
+              onOpenLink={onOpenLink}
+            >
+              {message.text}
+            </MarkdownBody>
+          ) : (
+            message.text || (
+              <span className="thinking-dots" aria-label={t('Thinking…')}>
+                •••
+              </span>
+            )
+          )}
+        </div>
+        {message.text && message.status !== 'streaming' && (
+          <div className="message-actions">
+            {message.entryId && (
+              <button
+                type="button"
+                aria-label={t('Fork from here')}
+                title={t('Fork from here')}
+                disabled={busy}
+                onClick={() => void fork(message)}
+              >
+                <GitFork size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={t(copied ? 'Copied' : 'Copy message')}
+              title={t(copied ? 'Copied' : 'Copy message')}
+              onClick={() => void copy(message)}
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+            </button>
+            {message.role === 'user' && onEdit && (
+              <button
+                type="button"
+                aria-label={t('Edit message')}
+                title={t('Edit message')}
+                onClick={() => onEdit(message.text)}
+              >
+                <Pencil size={14} />
+              </button>
+            )}
+            <time dateTime={new Date(message.createdAt).toISOString()}>
+              {clock.format(message.createdAt)}
+            </time>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+});

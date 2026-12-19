@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { syncChatFontSize } from 'pi-web/components';
-import oceanBackdropUrl from './assets/ocean-sunlight-light.webp';
+import oceanBackdropUrl from './assets/sunlit-bay.webp';
+import rippleBackdropUrl from './assets/ocean-sunlight-light.webp';
 
 // Display preferences only. Model settings and credentials remain behind the host API.
 const STORAGE_KEY = 'dlow-appearance-v1';
 const CUSTOM_BACKDROP_KEY = 'dlow-backdrop-image-v1';
-export const DEFAULT_OCEAN_BACKDROP_URL = oceanBackdropUrl;
+export const BUILTIN_BACKDROPS = { ocean: oceanBackdropUrl, ripples: rippleBackdropUrl };
 
 export const FONT_FAMILIES = {
   system:
@@ -16,7 +17,7 @@ export const FONT_FAMILIES = {
     '"JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei UI", ui-monospace, monospace',
 } as const;
 
-export type BackdropMode = 'ocean' | 'none' | 'custom';
+export type BackdropMode = keyof typeof BUILTIN_BACKDROPS | 'none' | 'custom';
 export type BackdropStrength = 'soft' | 'balanced' | 'vivid';
 
 export interface AppearancePreferences {
@@ -46,7 +47,7 @@ function validSize(value: unknown, min: number, max: number, fallback: number): 
 }
 
 function validBackdrop(value: unknown): BackdropMode {
-  return value === 'none' || value === 'custom' || value === 'ocean' ? value : DEFAULT_APPEARANCE.backdrop;
+  return value === 'none' || value === 'custom' || value === 'ocean' || value === 'ripples' ? value : DEFAULT_APPEARANCE.backdrop;
 }
 
 function validStrength(value: unknown): BackdropStrength {
@@ -99,7 +100,7 @@ function apply(preferences: AppearancePreferences, customBackdrop: string | null
   } else if (effectiveBackdrop === 'custom' && customBackdrop) {
     root.style.setProperty('--canvas-backdrop-image', `url("${customBackdrop}")`);
   } else {
-    root.style.setProperty('--canvas-backdrop-image', `url("${DEFAULT_OCEAN_BACKDROP_URL}")`);
+    root.style.setProperty('--canvas-backdrop-image', `url("${BUILTIN_BACKDROPS[effectiveBackdrop === 'ripples' ? 'ripples' : 'ocean']}")`);
   }
   root.style.setProperty('--font-sans', FONT_FAMILIES[preferences.font]);
   root.style.setProperty('--ui-font-size', `${preferences.uiFontSize}px`);
@@ -155,7 +156,14 @@ function updateAppearance(patch: Partial<AppearancePreferences>): void {
     storageError = true;
   }
   state = { ...state, preferences, storageError };
-  apply(preferences, state.customBackdrop);
+  // Dragging the strength slider must not reparse a custom image or resync fonts.
+  if ('backdropOpacity' in patch && Object.keys(patch).length === 1) {
+    document.documentElement.style.setProperty(
+      '--canvas-backdrop-opacity', String(preferences.backdropOpacity / 100),
+    );
+  } else {
+    apply(preferences, state.customBackdrop);
+  }
   listeners.forEach((listener) => listener());
 }
 

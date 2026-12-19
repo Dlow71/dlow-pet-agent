@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Image as ImageIcon, Monitor, RotateCcw, Trash2, Type, Upload } from 'lucide-react';
+import { Check, Image as ImageIcon, Monitor, Move, RotateCcw, Trash2, Type, Upload } from 'lucide-react';
 import { useTheme } from 'pi-web/components';
 import {
   DEFAULT_APPEARANCE,
-  DEFAULT_OCEAN_BACKDROP_URL,
+  BUILTIN_BACKDROPS,
   useAppearance,
   type AppearancePreferences,
   type BackdropMode,
@@ -113,7 +113,8 @@ export function AppearancePanel({ host }: { host: Host }) {
           <div className="backdrop-options" role="radiogroup" aria-label={t('Canvas backdrop')}>
             {(
               [
-                { id: 'ocean', label: 'Ocean sunlight' },
+                { id: 'ocean', label: 'Sunlit bay' },
+                { id: 'ripples', label: 'Ocean sunlight' },
                 { id: 'none', label: 'Clean porcelain' },
                 { id: 'custom', label: 'Custom image' },
               ] as const
@@ -141,8 +142,8 @@ export function AppearancePanel({ host }: { host: Host }) {
                     className="backdrop-preview"
                     aria-hidden="true"
                     style={
-                      option.id === 'ocean'
-                        ? { backgroundImage: `url("${DEFAULT_OCEAN_BACKDROP_URL}")` }
+                      option.id === 'ocean' || option.id === 'ripples'
+                        ? { backgroundImage: `url("${BUILTIN_BACKDROPS[option.id]}")` }
                         : option.id === 'custom' && customBackdrop
                           ? { backgroundImage: `url("${customBackdrop}")` }
                           : undefined
@@ -311,7 +312,7 @@ export function AppearancePanel({ host }: { host: Host }) {
       </section>
 
       <section className="preferences-section" aria-labelledby="appearance-motion">
-        <h2 id="appearance-motion">{t('Motion')}</h2>
+        <h2 id="appearance-motion"><Move size={17} aria-hidden="true" />{t('Motion')}</h2>
         <label className="preference-row">
           <span>
             {t('Reduce motion')}

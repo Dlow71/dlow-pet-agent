@@ -13,7 +13,7 @@
   display: grid;
   gap: 12px;
   padding: 20px;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   border: 1px solid var(--border-hairline, var(--border));
   background: var(--bg-raised);
   box-shadow: var(--surface-shadow);
@@ -32,7 +32,7 @@
   min-width: 0;
   padding: 9px 11px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
 }
@@ -50,7 +50,7 @@
   padding: 18px 20px;
   min-width: 0;
   overflow-wrap: anywhere;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   border: 1px solid var(--border-hairline, var(--border));
   background: var(--bg-raised);
   box-shadow: var(--surface-shadow);
@@ -62,7 +62,7 @@
 }
 .pending-learned {
   border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   padding: 18px;
   margin-bottom: 20px;
   display: grid;
@@ -73,7 +73,7 @@
   padding: 14px;
   background: var(--bg-raised);
   border: 1px solid var(--border-hairline, var(--border));
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
 }
 .pending-learned h2 {
   font-size: 1.05rem;

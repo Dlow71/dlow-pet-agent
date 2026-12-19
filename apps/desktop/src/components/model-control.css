@@ -1,10 +1,9 @@
-/* Flat picker surfaces: one color, with only a faint interaction wash. */
+/* Use the shared elevated menu surface for each picker. */
 :is(.model-picker-floating, .provider-picker-floating, .reasoning-floating) {
   --picker-hover: color-mix(in srgb, var(--text) 3%, var(--bg-raised));
   --picker-line: color-mix(in srgb, var(--text) 11%, var(--bg-raised));
 }
 :is(.model-picker-floating, .provider-picker-floating, .reasoning-floating) .floating-panel {
-  box-shadow: none;
   border-color: var(--picker-line);
 }
 .desktop-model-control > button {
@@ -14,7 +13,7 @@
   min-width: 0;
   height: 30px;
   padding: 5px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   text-align: left;
@@ -39,7 +38,7 @@
   flex-direction: column;
   max-height: inherit;
   padding: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--bg-raised);
 }
 .model-picker {
@@ -74,7 +73,7 @@
   margin: 0 10px 8px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-dim);
 }
@@ -101,7 +100,7 @@
   width: 22px;
   height: 24px;
   padding: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
 }
@@ -144,7 +143,7 @@
   width: 100%;
   min-height: 40px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -220,7 +219,7 @@
   gap: 6px;
   min-height: 30px;
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
   font-size: 0.733333rem;
@@ -239,7 +238,7 @@
   margin: 0 10px 9px;
   padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -270,7 +269,7 @@
   flex-shrink: 0;
   padding: 1px 5px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   color: var(--text-dim);
   font-size: 0.666667rem;
 }
@@ -282,7 +281,7 @@
 }
 .provider-picker-floating .floating-panel {
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--bg-raised);
 }
 .provider-picker {
@@ -326,7 +325,7 @@
   width: 100%;
   min-height: 40px;
   padding: 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -384,9 +383,9 @@
 .model-picker > .provider-picker .provider-manage {
   display: none;
 }
-.current-model-group { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; border: 1px solid var(--border); border-radius: 5px; color: var(--text-dim); font-size: .66rem; }
+.current-model-group { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-xs); color: var(--text-dim); font-size: .66rem; }
 .model-group-filter { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 5px; padding: 2px 12px 10px; max-height: 116px; overflow-y: auto; }
-.model-group-filter button { display: flex; align-items: center; gap: 4px; max-width: 180px; min-width: 0; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; background: transparent; color: var(--text-muted); font-size: .73rem; }
+.model-group-filter button { display: flex; align-items: center; gap: 4px; max-width: 180px; min-width: 0; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 5px 8px; background: transparent; color: var(--text-muted); font-size: .73rem; }
 .model-group-filter button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-group-filter button[aria-pressed='true'] { border-color: var(--picker-line); background: var(--picker-hover); color: var(--accent-text); }
 .provider-picker [role='option'] > span > em { display: block; margin-top: 3px; font-style: normal; font-size: .67rem; color: var(--text-dim); }

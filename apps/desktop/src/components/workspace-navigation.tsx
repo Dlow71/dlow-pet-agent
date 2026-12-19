@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
@@ -27,22 +27,37 @@ export function WorkspaceNavigation({
   host,
   onConversation,
   shortcuts,
+  activeView = true,
 }: {
   host: Host;
   onConversation: () => void;
   shortcuts?: ReactNode;
+  activeView?: boolean;
 }) {
   const { t } = useTranslation();
   const state = host.state!;
   const active = state.sessions.find((session) => session.id === state.activeSessionId);
   const workspaces = state.workspaces ?? [];
+  const { recent, byWorkspace } = useMemo(() => {
+    const recent = state.sessions
+      .filter(session => !session.isDraft)
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    const byWorkspace = new Map<string | undefined, typeof recent>();
+    for (const session of recent) {
+      const key = session.workspace?.id;
+      const group = byWorkspace.get(key);
+      if (group) group.push(session);
+      else byWorkspace.set(key, [session]);
+    }
+    return { recent, byWorkspace };
+  }, [state.sessions]);
   const [collapsed, setCollapsed] = useState<Set<string>>(
     () =>
       new Set(
         workspaces
           .filter(
             (workspace) =>
-              !state.sessions.some((session) => !session.isDraft && session.workspace?.id === workspace.id),
+              !byWorkspace.has(workspace.id),
           )
           .map((workspace) => workspace.id),
       ),
@@ -54,9 +69,23 @@ export function WorkspaceNavigation({
     try { return localStorage.getItem('dlow-sidebar-grouping') === 'workspaces'; } catch { return false; }
   });
   useEffect(() => { if (searchOpen) search.current?.focus(); }, [searchOpen]);
-  const groups = grouped ? [...workspaces, null] : [undefined];
   const search = useRef<HTMLInputElement>(null);
   const term = query.trim().toLocaleLowerCase();
+  const groups = useMemo(() => {
+    const categories = grouped ? [...workspaces, null] : [undefined];
+    return categories.map(workspace => {
+      const sessions = workspace === undefined ? recent : byWorkspace.get(workspace?.id) ?? [];
+      const name = workspace === undefined
+        ? t('Recent conversations')
+        : workspace?.name ?? t('Personal conversations');
+      const matches = !term || name.toLocaleLowerCase().includes(term) ? sessions :
+        sessions.filter(session =>
+          (session.workspace?.name ?? t('Personal conversations')).toLocaleLowerCase().includes(term)
+          || (session.title || t('New conversation')).toLocaleLowerCase().includes(term)
+        );
+      return { workspace, name, sessions, matches };
+    }).filter(group => !term || group.matches.length);
+  }, [grouped, workspaces, recent, byWorkspace, term, t]);
   const [creating, setCreating] = useState(false);
   const [dialog, setDialog] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -79,12 +108,15 @@ export function WorkspaceNavigation({
   const busy = state.run?.status === 'running' || state.run?.status === 'starting';
   useEffect(() => {
     setCollapsed((previous) => {
+      const key = active?.workspace?.id ?? 'general';
+      if (!previous.has(key)) return previous;
       const next = new Set(previous);
-      next.delete(active?.workspace?.id ?? 'general');
+      next.delete(key);
       return next;
     });
   }, [state.activeSessionId, active?.workspace?.id]);
   useEffect(() => {
+    if (!activeView) return;
     const shortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault(); setSearchOpen(true); search.current?.focus(); return;
@@ -97,7 +129,7 @@ export function WorkspaceNavigation({
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [active?.workspace?.id]);
+  }, [activeView, active?.workspace?.id]);
   useEffect(() => {
     if (!dialog && !archiveOpen) return;
     const previous = document.activeElement;
@@ -209,15 +241,9 @@ export function WorkspaceNavigation({
         </div>
       </div>
       <div className="project-groups">
-        {term && !state.sessions.some(session => !session.isDraft && (session.title.toLocaleLowerCase().includes(term) || (session.workspace?.name ?? t('Personal conversations')).toLocaleLowerCase().includes(term))) && <p className="session-search-empty">{t('No matching conversations')}</p>}
-        {groups.map((workspace) => {
+        {term && !groups.length && <p className="session-search-empty">{t('No matching conversations')}</p>}
+        {groups.map(({ workspace, name, sessions, matches }) => {
           const id = workspace === undefined ? 'recent' : workspace?.id ?? 'general';
-          const sessions = state.sessions.filter((session) => !session.isDraft && (
-            workspace === undefined || (workspace ? session.workspace?.id === workspace.id : !session.workspace)
-          ));
-          const name = workspace === undefined ? t('Recent conversations') : workspace?.name ?? t('Personal conversations');
-          const matches = sessions.filter(session => !term || name.toLocaleLowerCase().includes(term) || (session.workspace?.name ?? '').toLocaleLowerCase().includes(term) || session.title.toLocaleLowerCase().includes(term)).sort((a,b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-          if (term && !matches.length) return null;
           const expanded = workspace === undefined || !!term || !collapsed.has(id);
           return (
             <section

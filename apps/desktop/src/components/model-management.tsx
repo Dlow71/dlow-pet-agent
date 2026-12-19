@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowUpRight,
   Box,
@@ -92,7 +92,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
   const model = provider.models[modelIndex];
   const savedProvider = getModelProviders(state.settings).find((p) => p.id === provider.id);
   const smart = useSmartModel(editor, setEditor, provider);
-  const services = providerServices(providers);
+  const services = useMemo(() => providerServices(providers), [providers]);
   const service = services.find((item) => item.id === providerService(provider).id)!;
   const patchService = (changes: { name?: string; enabled?: boolean }) => {
     setProviders((current) =>
@@ -453,7 +453,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                 </small>
               </div>
               <label className="provider-enabled">
-                <span>{t('Enabled')}</span>
+                <span>{t(service.groups.some((group) => group.enabled) ? 'Enabled' : 'Disabled')}</span>
                 <input
                   type="checkbox"
                   className="setting-switch"
@@ -971,7 +971,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
           <input type="search" aria-label={t('Search providers')} placeholder={t('Search providers')} value={templateQuery} onChange={event => setTemplateQuery(event.target.value)} />
         </label>
         <div className="provider-gallery">
-          {[...PROVIDER_PRESETS, ...MODEL_PROVIDER_TEMPLATES.filter(item => !PROVIDER_PRESETS.some(p => p.baseUrl === item.baseUrl && p.api === item.api))].filter(preset => `${preset.name} ${preset.baseUrl}`.toLowerCase().includes(templateQuery.toLowerCase())).map((preset) => (
+          {gallery && [...PROVIDER_PRESETS, ...MODEL_PROVIDER_TEMPLATES.filter(item => !PROVIDER_PRESETS.some(p => p.baseUrl === item.baseUrl && p.api === item.api))].filter(preset => `${preset.name} ${preset.baseUrl}`.toLowerCase().includes(templateQuery.toLowerCase())).map((preset) => (
             <button
               key={preset.id}
               type="button"

@@ -105,7 +105,7 @@ export function AnimatedSelect({
         anchor={anchor}
         onClose={() => setOpen(false)}
         label={label}
-        width={Math.max(240, anchor.current?.offsetWidth ?? 0)}
+        width={open ? Math.max(240, anchor.current?.offsetWidth ?? 0) : undefined}
       >
         <div id={id} role="listbox" aria-label={label} className="select-options">
           {options.map((item, index) => (

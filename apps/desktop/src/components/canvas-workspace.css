@@ -29,7 +29,7 @@
   padding: 6px 11px;
   min-height: 28px;
   font-size: 0.8rem;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 .canvas-mode-navigation {
   display: flex;
@@ -86,8 +86,8 @@
   padding: 36px;
   color: var(--text-muted);
   background:
-    var(--light-sun, transparent),
-    var(--light-sky, transparent),
+    linear-gradient(180deg, var(--bg), transparent 30%, transparent 70%, var(--bg)),
+    radial-gradient(ellipse at top right, var(--accent-soft), transparent 60%),
     radial-gradient(color-mix(in srgb, var(--border-strong) 22%, transparent) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 24px 24px;
 }
@@ -96,7 +96,7 @@
   padding: 10px;
   width: 48px;
   height: 48px;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--bg-raised);
   border: 1px solid var(--border-hairline, var(--border));
   box-shadow: var(--surface-shadow);
@@ -104,7 +104,7 @@
 }
 .canvas-workspace-empty h1 {
   font-size: clamp(24px, 2.5vw, 31px);
-  font-weight: 400;
+  font-weight: 600;
   letter-spacing: -0.022em;
   color: var(--text);
 }
@@ -121,7 +121,7 @@
 .canvas-workspace-empty .button.primary {
   margin-top: 8px;
   padding: 9px 18px;
-  border-radius: 11px;
+  border-radius: var(--radius-panel);
   font-size: 0.866667rem;
   font-weight: 520;
 }

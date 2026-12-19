@@ -35,3 +35,15 @@ test('window toolbar keeps native clearance and contextual controls aligned acro
  let output='';child.stdout.on('data',data=>output+=data);child.stderr.on('data',data=>output+=data);child.once('error',reject);child.once('close',code=>done({code,output}));
  });expect(result.code,result.output).toBe(0);
 });
+
+test('reading position, permission keyboard controls, and MCP drafts survive updates', async () => {
+  const child = Bun.spawn([
+    resolve('apps/desktop/resources', process.platform === 'win32' ? 'node.exe' : 'node'),
+    '--experimental-transform-types',
+    '--disable-warning=ExperimentalWarning',
+    resolve('tests/workbench-interactions.ts'),
+    '--check',
+  ], { stderr: 'pipe', timeout: 45000 });
+  const [code, output] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+  expect(code, output).toBe(0);
+}, 55000);

@@ -1,16 +1,123 @@
-.composer-footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-width: 0; }
-.access-mode-control { display: inline-flex; min-width: 0; }
-.access-mode-trigger { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 7px; background: transparent; padding: 4px 6px; color: var(--text-muted); font: inherit; cursor: pointer; }
-.access-mode-trigger:hover:not(:disabled), .access-mode-trigger[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
-.access-mode-control[data-mode="full"] .access-mode-trigger { color: var(--text); }
-.access-mode-trigger:disabled { opacity: .5; cursor: default; }
-.access-mode-menu { padding: 6px; }
-.access-mode-heading { padding: 7px 9px; color: var(--text-muted); font-size: 12px; }
-.access-mode-menu > button { width: 100%; display: flex; align-items: flex-start; gap: 11px; border: 0; border-radius: 9px; background: transparent; padding: 11px 9px; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
-.access-mode-menu > button:hover, .access-mode-menu > button:focus-visible { background: var(--bg-hover); }
-.access-mode-menu > button > svg { flex: 0 0 auto; margin-top: 2px; }
-.access-mode-menu > button > span { flex: 1; min-width: 0; }
-.access-mode-menu strong { display: block; font-size: 13px; font-weight: 550; line-height: 1.5; }
-.access-mode-menu small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
-.access-mode-menu .access-mode-check { margin-left: auto; }
-.access-mode-error { padding: 4px 9px; color: var(--danger, #c34b4b); font-size: 12px; }
+.composer-footer-actions {
+  display: flex;
+  min-width: 0;
+  flex-shrink: 0;
+  align-items: center;
+}
+.access-mode-control {
+  --access-color: var(--accent-text);
+  --access-wash: var(--accent-soft);
+  --access-line: var(--control-border);
+  display: inline-flex;
+  min-width: 0;
+}
+.access-mode-control[data-mode='full'] {
+  --access-color: var(--warning);
+  --access-wash: var(--warning-bg);
+  --access-line: var(--warning-border);
+}
+.access-mode-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--access-line);
+  background: var(--bg-raised);
+  color: var(--access-color);
+  font-size: .8rem;
+  line-height: 1.45;
+  font-weight: 550;
+}
+[data-mode='full'] .access-mode-trigger {
+  background: var(--access-wash);
+}
+.access-mode-trigger:hover:not(:disabled),
+.access-mode-trigger[aria-expanded='true'] {
+  border-color: var(--access-color);
+  background: var(--access-wash);
+}
+.access-mode-trigger > svg:last-child {
+  transition: transform var(--motion-fast);
+}
+.access-mode-trigger[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.access-mode-trigger:disabled {
+  cursor: not-allowed;
+  opacity: .75;
+}
+.setting-action-row > .access-mode-control {
+  justify-self: end;
+}
+.setting-action-row .access-mode-trigger {
+  min-height: 36px;
+  padding-inline: 12px;
+  font-size: .87rem;
+}
+@container (max-width: 640px) {
+  .setting-action-row > .access-mode-control { justify-self: start; }
+}
+.access-mode-menu {
+  padding: 2px;
+  display: grid;
+  gap: 3px;
+}
+.access-mode-heading {
+  padding: 6px 10px 7px;
+  color: var(--text-muted);
+  font-size: .8rem;
+  font-weight: 550;
+}
+.access-mode-menu > button {
+  --option-color: var(--accent-text);
+  --option-bg: var(--accent-soft);
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 16px;
+  align-items: start;
+  gap: 10px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  padding: 11px 10px;
+  color: var(--text);
+  text-align: left;
+}
+.access-mode-menu > button[data-mode='full'] {
+  --option-color: var(--warning);
+  --option-bg: var(--warning-bg);
+}
+.access-mode-menu > button:hover { background: var(--bg-hover); }
+.access-mode-menu > button[aria-checked='true'] {
+  background: var(--option-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--option-color) 16%, transparent);
+}
+.access-mode-menu > button:focus-visible {
+  outline: 2px solid var(--option-color);
+  outline-offset: -2px;
+}
+.access-mode-menu > button > svg {
+  margin-top: 2px;
+  color: var(--option-color);
+}
+.access-mode-menu strong {
+  display: block;
+  font-size: .9rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.access-mode-menu [data-mode='full'] strong { color: var(--option-color); }
+.access-mode-menu small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: .8rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.access-mode-error {
+  padding: 6px 10px;
+  color: var(--danger);
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}

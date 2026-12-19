@@ -47,7 +47,7 @@ export const platformUiChinese: Record<string, string> = {
   'Paste Claude Desktop, Cursor or VS Code MCP configuration': '粘贴 Claude Desktop、Cursor 或 VS Code 的 MCP 配置',
   'MCP JSON': 'MCP JSON', 'Server name': '服务名称', 'Transport': '连接方式',
   'Server URL': '服务地址', 'Arguments (JSON array)': '参数（JSON 数组）',
-  'Arguments must be a JSON array.': '参数必须是 JSON 数组。',
+  'Arguments must be a JSON array of strings.': '参数必须是由字符串组成的 JSON 数组。',
   'No MCP servers configured.': '尚未配置 MCP 服务。', 'Not connected': '未连接',
   '{{count}} tools': '{{count}} 个工具', 'Exposure': '工具暴露方式',
   'direct': '直接调用', 'deferred': '按需搜索', 'codemode': '脚本组合', 'hidden': '隐藏',

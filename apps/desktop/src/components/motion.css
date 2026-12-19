@@ -1,13 +1,13 @@
 :root {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-smooth: cubic-bezier(0.2, 0.75, 0.25, 1);
-  --motion-fast: 150ms;
-  --motion-normal: 220ms;
+  --motion-fast: 105ms;
+  --motion-normal: 150ms;
 }
 @keyframes surface-enter {
   from {
     opacity: 0;
-    transform: translateY(7px);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -57,7 +57,7 @@
   }
 }
 .settings-workspace {
-  animation: overlay-enter 180ms ease-out;
+  animation: overlay-enter 120ms ease-out;
 }
 .settings-scroll > [hidden] {
   display: none !important;
@@ -65,19 +65,19 @@
 .settings-scroll > :not([hidden]) > .preferences-content,
 .new-session-dialog,
 .archive-dialog {
-  animation: surface-enter 240ms var(--ease-out);
+  animation: surface-enter 140ms var(--ease-out);
 }
 .new-session-backdrop {
   animation: overlay-enter 170ms ease-out;
 }
 .chat-welcome {
-  animation: surface-enter 280ms var(--ease-out);
+  animation: surface-enter 160ms var(--ease-out);
 }
 .project-disclosure svg {
   transition: transform 200ms var(--ease-out);
 }
 .conversation-row.selected {
-  animation: overlay-enter 200ms ease-out;
+  animation: overlay-enter 100ms ease-out;
 }
 .floating-panel-positioner {
   position: fixed;
@@ -90,20 +90,18 @@
   max-height: inherit;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 13px;
+  border-radius: var(--radius-panel);
   padding: 5px;
   color: var(--text);
-  box-shadow:
-    0 12px 40px rgb(0 0 0 / 13%),
-    0 2px 6px var(--shadow-color);
+  box-shadow: var(--popover-shadow);
   overflow: auto;
   opacity: 1;
   transform: translateY(0) scale(1);
   transform-origin: top right;
-  animation: popover-enter 160ms var(--ease-out);
+  animation: popover-enter 110ms var(--ease-out);
   transition:
-    opacity 130ms ease-out,
-    transform 140ms var(--ease-out);
+    opacity 85ms ease-out,
+    transform 85ms var(--ease-out);
 }
 .floating-panel[data-side='top'] {
   --popover-offset: 4px;
@@ -148,7 +146,7 @@
   padding: 10px;
   background: transparent;
   color: var(--text);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   text-align: left;
   font-size: 0.84rem;
   transition: background-color 120ms;
@@ -175,25 +173,25 @@
   width: min(630px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius);
   background: var(--bg);
   color: var(--text);
   box-shadow: 0 28px 90px rgb(0 0 0 / 22%);
   margin: auto;
-  overflow: visible;
+  overflow: auto;
   opacity: 1;
-  transition: opacity 140ms;
+  transition: opacity 90ms;
 }
 .app-dialog[open] {
-  animation: overlay-enter 180ms ease-out;
+  animation: overlay-enter 120ms ease-out;
 }
 .app-dialog[data-state='closed'] {
   opacity: 0;
   pointer-events: none;
 }
 .app-dialog::backdrop {
-  background: rgb(0 0 0 / 32%);
-  animation: overlay-enter 180ms ease-out;
+  background: var(--overlay);
+  animation: overlay-enter 120ms ease-out;
 }
 .dialog-heading {
   display: flex;

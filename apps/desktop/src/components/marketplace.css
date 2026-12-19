@@ -63,7 +63,7 @@
   min-height: 38px;
   padding: 8px 13px;
   border: 1px solid var(--control-border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: var(--bg-raised);
   color: var(--text);
   font-size: 0.866667rem;
@@ -75,7 +75,7 @@
   min-height: 38px;
   padding: 7px 11px;
   border: 1px solid var(--control-border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: var(--bg-raised);
   color: var(--text);
   font-size: 0.833333rem;
@@ -99,7 +99,7 @@
   gap: 10px;
   border: 1px solid var(--border-hairline, var(--border));
   background: var(--bg-raised);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   padding: 18px 20px;
   min-width: 0;
   box-shadow: none;
@@ -146,7 +146,7 @@
   height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   color: var(--accent-text);
   background: var(--accent-soft);
 }
@@ -159,7 +159,7 @@
   background: var(--success-bg);
 }
 .marketplace-plugin-icon.tone-sun {
-  color: var(--spark);
+  color: var(--warning);
   background: var(--spark-soft);
 }
 .marketplace-version {
@@ -210,7 +210,7 @@
   max-height: 260px;
   overflow: auto;
   padding: 10px 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--code-bg);
   border: 1px solid var(--border-hairline, var(--border));
   font-size: 0.78rem;
@@ -234,7 +234,7 @@
 .marketplace-badge {
   display: inline-block;
   width: fit-content;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-text);
   padding: 3px 9px;
@@ -245,7 +245,7 @@
   margin: 16px 0;
   padding: 12px 16px;
   border: 1px solid var(--border-hairline, var(--border));
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--bg-subtle);
 }
 .marketplace-panel > details > summary {

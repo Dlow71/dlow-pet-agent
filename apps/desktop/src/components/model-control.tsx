@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Box,
   Layers,
@@ -66,11 +66,9 @@ export function ModelControl({
   const [providerOpen, setProviderOpen] = useState(false);
   const [scopeChoice, setScopeChoice] = useState<string | null>(null);
   const [groupChoice, setGroupChoice] = useState<string | null>(null);
-  const currentRoute = providers.find((provider) => provider.id === value.provider);
-  const serviceOf = (id: string) => {
-    const provider = providers.find((item) => item.id === id);
-    return provider?.serviceId ?? id;
-  };
+  const routes = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
+  const currentRoute = routes.get(value.provider);
+  const serviceOf = (id: string) => routes.get(id)?.serviceId ?? id;
   const currentService = serviceOf(value.provider);
   const defaultScope =
     providers.filter((provider) => serviceOf(provider.id) === currentService).length > 1
@@ -125,23 +123,39 @@ export function ModelControl({
       previous === null || previous === '*' ? previous : value.provider,
     );
   }, [value.provider]);
-  const choices = [...new Set(providers.map((provider) => serviceOf(provider.id)))].map((id) => {
-    const members = providers.filter((provider) => serviceOf(provider.id) === id);
-    return {
+  const choices = useMemo(() => {
+    const services = new Map<string, { name: string; groups: number; models: Set<string> }>();
+    for (const provider of providers) {
+      const id = provider.serviceId ?? provider.id;
+      const group = services.get(id) ?? {
+        name: provider.serviceName ?? provider.name,
+        groups: 0,
+        models: new Set<string>(),
+      };
+      group.groups++;
+      services.set(id, group);
+    }
+    for (const option of options)
+      services
+        .get(routes.get(option.provider)?.serviceId ?? option.provider)
+        ?.models.add(option.modelId);
+    return Array.from(services, ([id, entry]) => ({
       id,
-      name: members[0].serviceName ?? members[0].name,
-      groups: members.length,
-      count: new Set(
-        options
-          .filter((option) => members.some((member) => member.id === option.provider))
-          .map((option) => option.modelId),
-      ).size,
-    };
-  });
-  const scoped = options.filter(
-    (option) =>
-      (scope === '*' || serviceOf(option.provider) === scope) &&
-      (scope === '*' || groupScope === '*' || option.provider === groupScope),
+      name: entry.name,
+      groups: entry.groups,
+      count: entry.models.size,
+    }));
+  }, [providers, routes, options]);
+  const scoped = useMemo(
+    () =>
+      scope === '*'
+        ? options
+        : options.filter(
+            (option) =>
+              (routes.get(option.provider)?.serviceId ?? option.provider) === scope &&
+              (groupScope === '*' || option.provider === groupScope),
+          ),
+    [options, scope, groupScope, routes],
   );
   const differentRoute =
     scope !== '*' &&
@@ -153,12 +167,28 @@ export function ModelControl({
     (option) => option.provider === value.provider && option.modelId === value.modelId,
   );
   const term = query.trim().toLocaleLowerCase();
-  const filtered = scoped.filter((option) =>
-    `${option.name} ${option.modelId} ${option.providerName} ${option.provider}`
-      .toLocaleLowerCase()
-      .includes(term),
+  const filtered = useMemo(
+    () =>
+      term
+        ? scoped.filter((option) =>
+            `${option.name} ${option.modelId} ${option.providerName} ${option.provider}`
+              .toLocaleLowerCase()
+              .includes(term),
+          )
+        : scoped,
+    [term, scoped],
   );
-  const groups = [...new Set(filtered.map((option) => option.provider))];
+  // Keep the original keyboard index while rendering each provider only once.
+  const groups = useMemo(() => {
+    const result = new Map<string, number[]>();
+    if (open)
+      filtered.forEach((option, index) => {
+        const list = result.get(option.provider);
+        if (list) list.push(index);
+        else result.set(option.provider, [index]);
+      });
+    return [...result];
+  }, [open, filtered]);
   const index = Math.min(highlight, filtered.length - 1);
   const optionId = (n: number) => `${id}-model-${n}`;
   const close = () => {
@@ -421,22 +451,18 @@ export function ModelControl({
                     </span>
                   </div>
                 )}
-                {groups.map((provider) => (
+                {groups.map(([provider, indices]) => (
                   <div
                     className="model-picker-group"
                     role="group"
-                    aria-label={
-                      filtered.find((option) => option.provider === provider)!.providerName
-                    }
+                    aria-label={filtered[indices[0]].providerName}
                     key={provider}
                   >
                     <div className="model-picker-provider" aria-hidden="true">
-                      <span>
-                        {filtered.find((option) => option.provider === provider)!.providerName}
-                      </span>
+                      <span>{filtered[indices[0]].providerName}</span>
                     </div>
-                    {filtered.map((option, n) => {
-                      if (option.provider !== provider) return null;
+                    {indices.map((n) => {
+                      const option = filtered[n];
                       const selected =
                         option.provider === value.provider && option.modelId === value.modelId;
                       return (

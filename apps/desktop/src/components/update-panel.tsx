@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, LoaderCircle, RefreshCw, X } from 'lucide-react';
+import { CloudDownload, Download, ExternalLink, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { listen } from '../desktop-bridge';
 import { command, native } from '../host';
@@ -266,7 +266,7 @@ export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean
   const active = pending || ['checking', 'downloading', 'installing'].includes(status?.phase ?? '');
   return (
     <section className="preferences-section" aria-labelledby="application-updates">
-      <h2 id="application-updates">{t('Application updates')}</h2>
+      <h2 id="application-updates"><CloudDownload size={17} aria-hidden="true" />{t('Application updates')}</h2>
       <div className="setting-action-row">
         <div className="field-label">
           {t('Update to the latest version')}

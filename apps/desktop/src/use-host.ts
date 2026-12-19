@@ -18,6 +18,33 @@ function newerUsage(current?: ContextUsage | null, incoming?: ContextUsage | nul
     : incoming;
 }
 
+// Full snapshots are also sent for unrelated changes (settings, reminders, etc.).
+// Match by ID once. Leave tool metadata authoritative and keep longer deltas in flight.
+function reconcileMessages(previous: ChatMessage[] | undefined, incoming: ChatMessage[]) {
+  if (!previous?.length) return incoming;
+  const byId = new Map(previous.map((message) => [message.id, message]));
+  const messages = incoming.map((message) => {
+    const old = byId.get(message.id);
+    if (!old) return message;
+    if (message.status === 'streaming' && old.text.length > message.text.length) return old;
+    if (
+      !message.tool &&
+      !old.tool &&
+      old.text === message.text &&
+      old.status === message.status &&
+      old.createdAt === message.createdAt &&
+      old.role === message.role &&
+      old.entryId === message.entryId
+    )
+      return old;
+    return message;
+  });
+  return messages.length === previous.length &&
+    messages.every((message, i) => message === previous[i])
+    ? previous
+    : messages;
+}
+
 export function useHost() {
   const [state, setState] = useState<HostSnapshot>();
   const [error, setError] = useState('');
@@ -31,29 +58,32 @@ export function useHost() {
     output: string;
   }>();
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const refreshSequence = useRef(0);
   const refresh = useCallback(async () => {
+    // An explicit refresh after an action subsumes the host notification already queued.
+    clearTimeout(refreshTimer.current);
+    const request = ++refreshSequence.current;
     try {
       const next = await snapshot();
-      setState((previous) => ({
-        ...next,
-        sessions: next.sessions.map((session) => {
-          const oldSession = previous?.sessions.find((item) => item.id === session.id);
-          return {
-            ...session,
-            contextUsage: newerUsage(oldSession?.contextUsage, session.contextUsage),
-            messages: session.messages.map((message) => {
-              const old = oldSession?.messages.find((item) => item.id === message.id);
-              return message.status === 'streaming' && old && old.text.length > message.text.length
-                ? old
-                : message;
-            }),
-          };
-        }),
-      }));
+      if (request !== refreshSequence.current) return;
+      setState((previous) => {
+        const sessions = new Map(previous?.sessions.map((session) => [session.id, session]));
+        return {
+          ...next,
+          sessions: next.sessions.map((session) => {
+            const old = sessions.get(session.id);
+            return {
+              ...session,
+              contextUsage: newerUsage(old?.contextUsage, session.contextUsage),
+              messages: reconcileMessages(old?.messages, session.messages),
+            };
+          }),
+        };
+      });
       if (i18n.language !== next.settings.language)
         void i18n.changeLanguage(next.settings.language);
     } catch (error) {
-      setError(String(error));
+      if (request === refreshSequence.current) setError(String(error));
     }
   }, []);
 
@@ -174,6 +204,7 @@ export function useHost() {
     window.addEventListener('focus', changed);
     return () => {
       disposed = true;
+      refreshSequence.current++;
       unsubscribe?.();
       clearTimeout(refreshTimer.current);
       window.removeEventListener('app-error', onError);

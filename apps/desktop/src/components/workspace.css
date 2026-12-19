@@ -17,7 +17,7 @@
 .workspace-empty {
   min-height: 440px;
   border: 1px dashed var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -67,7 +67,7 @@
   background: var(--bg-panel);
   border: 1px solid var(--border);
   padding: 17px 20px;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   margin-bottom: 12px;
   color: var(--accent-text);
 }
@@ -95,7 +95,7 @@
   margin-bottom: 20px;
   border: 1px solid var(--border);
   background: var(--bg);
-  border-radius: 11px;
+  border-radius: var(--radius-panel);
   color: var(--text-muted);
 }
 .workspace-command-toggle.enabled {
@@ -129,7 +129,7 @@
   min-height: 500px;
   height: calc(100dvh - 380px);
   border: 1px solid var(--border-hairline, var(--border));
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   overflow: hidden;
   background: var(--bg-raised);
   box-shadow: var(--surface-shadow);
@@ -197,7 +197,7 @@
   width: 100%;
   background: transparent;
   padding: 9px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   color: var(--text-muted);
   font-size: 0.866667rem;
   text-align: left;
@@ -344,7 +344,7 @@
   flex: 1;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   font-size: 0.866667rem;
   color: var(--text-muted);
@@ -398,7 +398,7 @@
 }
 .live-tool-progress {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   margin: 8px 0;
   color: var(--text-muted);
@@ -444,6 +444,6 @@
   font-size: 0.866667rem;
   color: var(--text-muted);
   background: var(--success-bg);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   margin: 7px 0;
 }

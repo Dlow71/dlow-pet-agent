@@ -67,13 +67,15 @@ export function SkillsPanel({ host, onUse }: { host: Host; onUse: (name: string)
   useEffect(() => {
     if (connected && !busy) void host.act('refresh_skills').catch(() => {});
   }, [connected, busy, state.activeSessionId]);
+  const term = query.trim().toLocaleLowerCase();
   const skills = (state.skills ?? []).filter(
     (skill) =>
       !!skill.archived === removed &&
       !skill.pendingReview &&
-      `${skill.name} ${skill.description} ${t(skill.name)}`
-        .toLocaleLowerCase()
-        .includes(query.toLocaleLowerCase()),
+      (!term ||
+        `${skill.name} ${skill.description} ${t(skill.name)} ${t(skill.description)}`
+          .toLocaleLowerCase()
+          .includes(term)),
   );
   useEffect(() => {
     if (!preview) return;

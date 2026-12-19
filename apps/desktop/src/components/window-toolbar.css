@@ -10,7 +10,7 @@
   position: absolute;
   inset: 0 0 auto;
   height: var(--window-toolbar-height);
-  background: var(--frame-gradient, var(--bg-panel));
+  background: transparent;
   border-bottom: 1px solid var(--border-hairline);
   pointer-events: none;
   z-index: 4;
@@ -50,7 +50,7 @@
   width: var(--window-control-size);
   height: var(--window-control-size);
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   -webkit-app-region: no-drag;
 }
@@ -72,13 +72,13 @@
   height: var(--window-control-size);
   flex-shrink: 0;
   border: 1px solid var(--border-hairline);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--shelf-pill-bg);
   color: var(--text-muted);
   -webkit-app-region: no-drag;
 }
 .app-shell .topbar .theme-toggle {
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
 }
 .theme-toggle:hover,
 .app-shell .topbar .theme-toggle:hover {
@@ -109,7 +109,7 @@
   -webkit-app-region: no-drag;
 }
 .settings-toolbar + .settings-scroll {
-  padding-top: 20px;
+  padding-top: 8px;
 }
 [data-native-chrome='win'] .settings-toolbar {
   padding-right: 150px;
@@ -145,7 +145,7 @@
 }
 .app-shell .workbench-body {
   margin: 0 8px 8px 0;
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: var(--bg);
   box-shadow: var(--canvas-shadow);
 }
@@ -197,7 +197,7 @@
   line-height: 13px;
   min-width: 13px;
   padding: 0 2px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   color: var(--accent-text);
   background: var(--bg-panel);
 }
@@ -230,7 +230,7 @@
 .sidebar-tools-list .engine-status-popover dd {
   overflow-wrap: anywhere;
 }
-.sidebar-tools-popover {
+.sidebar-tools-popover .floating-panel {
   overflow-y: auto;
 }
 .app-shell.session-sidebar-open .topbar {
@@ -249,9 +249,12 @@
     padding-left: 56px;
     padding-right: 12px;
   }
+  [data-native-chrome='mac'] .app-shell:not(.compact-shell) .topbar {
+    padding-left: 132px;
+  }
   .app-shell .workbench-body {
     margin: 0;
-    border-radius: 12px 12px 0 0;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
   }
   .app-shell.session-sidebar-open .toolbar-leading {
     visibility: hidden;

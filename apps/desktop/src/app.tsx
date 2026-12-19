@@ -1,7 +1,7 @@
 import { CanvasWorkspacePanel } from './components/canvas-workspace';
 import { AutomationsPanel } from './components/automations-panel';
 import './components/canvas-workspace.css';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowDown,
@@ -11,6 +11,9 @@ import {
   Check,
   CheckCheck,
   CircleHelp,
+  CodeXml,
+  FileText,
+  ImagePlus,
   Clock3,
   Coffee,
   Command,
@@ -232,18 +235,24 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const [sidePanel,setSidePanel] = useState<SidePanelKind | null>(null);
   const [sidePanelTabs, setSidePanelTabs] = useState<SidePanelKind[]>([]);
   const [browserRevision, setBrowserRevision] = useState(0);
-  const browserOpened = () => { setBrowserRevision(value => value + 1); openSidePanel('browser'); };
+  const currentSession = state.sessions.find((session) => session.id === state.activeSessionId);
   const [terminalStarted,setTerminalStarted] = useState(false);
   const [sideChatSession,setSideChatSession] = useState<{id:string;title:string}>();
-  const openSidePanel = (kind: SidePanelKind) => {
+  const openSidePanel = useCallback((kind: SidePanelKind) => {
     setSidePanelTabs(tabs => {
       if (kind === 'start') return tabs.includes('start') ? tabs : [...tabs, 'start'];
       if (tabs.includes(kind)) return tabs.filter(tab => tab !== 'start');
       return tabs.includes('start') ? tabs.map(tab => tab === 'start' ? kind : tab) : [...tabs, kind];
     });
     setSidePanel(kind);if(kind==='terminal')setTerminalStarted(true);
-    if(kind==='chat'&&!sideChatSession)setSideChatSession({id:state.activeSessionId,title:state.sessions.find(session=>session.id===state.activeSessionId)?.title??''});
-  };
+    if (kind === 'chat') {
+      setSideChatSession(previous => previous ?? { id: state.activeSessionId, title: currentSession?.title ?? '' });
+    }
+  }, [state.activeSessionId, currentSession?.title]);
+  const browserOpened = useCallback(() => {
+    setBrowserRevision(value => value + 1);
+    openSidePanel('browser');
+  }, [openSidePanel]);
   const selectSideTab = (kind: SidePanelKind, focus = false) => {
     setSidePanel(kind);
     if (focus) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-side-tab="${kind}"]`)?.focus());
@@ -314,7 +323,6 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     (reminder) => reminder.status === 'pending' || reminder.status === 'due',
   );
   const busy = state.run?.status === 'running' || state.run?.status === 'starting';
-  const currentSession = state.sessions.find((session) => session.id === state.activeSessionId);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 3200);
@@ -368,6 +376,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <span className="sidebar-brand-byline">by DlowAPI</span>
               </div>
               <WorkspaceNavigation
+                activeView={settingsCategory === null && !reminderOpen && !previewFile}
                 shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
                 {navigation.filter((item) => item.id === 'chat' || item.id === 'canvas').map((item) => (
                   <button
@@ -828,7 +837,8 @@ function Chat({
   const workspace = session?.workspace;
   const [openingLink, setOpeningLink] = useState(false);
   const linkPending = useRef(false);
-  const openLink = async (href: string, external = false) => {
+  const openLink = useCallback(async (href: string, options?: { external: boolean }) => {
+    const external = options?.external ?? false;
     if (linkPending.current) return;
     linkPending.current = true;
     setOpeningLink(true);
@@ -838,8 +848,12 @@ function Chat({
     } catch (error) {
       window.dispatchEvent(new CustomEvent('app-error', {detail: String(error instanceof Error ? error.message : error)}));
     } finally { linkPending.current = false; setOpeningLink(false); }
-  };
+  }, [state.activeSessionId, onBrowserOpened]);
   const input = useRef<ChatInputHandle>(null);
+  const editMessage = useCallback((text: string) => {
+    input.current?.setText(text);
+    input.current?.focus();
+  }, []);
   const editorSync = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(editorSync.current), []);
   const [commands, setCommands] = useState<import('@dlow-pet/contracts').RuntimeCommandView[]>([]);
@@ -860,7 +874,15 @@ function Chat({
     if (selectedFiles.length) { input.current?.restoreSubmission(message, undefined, `dlow-${sessionId}`); host.setError(t('Send queued messages without attachments.')); return; }
     void host.act(method, { sessionId, runId: state.run?.id, message }).catch(() => input.current?.restoreSubmission(message, undefined, `dlow-${sessionId}`));
   };
-  const end = useRef<HTMLDivElement>(null);
+  const messageList = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
+  const jumpToLatest = useCallback(() => {
+    const list = messageList.current;
+    if (list) list.scrollTop = list.scrollHeight;
+    following.current = true;
+    setShowLatest(false);
+  }, []);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [models, setModels] = useState<string[]>([]);
@@ -881,7 +903,30 @@ function Chat({
     { text: string; session: string; attachments: string; id: string } | undefined
   >(undefined);
   const configured = state.settings.provider.hasApiKey && state.settings.provider.enabled !== false;
-  const providerProfiles = getModelProviders(state.settings);
+  const providerProfiles = useMemo(() => getModelProviders(state.settings), [state.settings]);
+  const picker = useMemo(() => {
+    const enabled = providerProfiles.filter(p => p.enabled);
+    const providers = enabled.map(p => {
+      const service = providerService(p);
+      return {
+        id: p.id, name: t(service.name), serviceId: service.id, serviceName: t(service.name),
+        groupName: p.service ? t(providerGroupName(p)) : undefined,
+      };
+    });
+    const options = enabled.flatMap(p => {
+      const providerName = p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name);
+      const configured = p.models.map(m => ({
+        modelId: m.id, name: m.name || m.id, vision: m.vision, provider: p.id, providerName,
+      }));
+      if (p.id !== (state.settings.provider.providerId ?? 'legacy') || !models.length)
+        return configured;
+      const ids = new Set(p.models.map(m => m.id));
+      return [...configured, ...models.filter(id => !ids.has(id)).map(id => ({
+        modelId: id, name: id, provider: p.id, providerName,
+      }))];
+    });
+    return { providers, options };
+  }, [providerProfiles, state.settings.provider.providerId, models, t]);
   const modelSource = JSON.stringify([
     state.settings.provider.providerId ?? 'legacy',
     state.settings.provider.baseUrl,
@@ -1003,9 +1048,27 @@ function Chat({
       setUploading(false);
     }
   };
+  // Keep scroll changes inside the transcript. A streaming reply must not interrupt reading history.
+  const pendingScroll = useRef<number | undefined>(undefined);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end', behavior: 'instant' });
-  }, [session?.messages.at(-1)?.text, session?.messages.length]);
+    following.current = true;
+    setShowLatest(false);
+    return () => {
+      if (pendingScroll.current !== undefined) cancelAnimationFrame(pendingScroll.current);
+      pendingScroll.current = undefined;
+    };
+  }, [state.activeSessionId]);
+  const latest = session?.messages.at(-1);
+  useEffect(() => {
+    if (!active || !latest) return;
+    if (latest.role === 'user') following.current = true;
+    if (!following.current || pendingScroll.current !== undefined) return;
+    // Coalesce rapid deltas without deferring the scroll until the stream stops.
+    pendingScroll.current = requestAnimationFrame(() => {
+      pendingScroll.current = undefined;
+      if (following.current && messageList.current?.clientHeight) jumpToLatest();
+    });
+  }, [active, latest?.id, latest?.text, latest?.role, jumpToLatest]);
   const send = async (text: string, submission = true): Promise<boolean> => {
     const editor = input.current;
     const sessionId = state.activeSessionId;
@@ -1095,13 +1158,18 @@ function Chat({
     <div className={`chat-layout ${!session?.messages.length ? 'is-empty' : ''}`} data-running={busy || sending} data-activity={state.approvals.length ? 'waiting' : host.activity} data-welcome-mode={welcomeMode}>
       <div className="morning-light" aria-hidden="true">
         <div className="canvas-backdrop" />
-        <div className="sun-ray" />
-        <div className="sun-ray-2" />
-        <div className="paper-grain" />
       </div>
       <ApprovalCards host={host} />
       <ToolProgress host={host} />
-      <div className="message-list" aria-live="polite">
+      <div className="message-list" aria-live="polite" ref={messageList}
+        onScroll={event => {
+          const list = event.currentTarget;
+          if (!list.clientHeight) return;
+          const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+          if (following.current === nearEnd) return;
+          following.current = nearEnd;
+          setShowLatest(!nearEnd);
+        }}>
         {!session?.messages.length && (
           <div className="chat-welcome">
             <h1>{t(welcomeHeadline)}</h1>
@@ -1109,12 +1177,12 @@ function Chat({
             <div className="welcome-mode-dial" role="group" aria-label={t('Work modes')}>
               {(
                 [
-                  ['chat', 'Chat'],
-                  ['code', 'Coding'],
-                  ['docs', 'Documents'],
-                  ['create', 'Create'],
+                  ['chat', 'Chat', MessageCircle],
+                  ['code', 'Coding', CodeXml],
+                  ['docs', 'Documents', FileText],
+                  ['create', 'Create', ImagePlus],
                 ] as const
-              ).map(([mode, label]) => (
+              ).map(([mode, label, Icon]) => (
                 <button
                   key={mode}
                   type="button"
@@ -1125,6 +1193,7 @@ function Chat({
                     else setWelcomeMode(mode);
                   }}
                 >
+                  <Icon size={16} aria-hidden="true" />
                   {t(label)}
                 </button>
               ))}
@@ -1137,10 +1206,17 @@ function Chat({
             )}
           </div>
         )}
-        <ConversationMessages messages={session?.messages ?? []} host={host} cwd={session?.workspace?.root}
-          onOpenLink={(href, options) => { void openLink(href, options?.external); }}
-          onEdit={text => { input.current?.setText(text); input.current?.focus(); }} />
-        <div ref={end} />
+        <ConversationMessages
+          messages={session?.messages ?? []}
+          sessionId={state.activeSessionId}
+          run={state.run}
+          live={host.tool}
+          act={host.act}
+          setError={host.setError}
+          cwd={session?.workspace?.root}
+          onOpenLink={openLink}
+          onEdit={editMessage}
+        />
       </div>
       {state.run?.sessionId === state.activeSessionId && state.run.error && (
         <div className="run-error" role="alert">
@@ -1148,6 +1224,12 @@ function Chat({
         </div>
       )}
       <div className="composer-area">
+        {showLatest && !!latest && (
+          <button className="icon-button jump-to-latest" onClick={jumpToLatest}
+            aria-label={t('Jump to latest message')} title={t('Jump to latest message')}>
+            <ArrowDown size={17} />
+          </button>
+        )}
         {openingLink && <p role="status" className="fine-print">{t('Opening page…')}</p>}
         <FileCards
           host={host}
@@ -1249,12 +1331,9 @@ function Chat({
               }}
               model={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
               hostModelControl={<ModelControl
-                providers={providerProfiles.filter(p => p.enabled).map(p => ({ id: p.id, name: t(providerService(p).name), serviceId: providerService(p).id, serviceName: t(providerService(p).name), groupName: p.service ? t(providerGroupName(p)) : undefined }))}
+                providers={picker.providers}
                 value={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
-                options={providerProfiles.filter(p => p.enabled).flatMap(p => {
-                  const configured = p.models.map(m => ({ modelId: m.id, name: m.name || m.id, vision: m.vision, provider: p.id, providerName: p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name) }));
-                  return p.id === (state.settings.provider.providerId ?? 'legacy') ? [...configured, ...models.filter(id => !p.models.some(m => m.id === id)).map(id => ({ modelId: id, name: id, provider: p.id, providerName: p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name) }))] : configured;
-                })}
+                options={picker.options}
                 busy={modelSwitching || busy || sending} selectionPending={reasoningSaving} loading={modelLoading}
                 effort={<ReasoningControl inline value={state.settings.provider.reasoning ?? 'off'} levels={reasoningLevels(state.settings.provider)} model={`${state.settings.provider.providerId}:${state.settings.provider.model}`}
                   disabled={modelSwitching || busy || sending} saving={reasoningSaving} onChange={async reasoning => {
@@ -1344,8 +1423,7 @@ function Chat({
           </span>
         </div>
         {!session?.messages.length && <div className="welcome-suggestions">
-          {welcomeItems.map((item, index) => <span className="welcome-suggestion-wrap" key={item.label}>
-            {index > 0 && <span className="welcome-suggestion-dot" aria-hidden="true">·</span>}
+          {welcomeItems.map((item) => <span className="welcome-suggestion-wrap" key={item.label}>
             <button aria-label={t(item.label)} onClick={() => { input.current?.setText(t(item.text)); input.current?.focus(); }}>
               <item.icon size={15} strokeWidth={1.55}/><span><strong>{t(item.label)}</strong><small>{t(item.detail)}</small></span><ArrowRight size={13}/>
             </button>

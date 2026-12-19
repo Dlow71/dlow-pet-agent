@@ -9,22 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react-dom';
 
-export function FloatingPanel({
-  open,
-  anchor,
-  onClose,
-  children,
-  label,
-  width = 280,
-  above = false,
-  align = 'end',
-  className = '',
-  side,
-  additionalInsideRef,
-  gap = 8,
-  closeOnEscape = true,
-  boundary,
-}: {
+type PanelProps = {
   open: boolean;
   anchor: RefObject<HTMLElement | null>;
   onClose: () => void;
@@ -39,8 +24,50 @@ export function FloatingPanel({
   gap?: number;
   closeOnEscape?: boolean;
   boundary?: Element | null;
-}) {
-  const [present, setPresent] = useState(open);
+};
+
+function reducedMotion() {
+  return (
+    document.documentElement.dataset.reducedMotion === 'true' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+export function FloatingPanel(props: PanelProps) {
+  const [present, setPresent] = useState(props.open);
+  useEffect(() => {
+    if (props.open) {
+      setPresent(true);
+      return;
+    }
+    if (!present) return;
+    if (reducedMotion()) {
+      setPresent(false);
+      return;
+    }
+    const timer = setTimeout(() => setPresent(false), 90);
+    return () => clearTimeout(timer);
+  }, [props.open, present]);
+  // Closed pickers do not need observers or Floating UI middleware on each keystroke.
+  return props.open || present ? <PositionedPanel {...props} /> : null;
+}
+
+function PositionedPanel({
+  open,
+  anchor,
+  onClose,
+  children,
+  label,
+  width = 280,
+  above = false,
+  align = 'end',
+  className = '',
+  side,
+  additionalInsideRef,
+  gap = 8,
+  closeOnEscape = true,
+  boundary,
+}: PanelProps) {
   const { refs, elements, floatingStyles, placement, isPositioned, update } = useFloating({
     open,
     elements: { reference: anchor.current },
@@ -65,14 +92,6 @@ export function FloatingPanel({
   });
   const close = useRef(onClose);
   close.current = onClose;
-  useEffect(() => {
-    if (open) {
-      setPresent(true);
-      return;
-    }
-    const timer = setTimeout(() => setPresent(false), 140);
-    return () => clearTimeout(timer);
-  }, [open]);
   useLayoutEffect(() => {
     if (!open || !elements.reference || !elements.floating) return;
     return autoUpdate(elements.reference, elements.floating, update);
@@ -101,8 +120,7 @@ export function FloatingPanel({
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('keydown', key, true);
     };
-  }, [open, anchor, refs.floating, closeOnEscape]);
-  if (!open && !present) return null;
+  }, [open, anchor, refs.floating, closeOnEscape, additionalInsideRef]);
   return createPortal(
     <div
       ref={refs.setFloating}
@@ -146,14 +164,19 @@ export function Modal({
     const element = dialog.current;
     if (!element) return;
     if (open) {
-      lastFocus.current = document.activeElement as HTMLElement;
-      if (!element.open) element.showModal();
+      if (!element.open) {
+        lastFocus.current = document.activeElement as HTMLElement;
+        element.showModal();
+      }
       return;
     }
-    const timer = setTimeout(() => {
+    if (!element.open) return;
+    const close = () => {
       element.close();
       if (lastFocus.current?.isConnected) lastFocus.current.focus();
-    }, 140);
+    };
+    if (reducedMotion()) return close();
+    const timer = setTimeout(close, 90);
     return () => clearTimeout(timer);
   }, [open]);
   return createPortal(
