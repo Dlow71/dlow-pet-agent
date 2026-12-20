@@ -114,6 +114,9 @@ export function AppearancePanel({ host }: { host: Host }) {
             {(
               [
                 { id: 'ocean', label: 'Sunlit bay' },
+                { id: 'swell', label: 'Sunlit waves' },
+                { id: 'light', label: 'Shimmer' },
+                { id: 'shallows', label: 'Azure shallows' },
                 { id: 'ripples', label: 'Ocean sunlight' },
                 { id: 'none', label: 'Clean porcelain' },
                 { id: 'custom', label: 'Custom image' },
@@ -142,7 +145,7 @@ export function AppearancePanel({ host }: { host: Host }) {
                     className="backdrop-preview"
                     aria-hidden="true"
                     style={
-                      option.id === 'ocean' || option.id === 'ripples'
+                      option.id !== 'custom' && option.id !== 'none'
                         ? { backgroundImage: `url("${BUILTIN_BACKDROPS[option.id]}")` }
                         : option.id === 'custom' && customBackdrop
                           ? { backgroundImage: `url("${customBackdrop}")` }

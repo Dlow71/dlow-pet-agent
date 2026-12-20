@@ -419,6 +419,9 @@ const zh: Record<string, string> = {
   'Canvas backdrop': '画布背景',
   'Shown on the light welcome screen, and fades out automatically once a conversation starts.':
     '浅色模式下的欢迎页展示，进入对话后自动柔隐；深色模式保持纯净深海氛围。',
+  'Sunlit waves': '日光海浪',
+  'Shimmer': '浮光',
+  'Azure shallows': '蔚蓝浅滩',
   'Sunlit bay': '晴日海湾',
   'Ocean sunlight': '浅海晨光',
   'Clean porcelain': '纯净白瓷',

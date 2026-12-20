@@ -11,7 +11,7 @@
   overflow: hidden;
 }
 .app-shell.sidebar-collapsed > .workspace {
-  margin-left: 8px;
+  margin-left: 0;
 }
 .topbar {
   height: 52px;
@@ -155,7 +155,7 @@
 }
 .message-user {
   justify-content: flex-end;
-  margin-bottom: 30px;
+  margin-bottom: 38px;
 }
 .message-user .message-content {
   flex: 0 1 auto;
@@ -176,7 +176,8 @@
   align-items: center;
   gap: 3px;
   position: absolute;
-  top: calc(100% + 4px);
+  top: 100%;
+  padding-top: 4px;
   left: 0;
   height: 22px;
   margin: 0;
@@ -184,7 +185,7 @@
   color: var(--text-dim);
   transition: opacity 120ms;
 }
-.message:hover .message-actions,
+.message-content:hover .message-actions,
 .message:focus-within .message-actions {
   opacity: 1;
 }
@@ -398,7 +399,7 @@
   box-shadow: none !important;
 }
 .desktop-composer .chat-input-textarea {
-  min-height: 56px !important;
+  min-height: 46px !important;
   padding: 0 0 7px;
   line-height: 1.7 !important;
 }
@@ -596,7 +597,7 @@
 .chat-layout.is-empty {
   justify-content: safe center;
   overflow-y: auto;
-  padding-bottom: clamp(24px, 7vh, 80px);
+  padding-bottom: clamp(24px, 10vh, 100px);
 }
 .is-empty .message-list {
   flex: 0 0 auto;
@@ -647,11 +648,11 @@
   font-size: 0.8rem;
 }
 .is-empty .composer-area {
-  max-width: 744px;
+  max-width: 772px;
   padding-top: 26px;
 }
 .is-empty .desktop-composer .chat-input-textarea {
-  min-height: 64px !important;
+  min-height: 58px !important;
 }
 .welcome-suggestions {
   display: grid;
@@ -774,9 +775,6 @@
   border-radius: 0;
 }
 @media (max-width: 1279px) {
-  .has-side-panel > .workspace {
-    margin-left: 8px;
-  }
   .workbench-side-panel {
     max-width: calc(100% - 400px);
   }
@@ -954,10 +952,8 @@
 .chat-welcome h1 { font-size: clamp(25px, 2.4vw, 32px); font-weight: 550; }
 .app-shell:has(.chat-layout.is-empty) .topbar strong { display: none; }
 .app-shell:has(.chat-layout.is-empty) .topbar { border-bottom-color: transparent; }
-.desktop-composer-controls > .conversation-workspace { min-height: 50px; margin-bottom: -12px; padding: 7px 13px 19px; border: 0; border-radius: 16px 16px 0 0; background: color-mix(in srgb, var(--bg) 70%, var(--bg-hover)); font-size: 0.8rem; }
-.desktop-composer-controls > .conversation-workspace > small { display: none; }
 .is-empty .composer-area { padding-top: 30px; }
-.is-empty .message-list { padding-top: 50px; }
+.is-empty .message-list { padding-top: 24px; }
 .welcome-suggestions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
 .welcome-suggestions > button { align-items: center; padding: 9px 12px; border: 1px solid var(--border); background: transparent; }
 .welcome-suggestions small, .welcome-suggestions > button > svg:last-child { display: none; }

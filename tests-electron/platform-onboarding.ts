@@ -414,7 +414,7 @@ try {
     snapshot.settings.modelProviders[0].models.map((m: any) => m.id),
     ['gpt-6.1-sol'],
   );
-  await page.getByRole('button', { name: '创作', exact: true }).click();
+  await page.locator('.sidebar').getByRole('button', { name: '创作', exact: true }).click();
   const connectionDeadline = Date.now() + 45000;
   let creative = context.pages().find((p) => p.url().startsWith(canvasURL));
   while (!creative && Date.now() < connectionDeadline) {
@@ -468,7 +468,7 @@ try {
     return r.json();
   });
   assert.equal(canvasSession.data.newapi_user_id, snapshot.account.user.id);
-  await page.getByRole('button', { name: '对话', exact: true }).click();
+  await page.locator('.sidebar').getByRole('button', { name: '对话', exact: true }).click();
   await invoke('send_message', {
     sessionId: snapshot.activeSessionId,
     requestId: randomUUID(),
@@ -492,7 +492,7 @@ try {
   assert(!JSON.stringify(snapshot).includes('ai_canvas_session='));
   assert(!JSON.stringify(snapshot).includes('fixture-upstream-key'));
   await page.screenshot({ path: resolve('.local/platform-native-conversation.png') });
-  await page.getByRole('button', { name: '创作', exact: true }).click();
+  await page.locator('.sidebar').getByRole('button', { name: '创作', exact: true }).click();
   await creative.screenshot({ path: resolve('.local/platform-native-canvas.png') });
   await invoke('account_logout');
   assert.equal((await invoke('canvas_state')).connected, false);

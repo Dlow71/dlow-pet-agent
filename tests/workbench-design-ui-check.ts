@@ -192,6 +192,22 @@ try {
       );
   };
   await shot('welcome-light');
+  await page.setViewportSize({ width: 940, height: 600 });
+  await withinViewport();
+  const geometry = await page.evaluate(() => {
+    const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const area = rect('.workbench-body');
+    const scene = rect('.morning-light');
+    const workspace = rect('.composer-footer .workspace-picker-trigger');
+    const permissions = rect('.composer-footer .access-mode-trigger');
+    return {
+      covers: scene.width === area.width && scene.height === area.height,
+      inline: workspace.right <= permissions.left && workspace.bottom > permissions.top,
+      below: workspace.top > rect('.desktop-composer').bottom,
+    };
+  });
+  assert.deepEqual(geometry, { covers: true, inline: true, below: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await theme('monochrome', 'dark');
   await shot('welcome-dark');
   await theme('blue', 'light');

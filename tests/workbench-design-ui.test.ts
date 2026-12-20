@@ -34,7 +34,7 @@ test('window toolbar keeps native clearance and contextual controls aligned acro
  const child=spawn(resolve('apps/desktop/resources',process.platform==='win32'?'node.exe':'node'),['--experimental-transform-types','--disable-warning=ExperimentalWarning',resolve('tests/window-toolbar-ui-check.ts')],{stdio:'pipe',timeout:45000});
  let output='';child.stdout.on('data',data=>output+=data);child.stderr.on('data',data=>output+=data);child.once('error',reject);child.once('close',code=>done({code,output}));
  });expect(result.code,result.output).toBe(0);
-});
+}, 55000);
 
 test('reading position, permission keyboard controls, and MCP drafts survive updates', async () => {
   const child = Bun.spawn([

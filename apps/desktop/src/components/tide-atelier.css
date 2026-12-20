@@ -262,6 +262,11 @@ html.dark[data-backdrop='ocean'] .canvas-backdrop {
   background-color: #76bbff;
   background-blend-mode: multiply;
 }
+html.dark[data-backdrop='swell'] .canvas-backdrop,
+html.dark .backdrop-swell .backdrop-preview {
+  background-image: url('../assets/waven-moonlight.webp') !important;
+  filter: none;
+}
 [data-backdrop='none'] .canvas-backdrop { opacity: 0; }
 .chat-layout:not(.is-empty) .morning-light::after,
 [data-backdrop='custom'] .morning-light::after {
@@ -385,16 +390,43 @@ kbd,
 }
 
 /* Composer and optional project context */
-.desktop-composer-controls > .conversation-workspace {
-  min-height: 48px;
-  margin: 0 10px -12px;
-  padding: 7px 14px 18px;
-  border: 1px solid var(--border-hairline);
-  border-bottom: 0;
-  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
-  background: var(--bg-subtle);
-  font-size: .82rem;
+.composer-footer .conversation-workspace {
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  flex-wrap: nowrap;
+  flex-shrink: 1;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  font-size: 0.8rem;
 }
+.composer-footer .workspace-picker-trigger {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  padding: 4px 5px;
+  gap: 5px;
+  min-height: 27px;
+}
+.composer-footer .workspace-picker-trigger {
+  max-width: min(190px, 29vw);
+}
+.composer-footer .workspace-picker-menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: -16px;
+  max-height: min(40vh, 300px);
+  box-shadow: var(--popover-shadow);
+}
+.composer-footer {
+  padding: 8px 6px 0;
+}
+.composer-footer-actions {
+  gap: 12px;
+  flex-shrink: 1;
+}
+.composer-footer .conversation-workspace > small { display: none; }
+.composer-footer .access-mode-control { flex-shrink: 0; }
 .desktop-composer {
   position: relative;
   border: 0;
@@ -682,7 +714,12 @@ kbd,
     gap: 4px 10px;
   }
   .welcome-mode-tab { gap: 5px; padding-inline: 6px; }
-  .desktop-composer-controls > .conversation-workspace {
-    margin: 0 8px -12px;
+  .composer-footer { padding-inline: 2px; }
+  .composer-footer .workspace-picker-menu {
+    min-width: min(240px, 75vw);
+    max-width: min(320px, calc(100vw - 66px));
   }
+  .composer-footer-actions { gap: 4px; }
+  .composer-footer[data-uploading='false'] > span { display: none; }
+
 }

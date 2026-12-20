@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from 'react';
 import { syncChatFontSize } from 'pi-web/components';
+import swell from './assets/waven-swell.webp';
+import light from './assets/waven-light.webp';
+import shallows from './assets/waven-shallows.webp';
 import oceanBackdropUrl from './assets/sunlit-bay.webp';
 import rippleBackdropUrl from './assets/ocean-sunlight-light.webp';
 
 // Display preferences only. Model settings and credentials remain behind the host API.
 const STORAGE_KEY = 'dlow-appearance-v1';
 const CUSTOM_BACKDROP_KEY = 'dlow-backdrop-image-v1';
-export const BUILTIN_BACKDROPS = { ocean: oceanBackdropUrl, ripples: rippleBackdropUrl };
+export const BUILTIN_BACKDROPS = { ocean: oceanBackdropUrl, ripples: rippleBackdropUrl, swell, light, shallows };
 
 export const FONT_FAMILIES = {
   system:
@@ -47,7 +50,10 @@ function validSize(value: unknown, min: number, max: number, fallback: number): 
 }
 
 function validBackdrop(value: unknown): BackdropMode {
-  return value === 'none' || value === 'custom' || value === 'ocean' || value === 'ripples' ? value : DEFAULT_APPEARANCE.backdrop;
+  if (value === 'classic') return 'ripples';
+  if (value === 'none' || value === 'custom') return value;
+  return typeof value === 'string' && Object.hasOwn(BUILTIN_BACKDROPS, value)
+    ? value as keyof typeof BUILTIN_BACKDROPS : DEFAULT_APPEARANCE.backdrop;
 }
 
 function validStrength(value: unknown): BackdropStrength {
@@ -100,7 +106,7 @@ function apply(preferences: AppearancePreferences, customBackdrop: string | null
   } else if (effectiveBackdrop === 'custom' && customBackdrop) {
     root.style.setProperty('--canvas-backdrop-image', `url("${customBackdrop}")`);
   } else {
-    root.style.setProperty('--canvas-backdrop-image', `url("${BUILTIN_BACKDROPS[effectiveBackdrop === 'ripples' ? 'ripples' : 'ocean']}")`);
+    root.style.setProperty('--canvas-backdrop-image', `url("${BUILTIN_BACKDROPS[effectiveBackdrop === 'custom' ? 'ocean' : effectiveBackdrop]}")`);
   }
   root.style.setProperty('--font-sans', FONT_FAMILIES[preferences.font]);
   root.style.setProperty('--ui-font-size', `${preferences.uiFontSize}px`);

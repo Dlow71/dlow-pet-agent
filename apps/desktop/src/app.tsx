@@ -1281,7 +1281,6 @@ function Chat({
               ))}
             </div>
           )}
-          <ConversationWorkspace host={host} onInspect={openWorkspace}/>
           <div className="pi-composer-box desktop-composer" onInput={event => {
             if (!(event.target instanceof HTMLTextAreaElement) || !['ready', 'busy'].includes(state.runtime.state)) return;
             const text = event.target.value; clearTimeout(editorSync.current);
@@ -1414,7 +1413,9 @@ function Chat({
         </fieldset>
         <div className="composer-footer" data-uploading={uploading || importing}>
           <div className="composer-footer-actions">
-          <AccessModeControl host={host} disabled={busy || sending || modelSwitching} above />
+            <ConversationWorkspace host={host} onInspect={openWorkspace}
+              disabled={sending || modelSwitching || reasoningSaving || uploading || importing} />
+            <AccessModeControl host={host} disabled={busy || sending || modelSwitching} above />
           </div>
           <span>
             {uploading || importing

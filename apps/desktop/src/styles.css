@@ -1733,7 +1733,7 @@ html[data-view='pet'] .error-toast {
     font-size: 1.266667rem;
     gap: 7px;
   }
-  .page {
+  .page:not(.page-chat) {
     padding: 29px 28px 16px;
   }
   .topbar {

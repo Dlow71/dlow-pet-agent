@@ -229,6 +229,33 @@ try {
   const back = async () => {
     await page.getByRole('button', { name: '返回工作台', exact: true }).first().click();
   };
+  // Each preset must resolve to a distinct local asset and survive a reload.
+  const designs = new Set<string>();
+  for (const [id, name] of [
+    ['ocean', '晴日海湾'],
+    ['ripples', '浅海晨光'],
+    ['shallows', '蔚蓝浅滩'],
+    ['light', '浮光'],
+    ['swell', '日光海浪'],
+  ]) {
+    await appearance();
+    await page.getByRole('radio', { name, exact: true }).focus();
+    await page.keyboard.press('Space');
+    await page.reload();
+    const backdrop = page.locator('.canvas-backdrop');
+    await backdrop.waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-backdrop'), id);
+    const url = await backdrop.evaluate(async (el) => {
+      const css = getComputedStyle(el);
+      const image = new Image();
+      image.src = css.backgroundImage.slice(5, -2);
+      await image.decode();
+      return image.src;
+    });
+    assert.equal(new URL(url).origin, new URL(page.url()).origin);
+    designs.add(url);
+  }
+  assert.equal(designs.size, 5);
   await appearance();
   const opacity = page.getByRole('slider', { name: '背景不透明度' });
   assert.equal(await opacity.inputValue(), '34');
@@ -253,10 +280,12 @@ try {
     await page.locator('.canvas-backdrop').evaluate((el) => getComputedStyle(el).opacity),
     '1',
   );
-  assert.notEqual(
+  assert.equal(
     await page.locator('.canvas-backdrop').evaluate((el) => getComputedStyle(el).filter),
     'none',
   );
+  const moonlight = await page.locator('.canvas-backdrop').evaluate((el) => getComputedStyle(el).backgroundImage);
+  assert.match(moonlight, /waven-moonlight/, 'Dark mode uses its own wave image');
   await page.screenshot({
     path: resolve('.local/sidebar-backdrop-20261203/conversation-dark.png'),
   });
