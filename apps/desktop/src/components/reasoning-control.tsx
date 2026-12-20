@@ -7,11 +7,9 @@ import './reasoning-control.css';
 import {
   activeReasoningLevels,
   defaultReasoning,
-  isReasoningOff,
 } from '../../../../packages/contracts/src/model-rules';
 
-const descriptions: Record<ReasoningLevel, string> = {
-  off: 'Direct answers without extended reasoning.',
+const descriptions: Partial<Record<ReasoningLevel, string>> = {
   minimal: 'A quick check before answering.',
   low: 'Light reasoning for everyday tasks.',
   medium: 'A balance of speed and depth.',
@@ -21,7 +19,7 @@ const descriptions: Record<ReasoningLevel, string> = {
 };
 
 export function ReasoningControl({
-  value,
+  value: storedValue,
   levels,
   onChange,
   disabled = false,
@@ -40,6 +38,8 @@ export function ReasoningControl({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const choices = activeReasoningLevels(levels);
+  // A legacy snapshot may arrive before the host finishes migrating its settings.
+  const value = choices.includes(storedValue) ? storedValue : defaultReasoning(choices);
   const label = (level: string) => t(level === 'enabled' ? 'high' : level);
   const lastIndex = Math.max(0, choices.length - 1);
   const selectedIndex = Math.max(0, choices.indexOf(value));
@@ -58,8 +58,6 @@ export function ReasoningControl({
   committed.current = value;
   const choicesKey = choices.join(',');
   const preview = choices[Math.min(lastIndex, previewIndex)] ?? value;
-  const valid = choices.includes(value);
-  const filled = (valid || dragging.current) && !isReasoningOff(preview);
   const cancelFrame = () => {
     if (frame.current != null) cancelAnimationFrame(frame.current);
     frame.current = null;
@@ -181,7 +179,7 @@ export function ReasoningControl({
         </button>
       </div>
       <div className="reasoning-selection">
-        <span>{valid || dragging.current ? label(preview) : '—'}</span>
+        <span>{label(preview)}</span>
         <small>
           {t(
             descriptions[preview === 'enabled' ? 'high' : preview] ??
@@ -190,12 +188,12 @@ export function ReasoningControl({
         </small>
       </div>
       {choices.length > 1 && (
-        <div className="reasoning-track" data-filled={filled}>
+        <div className="reasoning-track">
           <div className="reasoning-spectrum" aria-hidden="true" key={`${model}:${choicesKey}`}>
             <div className="reasoning-fill" ref={fill} />
             <div className="reasoning-ticks">
               {choices.map((level, i) => (
-                <span key={level} className={filled && i <= previewIndex ? 'passed' : undefined} />
+                <span key={level} className={i <= previewIndex ? 'passed' : undefined} />
               ))}
             </div>
           </div>
@@ -203,7 +201,7 @@ export function ReasoningControl({
             ref={input}
             type="range"
             aria-label={t('Reasoning effort')}
-            aria-valuetext={valid || dragging.current ? label(preview) : '—'}
+            aria-valuetext={label(preview)}
             aria-valuenow={Math.min(lastIndex, previewIndex)}
             min={0}
             max={lastIndex}

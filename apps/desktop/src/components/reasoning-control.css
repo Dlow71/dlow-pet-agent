@@ -118,7 +118,6 @@
   border-radius: inherit;
   background: var(--accent);
 }
-.reasoning-track[data-filled='false'] .reasoning-fill { visibility: hidden; }
 .reasoning-content[aria-busy='true'] .reasoning-track { opacity: .7; }
 .reasoning-content .reasoning-track input[aria-disabled='true'] { cursor: default; }
 .reasoning-ticks {

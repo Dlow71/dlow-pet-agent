@@ -297,91 +297,98 @@ export function ModelControl({
             }
           }}
         >
-          {!(providerOpen && compact) && (
-            <div className="model-picker-search">
-              <Search size={15} />
-              <input
-                ref={search}
-                role="combobox"
-                aria-label={t('Search models')}
-                aria-autocomplete="list"
-                aria-controls={`${id}-list`}
-                aria-expanded={open}
-                aria-activedescendant={index >= 0 ? optionId(index) : undefined}
-                value={query}
-                placeholder={t('Search by model or provider…')}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setHighlight(0);
-                }}
-              />
-              {!query && (
-                <small>
-                  {t(filtered.length === 1 ? '1 model' : '{{count}} models', {
-                    count: filtered.length,
-                  })}
-                </small>
-              )}
-              {query && (
-                <button
-                  type="button"
-                  aria-label={t('Clear search')}
-                  onClick={() => {
-                    setQuery('');
-                    setHighlight(0);
-                    search.current?.focus();
-                  }}
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          )}
-          {(choices.length > 1 || allowGroups) && (
-            <div className="model-filters">
-              {choices.length > 1 && (
-                <button
-                  ref={providerAnchor}
-                  type="button"
-                  className="model-provider-trigger"
-                  aria-label={t('Filter providers')}
-                  aria-haspopup="dialog"
-                  aria-expanded={providerOpen}
-                  onClick={() => setProviderOpen((open) => !open)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'ArrowRight') {
-                      event.preventDefault();
-                      setProviderOpen(true);
-                    }
-                  }}
-                >
-                  <Box size={16} />
-                  <span>{choices.find((p) => p.id === scope)?.name ?? t('All providers')}</span>
-                  <ChevronRight size={14} />
-                </button>
-              )}
-              {allowGroups && !(providerOpen && compact) && (
-                <select
-                  className="model-group-filter"
-                  aria-label={t('Filter groups')}
-                  value={groupScope}
+          <div className="model-picker-toolbar">
+            {!(providerOpen && compact) && (
+              <div className="model-picker-search">
+                <Search size={15} />
+                <input
+                  ref={search}
+                  role="combobox"
+                  aria-label={t('Search models')}
+                  aria-autocomplete="list"
+                  aria-controls={`${id}-list`}
+                  aria-expanded={open}
+                  aria-activedescendant={index >= 0 ? optionId(index) : undefined}
+                  value={query}
+                  placeholder={t(
+                    choices.length > 1 || allowGroups
+                      ? 'Search models'
+                      : 'Search by model or provider…',
+                  )}
+                  autoComplete="off"
+                  spellCheck={false}
                   onChange={(event) => {
-                    setGroupChoice(event.target.value);
+                    setQuery(event.target.value);
                     setHighlight(0);
                   }}
-                >
-                  <option value="*">{t('All groups')}</option>
-                  {groupChoices.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.groupName ?? group.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          )}
+                />
+                {!query && choices.length <= 1 && !allowGroups && (
+                  <small>
+                    {t(filtered.length === 1 ? '1 model' : '{{count}} models', {
+                      count: filtered.length,
+                    })}
+                  </small>
+                )}
+                {query && (
+                  <button
+                    type="button"
+                    aria-label={t('Clear search')}
+                    onClick={() => {
+                      setQuery('');
+                      setHighlight(0);
+                      search.current?.focus();
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            )}
+            {(choices.length > 1 || allowGroups) && (
+              <div className="model-filters" data-split={choices.length > 1 && allowGroups}>
+                {choices.length > 1 && (
+                  <button
+                    ref={providerAnchor}
+                    type="button"
+                    className="model-provider-trigger"
+                    title={choices.find((p) => p.id === scope)?.name ?? t('All providers')}
+                    aria-label={t('Filter providers')}
+                    aria-haspopup="dialog"
+                    aria-expanded={providerOpen}
+                    onClick={() => setProviderOpen((open) => !open)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowRight') {
+                        event.preventDefault();
+                        setProviderOpen(true);
+                      }
+                    }}
+                  >
+                    <Box size={16} />
+                    <span>{choices.find((p) => p.id === scope)?.name ?? t('All providers')}</span>
+                    <ChevronRight size={14} />
+                  </button>
+                )}
+                {allowGroups && !(providerOpen && compact) && (
+                  <select
+                    className="model-group-filter"
+                    aria-label={t('Filter groups')}
+                    value={groupScope}
+                    onChange={(event) => {
+                      setGroupChoice(event.target.value);
+                      setHighlight(0);
+                    }}
+                  >
+                    <option value="*">{t('All groups')}</option>
+                    {groupChoices.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.groupName ?? group.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+          </div>
           {providerOpen && compact ? (
             <ProviderPicker
               providers={choices}

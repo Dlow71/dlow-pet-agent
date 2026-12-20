@@ -109,6 +109,11 @@ try {
   await page.goto(await service.open());
   const picker = page.locator('.desktop-model-control > button');
   await picker.waitFor();
+  assert.equal(
+    await page.locator('.reasoning-trigger span').innerText(),
+    'high',
+    'Never expose a legacy off setting',
+  );
   await picker.click();
   const popup = page.getByRole('dialog', { name: 'Select model', exact: true });
   const models = popup.getByRole('listbox', { name: 'Models' });
@@ -273,6 +278,42 @@ try {
     await page.keyboard.press('Escape');
   }
   assert.deepEqual(refreshes, ['account_setup_agent', 'test_connection']);
+  // A migrated account may retain an empty user-created connection with a
+  // duplicate catalogue. It must stay editable without crowding the picker.
+  const universal = {
+    ...primary,
+    accountGroup: '@universal',
+    name: 'Universal key',
+    models: Array.from({ length: 35 }, (_, i) => ({ ...model, id: 'gpt-' + i, name: 'gpt-' + i })),
+  };
+  const stale = {
+    ...backup,
+    hasApiKey: false,
+    accountGroup: undefined,
+    models: universal.models.slice(0, 5),
+  };
+  const direct = { ...alternate, name: 'DeepSeek', service: undefined };
+  state.settings.provider = selectProviderModel(universal, universal.models[0]);
+  state.settings.modelProviders = [stale, universal, direct];
+  service.broadcast('host-changed', {});
+  await page.waitForFunction(
+    () => document.querySelector('.desktop-model-control > button')?.textContent === 'gpt-0',
+  );
+  await picker.click();
+  const compactPicker = page.locator('.model-picker');
+  await compactPicker.waitFor();
+  assert.equal(await compactPicker.locator('[role=option]').count(), 36);
+  assert.equal(await compactPicker.locator('.model-group-filter, [role=slider]').count(), 0);
+  const metrics = await compactPicker.evaluate((el) => {
+    const search = el.querySelector('.model-picker-search')!.getBoundingClientRect();
+    const filter = el.querySelector('.model-provider-trigger')!.getBoundingClientRect();
+    return {
+      height: el.getBoundingClientRect().height,
+      aligned: Math.abs(search.top - filter.top) < 2,
+    };
+  });
+  assert(metrics.height <= 404 && metrics.aligned, JSON.stringify(metrics));
+  assert.equal(state.settings.modelProviders.length, 3);
   assert.deepEqual(errors, []);
   console.log('Provider/group/model hierarchy and independent key selection verified.');
 } finally {

@@ -905,7 +905,15 @@ function Chat({
   const configured = state.settings.provider.hasApiKey && state.settings.provider.enabled !== false;
   const providerProfiles = useMemo(() => getModelProviders(state.settings), [state.settings]);
   const picker = useMemo(() => {
-    const enabled = providerProfiles.filter(p => p.enabled);
+    // Old account setups can leave an empty group next to a working universal
+    // connection. Keep it editable in Settings without offering dead duplicates.
+    const universalServices = new Set(providerProfiles
+      .filter(p => p.enabled && p.hasApiKey && p.accountGroup === '@universal')
+      .map(p => providerService(p).id));
+    const enabled = providerProfiles.filter(p => p.enabled && (
+      p.hasApiKey || p.id === state.settings.provider.providerId ||
+      p.service?.source !== 'account' || !universalServices.has(p.service.id)
+    ));
     const groupedServices = new Set<string>();
     const seen = new Set<string>();
     for (const p of enabled) {
