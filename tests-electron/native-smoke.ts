@@ -369,19 +369,23 @@ try {
   const thumb = await reasoning.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--reason-thumb-size')));
   const rangeMax = Number(await reasoning.getAttribute('max'));
   assert(rangeMax > 0);
+  // Land between ticks on the opposite half, even when the model defaults to high.
+  const fraction = Number(await reasoning.inputValue()) > rangeMax / 2 ? 0.23 : 0.77;
+  const snapped = Math.round(rangeMax * fraction);
   // Locator hover waits for layout stability before using native pointer input.
   await reasoning.hover({ position: { x: thumb / 2, y: (await reasoning.boundingBox())!.height / 2 } });
   const rangeBox = (await reasoning.boundingBox())!;
   await page.mouse.down();
   await page.waitForFunction(() => (document.querySelector('.reasoning-content') as HTMLElement)?.dataset.dragging === 'true');
-  await page.mouse.move(rangeBox.x + thumb / 2 + (rangeBox.width - thumb) * 0.64, rangeBox.y + rangeBox.height / 2, { steps: 20 });
+  await page.mouse.move(rangeBox.x + thumb / 2 + (rangeBox.width - thumb) * fraction, rangeBox.y + rangeBox.height / 2, { steps: 20 });
   const reasoningPreview = Number(await reasoning.inputValue());
-  assert.equal(await reasoning.getAttribute('step'), '1');
-  assert.equal(reasoningPreview, Math.round(rangeMax * 0.64), 'Native dragging previews discrete model levels');
+  assert.equal(await reasoning.getAttribute('step'), 'any');
+  assert(Math.abs(reasoningPreview / rangeMax - fraction) < 0.02, 'Dragging follows the pointer continuously');
+  assert.equal(await reasoning.getAttribute('aria-valuenow'), String(snapped), 'The preview names a supported level');
   assert.equal((await invoke('get_snapshot')).settings.provider.reasoning, beforeReasoning, 'Dragging cannot save before release');
   await page.mouse.up();
   const changedReasoning = await waitSnapshot(s => s.settings.provider.reasoning !== beforeReasoning);
-  assert.equal(Number(await reasoning.inputValue()), Math.round(rangeMax * 0.64));
+  assert.equal(Number(await reasoning.inputValue()), snapped, 'Release snaps to the closest level');
   await page.keyboard.press('Escape');
   await invoke('save_settings', {
     settings: { ...changedReasoning.settings, provider: { ...changedReasoning.settings.provider, reasoning: beforeReasoning } }, apiKey: null,
@@ -689,7 +693,7 @@ try {
         'real-stdio-MCP-actual-sum-42',
         'live-engine-proxy-extension-and-MCP-status',
         'no-owned-runtime-or-MCP-process-after-quit',
-        'model-picker-and-discrete-reasoning',
+        'model-picker-and-continuous-reasoning-drag',
         'sandboxed-preload',
         'IPC-whitelist',
         'durable-reminder',
