@@ -35,7 +35,7 @@
   --reason-control-height: 34px;
   --reason-track-height: 6px;
   --reason-thumb-size: 20px;
-  --reason-position: 0;
+  --reason-inset: calc(var(--reason-thumb-size) / 2);
   padding: 16px;
   border-radius: var(--radius-panel);
   background: var(--bg-raised);
@@ -105,34 +105,25 @@
 }
 .reasoning-spectrum {
   position: absolute;
-  inset: calc((var(--reason-control-height) - var(--reason-track-height)) / 2) 0;
+  inset: calc((var(--reason-control-height) - var(--reason-track-height)) / 2) var(--reason-inset);
   border-radius: 20px;
   background: var(--border);
-  overflow: hidden;
   pointer-events: none;
 }
 .reasoning-fill {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(
-    var(--reason-thumb-size) / 2 + (100% - var(--reason-thumb-size)) * var(--reason-position)
-  );
-  overflow: hidden;
+  inset: 0;
+  transform-origin: left;
+  transform: scaleX(0);
   border-radius: inherit;
   background: var(--accent);
 }
-.reasoning-fill > span {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--accent) 70%, var(--bg-raised)),
-    var(--accent)
-  );
-}
+.reasoning-track[data-filled='false'] .reasoning-fill { visibility: hidden; }
+.reasoning-content[aria-busy='true'] .reasoning-track { opacity: .7; }
+.reasoning-content .reasoning-track input[aria-disabled='true'] { cursor: default; }
 .reasoning-ticks {
   position: absolute;
-  inset: 0 calc((var(--reason-thumb-size) - 3px) / 2);
+  inset: 0 -1.5px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -178,8 +169,8 @@
   margin-top: calc((var(--reason-control-height) - var(--reason-thumb-size)) / 2);
   border-radius: 50%;
   background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 5px rgb(8 48 91 / 18%);
 }
 .reasoning-track input::-moz-range-track {
   height: var(--reason-control-height);
@@ -191,8 +182,8 @@
   height: var(--reason-thumb-size);
   border-radius: 50%;
   background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 5px rgb(8 48 91 / 18%);
 }
 .reasoning-track input:focus-visible {
   outline: 2px solid var(--accent);

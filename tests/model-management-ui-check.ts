@@ -371,7 +371,8 @@ try {
   await page.mouse.down();
   await page.mouse.move(range.x + thumbSize / 2 + (range.width - thumbSize) * 0.36, range.y + range.height / 2, { steps: 16 });
   const dragValue = Number(await slider.inputValue());
-  assert.equal(dragValue, 0, 'The native slider snaps to supported model levels');
+  assert(Math.abs(dragValue - 0.36) < 0.02, 'The thumb follows the pointer between supported levels');
+  assert.equal(await slider.getAttribute('aria-valuenow'), '0', 'Accessible preview stays on a supported level');
   await page.waitForTimeout(150);
   await verifyReasoningGeometry();
   await verifyUnfilledTail();
@@ -381,6 +382,7 @@ try {
   assert.equal(await slider.isEnabled(), true);
   await page.mouse.up();
   await reasoningSaveStarted;
+  assert.equal(Number(await slider.inputValue()), 0, 'Release snaps to the nearest supported level');
   assert.equal(saveRequests, beforeDrag + 1, 'Releasing the pointer commits exactly once');
   assert.equal(await slider.getAttribute('aria-disabled'), 'true');
   assert(await slider.evaluate(el => el === document.activeElement), 'Saving must retain range focus');

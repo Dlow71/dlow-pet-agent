@@ -2,7 +2,7 @@
 
 by DlowAPI
 
-本地优先的桌面 AI 工作台。启动直接进入工作台，支持对话、项目编程、文件处理和浏览器工具。v0.4 使用 Electron + TypeScript 宿主，复用 React 界面和独立 Node / Pi Agent Runtime。提醒由宿主独立调度，模型与工具浏览器按需运行。桌宠默认隐藏，Pi Web 独立入口已隔离，桌面客户端继续复用其成熟组件。
+本地优先的桌面 AI 工作台。启动直接进入工作台，支持对话、项目编程、文件处理和浏览器工具。v0.6.0 使用 Electron + TypeScript 宿主，复用 React 界面和独立 Node / Pi Agent Runtime。提醒由宿主独立调度，模型与工具浏览器按需运行。桌宠默认隐藏，Pi Web 独立入口已隔离，桌面客户端继续复用其成熟组件。
 
 独立于 New API 仓库。DlowAPI / New API 通过兼容 API 接入，不随客户端运行或分发其服务端。
 
@@ -15,7 +15,9 @@ by DlowAPI
 | 分支 | 技术栈与用途 |
 | --- | --- |
 | `main` | 当前产品主线：Electron、React、独立 Node / Pi Runtime；日常开发与构建以此为准。 |
-| `feat/pi-sdk-platform` | Pi SDK 1.6.1 平台与 M5 进化分支：三阶段专家团、定时值守、技能签收和审批造插件；等待终审，尚未发布。 |
+| `codex/waven-sunlit`、`codex/waven-daylight` | 已整合到主线的界面迭代，保留晴日海湾和可选的日夜海浪背景。 |
+| `codex/waven-launch`、`codex/waven-release-060` | 已整合到主线的浏览器工作流及 0.6.0 构建与发布工具。 |
+| `codex/universal-account-key`、`codex/waven-keychain`、`codex/ssh-setup`、`codex/unified-titlebar` | 本地待提交的账号、凭据恢复、开发脚本与发布文档已通过快照纳入主线。 |
 | `codex/ui-refresh` | 本轮 Electron 界面和权限修复分支，其成果已纳入 `main`，保留作阶段参考。 |
 | `codex/electron-migration` | Electron 初次迁移完成时的基线，不含后续标签与浏览器授权修复。 |
 | `codex/tauri-preserved-20261201` | 迁移前完整 Tauri 2 / Rust 版本的保留分支，用于旧版对照与维护。 |
@@ -24,7 +26,13 @@ by DlowAPI
 
 历史分支不自动同步主线修复；不要将旧 Tauri 的构建、发布或更新配置直接用于 Electron 主线。
 
-## v0.4 Electron 预览
+## v0.6.0 交互与接入
+
+- 输入框下方并排放置工作空间和权限入口。默认使用晴日海湾背景，外观设置还可选择日光海浪、浮光、蔚蓝浅滩、浅海晨光、纯色和自定义图片。选择日光海浪后，深色主题自动使用月光版本。
+- 模型菜单默认搜索所有可用连接，最近成功选择的三个模型排在前面。可按供应商筛选，手动配置了多组密钥时还能按组筛选。相同的模型名仍对应各自的连接与参数。
+- 输入框只展示当前模型名。推理强度使用单独入口，拖动时连续预览，松开时保存最接近的有效档位。DLOWAPI 万能密钥由服务端按请求路由，实际使用的分组可在网站用量记录中查询。
+
+## 历史功能记录
 
 **统一窗口顶栏**：48px 共用窗口栏、原生按钮中线校准、窗口级侧栏开关与按需会话资源入口；外观、设置和引擎详情收进更多工具。见 [实现与原生验证](docs/unified-titlebar-20261203.md)。
 

@@ -725,20 +725,24 @@ export class Account {
             !(p.id === 'legacy' && !p.hasApiKey),
         );
         assert(manual.length + imported.length <= 50, 'Too many configured suppliers');
+        // Background migration must not take over an active manual supplier.
+        const keepManual = restored && manual.some((p) => p.id === old.provider.providerId);
         await settings.save(
           {
             ...old,
             modelProviders: [...manual, ...imported],
-            provider: {
-              ...selectedModel,
-              model: selectedModel.id,
-              providerId: connection.id,
-              providerName: providerLabel(connection),
-              baseUrl: connection.baseUrl,
-              api: connection.api,
-              keyStorage: 'system',
-              enabled: connection.enabled,
-            },
+            provider: keepManual
+              ? old.provider
+              : {
+                  ...selectedModel,
+                  model: selectedModel.id,
+                  providerId: connection.id,
+                  providerName: providerLabel(connection),
+                  baseUrl: connection.baseUrl,
+                  api: connection.api,
+                  keyStorage: 'system',
+                  enabled: connection.enabled,
+                },
           },
           undefined,
           undefined,

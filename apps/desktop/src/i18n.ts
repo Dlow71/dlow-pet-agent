@@ -10,6 +10,7 @@ const zh: Record<string, string> = {
   'Your backdrop stays visible on the welcome screen and throughout conversations.': '空白页与对话过程中，持续显示你选择的背景。',
   '0% hides the image. Increase it for a clearer backdrop; your choice also applies during conversations.': '0% 为完全透明，数值越高背景越清晰；对话过程中同样生效。',
   'New chat': '新对话',
+  'Recent': '最近使用',
   'Recent conversations': '最近会话',
   'Group conversations by workspace': '按工作目录分组',
   'Tasks and reminders': '任务与提醒',

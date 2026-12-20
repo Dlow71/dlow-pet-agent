@@ -906,22 +906,32 @@ function Chat({
   const providerProfiles = useMemo(() => getModelProviders(state.settings), [state.settings]);
   const picker = useMemo(() => {
     const enabled = providerProfiles.filter(p => p.enabled);
+    const groupedServices = new Set<string>();
+    const seen = new Set<string>();
+    for (const p of enabled) {
+      const { id } = providerService(p);
+      if (seen.has(id)) groupedServices.add(id);
+      seen.add(id);
+    }
     const providers = enabled.map(p => {
       const service = providerService(p);
       return {
         id: p.id, name: t(service.name), serviceId: service.id, serviceName: t(service.name),
-        groupName: p.service ? t(providerGroupName(p)) : undefined,
+        groupName: p.service && p.accountGroup !== '@universal' ? t(providerGroupName(p)) : undefined,
+        universal: p.accountGroup === '@universal',
       };
     });
     const options = enabled.flatMap(p => {
-      const providerName = p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name);
+      const service = providerService(p);
+      const providerName = p.accountGroup !== '@universal' && groupedServices.has(service.id)
+        ? `${t(service.name)} · ${t(providerGroupName(p))}` : t(service.name);
       const configured = p.models.map(m => ({
         modelId: m.id, name: m.name || m.id, vision: m.vision, provider: p.id, providerName,
       }));
-      if (p.id !== (state.settings.provider.providerId ?? 'legacy') || !models.length)
+      if (p.accountGroup === '@universal' || p.id !== (state.settings.provider.providerId ?? 'legacy') || !models.length)
         return configured;
       const ids = new Set(p.models.map(m => m.id));
-      return [...configured, ...models.filter(id => !ids.has(id)).map(id => ({
+      return [...configured, ...Array.from(new Set(models)).filter(id => !ids.has(id)).map(id => ({
         modelId: id, name: id, provider: p.id, providerName,
       }))];
     });
@@ -994,6 +1004,12 @@ function Chat({
     host.setError('');
     setModelLoading(true);
     try {
+      const activeProvider = providerProfiles.find(p => p.id === state.settings.provider.providerId);
+      if (activeProvider?.accountGroup === '@universal') {
+        // The token's generic /models endpoint can include non-chat models.
+        await host.act('account_setup_agent');
+        return;
+      }
       const result = await command<{ models: string[] }>('test_connection');
       if (isCurrent()) setModels(result?.models ?? []);
     } catch (error) {
@@ -1334,14 +1350,10 @@ function Chat({
                 value={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
                 options={picker.options}
                 busy={modelSwitching || busy || sending} selectionPending={reasoningSaving} loading={modelLoading}
-                effort={<ReasoningControl inline value={state.settings.provider.reasoning ?? 'high'} levels={reasoningLevels(state.settings.provider)} model={`${state.settings.provider.providerId}:${state.settings.provider.model}`}
-                  disabled={modelSwitching || busy || sending} saving={reasoningSaving} onChange={async reasoning => {
-                    if (!await updateProvider({ reasoning }, true)) throw new Error('Reasoning setting was not saved');
-                  }} />}
                 refreshDisabled={!configured || busy || sending || modelSwitching}
                 onChange={async (providerId, modelId) => {
                   const p = providerProfiles.find(p => p.id === providerId);
-                  if (!p) return;
+                  if (!p) return false;
                   const m = p.models.find(m => m.id === modelId);
                   if (m) return updateProvider(selectProviderModel(p, m));
                   const result = await command<{ model: ModelConfiguration }>('resolve_model_config', { modelId, api: p.api, baseUrl: p.baseUrl, templateId: p.templateId });

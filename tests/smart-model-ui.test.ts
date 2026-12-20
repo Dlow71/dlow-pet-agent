@@ -20,5 +20,5 @@ test('smart provider/model workflows preserve edits, credentials and range focus
     child.once('close', (code) => done({ code, output }));
   });
   expect(result.code, result.output).toBe(0);
-  expect(result.output).toContain('combined model/effort menu verified');
+  expect(result.output).toContain('independent model and effort menus verified');
 }, 55000);

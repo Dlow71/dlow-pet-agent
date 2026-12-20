@@ -235,6 +235,9 @@ try {
   );
   failSave = true;
   await picker.click();
+  assert.equal(await popup.getByRole('option').count(), 20, 'Recent models do not duplicate entries');
+  assert.equal(await popup.locator('.model-recent').count(), 2);
+  assert.match(await popup.getByRole('option').first().innerText(), /Alpha model 17/);
   await filter.fill('Beta service');
   await filter.press('Enter');
   await page
@@ -249,6 +252,7 @@ try {
   const before = calls.filter((c) => c.method === 'save_settings').length;
   await picker.click();
   await filter.fill('');
+  assert.match(await popup.getByRole('option').first().innerText(), /Alpha model 17/, 'A failed save cannot change recency');
   await filter.press('End');
   await page.waitForFunction(() => {
     const row = document

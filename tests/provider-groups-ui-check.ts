@@ -71,11 +71,16 @@ const state: any = {
   },
 };
 const saves: any[] = [];
+const refreshes: string[] = [];
 const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method, args: any) => {
   if (method === 'get_snapshot') return state;
   if (method === 'lease') return {};
   if (method === 'get_transcript') return [];
   if (method === 'refresh_skills') return { skills: [], diagnostics: [] };
+  if (method === 'test_connection' || method === 'account_setup_agent') {
+    refreshes.push(method);
+    return { models: [] };
+  }
   if (method === 'save_settings') {
     saves.push(structuredClone(args));
     state.settings = structuredClone(args.settings);
@@ -106,7 +111,15 @@ try {
   await picker.waitFor();
   await picker.click();
   const popup = page.getByRole('dialog', { name: 'Select model', exact: true });
-  assert.equal(await popup.getByRole('option').count(), 2);
+  const models = popup.getByRole('listbox', { name: 'Models' });
+  assert.equal(
+    await models.getByRole('option').count(),
+    4,
+    'All providers and routes are initially searchable',
+  );
+  await popup.getByRole('combobox', { name: 'Search models' }).fill('backup');
+  assert.equal(await models.getByRole('option').count(), 1);
+  await popup.getByRole('combobox', { name: 'Search models' }).fill('');
   await popup.getByRole('button', { name: 'Filter providers', exact: true }).click();
   const providers = page.getByRole('dialog', { name: 'Choose provider', exact: true });
   assert.equal(
@@ -116,17 +129,19 @@ try {
   );
   assert.equal(await providers.getByRole('option').filter({ hasText: 'DLOWAPI' }).count(), 1);
   await providers.getByRole('option').filter({ hasText: 'DLOWAPI' }).click();
-  await popup
-    .getByRole('group', { name: 'Filter groups', exact: true })
-    .getByRole('button', { name: 'Backup', exact: true })
-    .click();
+  const group = popup.getByRole('combobox', { name: 'Filter groups', exact: true });
+  assert.equal(await group.inputValue(), '*');
+  assert.equal(await models.getByRole('option').count(), 3);
+  await group.selectOption({ label: 'Backup' });
   assert.equal(saves.length, 0, 'Filtering a group cannot change the active route');
-  assert.equal(await popup.getByRole('option').count(), 1);
-  await popup.getByRole('option').click();
+  assert.equal(await models.getByRole('option').count(), 1);
+  await models.getByRole('option').click();
+  await popup.waitFor({ state: 'hidden' });
   await page.waitForFunction(
-    (id) => document.querySelector('.current-model-group')?.textContent === id,
-    'Backup',
+    () => !document.querySelector('.desktop-model-control > button')?.hasAttribute('disabled'),
   );
+  assert.equal((await picker.innerText()).trim(), 'Shared model');
+  assert(!((await picker.getAttribute('title')) ?? '').includes('Backup'));
   assert.equal(
     state.settings.provider.providerId,
     backup.id,
@@ -231,7 +246,33 @@ try {
   );
   await page.getByRole('button', { name: '返回工作台', exact: true }).click();
   await picker.click();
-  await page.getByRole('group', { name: '筛选分组', exact: true }).waitFor();
+  await page.getByRole('button', { name: '筛选供应商' }).click();
+  await page.getByRole('option').filter({ hasText: 'My gateway' }).click();
+  await page.getByRole('combobox', { name: '筛选分组', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  for (const single of [
+    { ...primary, name: 'Universal key', accountGroup: '@universal' },
+    { ...alternate, name: 'DeepSeek', service: undefined },
+  ]) {
+    state.settings.provider = selectProviderModel(single, model);
+    state.settings.modelProviders = [single];
+    service.broadcast('host-changed', {});
+    await page.waitForFunction(
+      (name) =>
+        document
+          .querySelector('.desktop-model-control > button')
+          ?.getAttribute('title')
+          ?.startsWith(name),
+      single.service?.name ?? single.name,
+    );
+    await picker.click();
+    await page.locator('.model-picker-list').waitFor();
+    assert.equal(await page.locator('.model-provider-trigger,.model-group-filter').count(), 0);
+    assert.equal(await picker.innerText(), 'Shared model');
+    await page.locator('.model-picker footer button').first().click();
+    await page.keyboard.press('Escape');
+  }
+  assert.deepEqual(refreshes, ['account_setup_agent', 'test_connection']);
   assert.deepEqual(errors, []);
   console.log('Provider/group/model hierarchy and independent key selection verified.');
 } finally {

@@ -204,7 +204,11 @@ test('restoring a saved session reads the account credential once across concurr
     await f.account.setupAgent(f.settings);
     await Promise.all([restarted.restore(f.settings), restarted.restore(f.settings)]);
     assert.equal(restarted.view.status, 'signed_in');
-    assert.equal(restarted.view.agentConnection?.groups, 2);
+    assert.equal(restarted.view.agentConnection?.groups, 1);
+    assert.deepEqual(
+      f.settings.get().modelProviders?.map((p) => p.accountGroup),
+      ['@universal'],
+    );
     await restarted.restore(f.settings);
     await restarted.refresh();
     assert.equal(reads, 1);
@@ -728,6 +732,45 @@ test('Canvas on a ticket-enabled gateway still binds the session to the signed-i
     });
     user = 9;
     await assert.rejects(f.account.canvasLogin({ interactive: true }), /identity did not match/);
+  } finally {
+    await f.close();
+  }
+});
+
+test('background migration keeps a direct supplier selected even for an identical model ID', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    const prior = await seedLegacyGroups(f);
+    const manual = {
+      ...prior.modelProviders![1],
+      id: 'a1111111-1111-1111-1111-111111111111',
+      name: 'Direct supplier',
+      service: undefined,
+      accountGroup: undefined,
+      baseUrl: 'https://manual.example/v1',
+    };
+    await f.settings.save(
+      {
+        ...prior,
+        modelProviders: [...prior.modelProviders!, manual],
+        provider: { ...prior.provider, providerId: manual.id, baseUrl: manual.baseUrl },
+      },
+      undefined,
+      undefined,
+      { [manual.id]: 'sk-fixture-manual' },
+    );
+    const restarted = new Account(f.system);
+    await restarted.restore(f.settings);
+    const after = f.settings.get();
+    assert.equal(after.provider.providerId, manual.id);
+    assert.equal(after.provider.model, 'shared-model');
+    assert.equal(after.provider.baseUrl, manual.baseUrl);
+    assert.equal(await f.credentials.load(after.provider), 'sk-fixture-manual');
+    assert.deepEqual(
+      after.modelProviders?.map((p) => p.accountGroup),
+      [undefined, '@universal'],
+    );
   } finally {
     await f.close();
   }

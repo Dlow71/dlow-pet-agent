@@ -1389,6 +1389,14 @@ button:not(:disabled):active {
   color: var(--danger);
   align-items: flex-start;
 }
+/* Keep chat controls reachable when a settings error outlives its panel. */
+.app-shell:has(.page-chat) ~ :is(.error-toast, .success-toast) {
+  top: 58px;
+  bottom: auto;
+  right: 12px;
+  max-height: 32vh;
+  overflow: auto;
+}
 .error-toast strong {
   font-size: 0.866667rem;
   font-weight: 600;

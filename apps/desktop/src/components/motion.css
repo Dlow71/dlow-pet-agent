@@ -262,9 +262,6 @@ html[data-reduced-motion='true'] *::after {
     background: Highlight;
     forced-color-adjust: none;
   }
-  .reasoning-fill > span {
-    display: none;
-  }
   .reasoning-ticks span {
     background: CanvasText;
     opacity: 1;

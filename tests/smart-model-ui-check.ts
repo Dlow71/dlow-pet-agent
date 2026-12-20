@@ -208,20 +208,25 @@ try {
   await page.getByRole('button', { name: 'Back to workbench', exact: true }).click();
   await page.locator('.desktop-model-control > button').click();
   const menu = page.getByRole('dialog', { name: 'Select model', exact: true });
-  const slider = menu.getByRole('slider', { name: 'Reasoning effort', exact: true });
+  assert.equal(await menu.getByRole('slider').count(), 0);
   await page.waitForFunction(
     () => document.activeElement?.getAttribute('aria-label') === 'Search models',
   );
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state:'hidden'});
+  await page.getByRole('button', {name:'Change reasoning level'}).click();
+  const effort = page.getByRole('dialog', { name: 'Reasoning effort', exact: true });
+  const slider = effort.getByRole('slider');
   await slider.focus();
   await page.keyboard.press('Home');
   await page.waitForFunction(
     () =>
       document
-        .querySelector<HTMLInputElement>('.model-picker-effort input')
-        ?.getAttribute('aria-valuetext') !== 'xhigh',
+        .querySelector<HTMLInputElement>('.reasoning-track input')
+        ?.getAttribute('aria-valuenow') === '0',
   );
   await page.waitForTimeout(200);
-  assert(await menu.isVisible(), 'Changing reasoning inside the model picker must keep it open');
+  assert(await effort.isVisible(), 'Changing reasoning keeps the separate popover open');
   assert(
     await slider.evaluate((el) => el === document.activeElement),
     'The actual range node retains focus after the Host update',
@@ -230,10 +235,10 @@ try {
   await page.waitForTimeout(300);
   await page.screenshot({ path: resolve('.local/screenshots/smart-model-picker-dark.png') });
   await page.mouse.click(1200, 200);
-  await menu.waitFor({ state: 'hidden' });
+  await effort.waitFor({ state: 'hidden' });
   assert.deepEqual(errors, []);
   console.log(
-    'Smart model defaults, explicit overrides, stale results, draft discovery and combined model/effort menu verified.',
+    'Smart model defaults, explicit overrides, stale results, draft discovery and independent model and effort menus verified.',
   );
 } finally {
   await browser.close();

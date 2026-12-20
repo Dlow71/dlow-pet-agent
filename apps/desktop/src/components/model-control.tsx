@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useId, useRef, useState } from 'react';
 import {
   Box,
-  Layers,
   Check,
   ChevronRight,
   ChevronDown,
@@ -25,6 +24,20 @@ export interface ModelOption {
   vision?: boolean;
 }
 
+// Keep only successful route/model pairs. Provider names, endpoints and keys stay out of storage.
+const recentStorage = 'dlow-recent-models-v1';
+const optionKey = ({ provider, modelId }: Pick<ModelOption, 'provider' | 'modelId'>) =>
+  JSON.stringify([provider, modelId]);
+function readRecent(): string[] {
+  try {
+    const data: unknown = JSON.parse(localStorage.getItem(recentStorage) ?? '[]');
+    if (Array.isArray(data)) return data.filter((key) => typeof key === 'string').slice(0, 3);
+  } catch {
+    // A broken preference must not prevent selecting a model.
+  }
+  return [];
+}
+
 export function ModelControl({
   options,
   providers,
@@ -35,7 +48,6 @@ export function ModelControl({
   onChange,
   onRefresh,
   onSettings,
-  effort,
   selectionPending = false,
 }: {
   options: ModelOption[];
@@ -45,6 +57,7 @@ export function ModelControl({
     serviceId?: string;
     serviceName?: string;
     groupName?: string;
+    universal?: boolean;
   }[];
   value: { provider: string; modelId: string };
   busy: boolean;
@@ -53,7 +66,6 @@ export function ModelControl({
   onChange: (provider: string, modelId: string) => void | Promise<unknown>;
   onRefresh: () => void;
   onSettings: () => void;
-  effort?: ReactNode;
   selectionPending?: boolean;
 }) {
   const { t } = useTranslation();
@@ -64,43 +76,16 @@ export function ModelControl({
   const providerAnchor = useRef<HTMLButtonElement>(null);
   const providerContent = useRef<HTMLDivElement>(null);
   const [providerOpen, setProviderOpen] = useState(false);
-  const [scopeChoice, setScopeChoice] = useState<string | null>(null);
-  const [groupChoice, setGroupChoice] = useState<string | null>(null);
+  const [recent, setRecent] = useState(readRecent);
+  const [scopeChoice, setScopeChoice] = useState('*');
+  const [groupChoice, setGroupChoice] = useState('*');
   const routes = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
-  const currentRoute = routes.get(value.provider);
   const serviceOf = (id: string) => routes.get(id)?.serviceId ?? id;
-  const currentService = serviceOf(value.provider);
-  const defaultScope =
-    providers.filter((provider) => serviceOf(provider.id) === currentService).length > 1
-      ? currentService
-      : '*';
-  const scope =
-    scopeChoice !== null &&
-    (scopeChoice === '*' || providers.some((provider) => serviceOf(provider.id) === scopeChoice))
-      ? scopeChoice
-      : defaultScope;
-  const groupScope =
-    groupChoice !== null &&
-    (groupChoice === '*' ||
-      providers.some((provider) => provider.id === groupChoice && serviceOf(provider.id) === scope))
-      ? groupChoice
-      : scope !== '*' && scope === currentService
-        ? value.provider
-        : '*';
+  const scope = providers.some((p) => serviceOf(p.id) === scopeChoice) ? scopeChoice : '*';
   const setScope = (id: string) => {
     setScopeChoice(id);
-    setGroupChoice(
-      id === '*'
-        ? '*'
-        : (providers.find(
-            (provider) => serviceOf(provider.id) === id && provider.id === value.provider,
-          )?.id ??
-            providers.find((provider) => serviceOf(provider.id) === id)?.id ??
-            '*'),
-    );
+    setGroupChoice('*');
   };
-  const groupChoices = providers.filter((provider) => serviceOf(provider.id) === scope);
-
   const [compact, setCompact] = useState(window.innerWidth <= 760);
   useEffect(() => {
     const owner = anchor.current?.closest('.page-chat');
@@ -115,14 +100,6 @@ export function ModelControl({
       window.removeEventListener('resize', resize);
     };
   }, []);
-  useEffect(() => {
-    setScopeChoice((previous) =>
-      previous === null || previous === '*' ? previous : serviceOf(value.provider),
-    );
-    setGroupChoice((previous) =>
-      previous === null || previous === '*' ? previous : value.provider,
-    );
-  }, [value.provider]);
   const choices = useMemo(() => {
     const services = new Map<string, { name: string; groups: number; models: Set<string> }>();
     for (const provider of providers) {
@@ -146,20 +123,26 @@ export function ModelControl({
       count: entry.models.size,
     }));
   }, [providers, routes, options]);
+  const groupService = choices.length === 1 ? choices[0].id : scope;
+  const groupChoices = providers.filter((p) => serviceOf(p.id) === groupService);
+  const allowGroups = groupChoices.length > 1 && !groupChoices.some((p) => p.universal);
+  const groupScope =
+    allowGroups && groupChoices.some((p) => p.id === groupChoice) ? groupChoice : '*';
   const scoped = useMemo(
     () =>
-      scope === '*'
+      scope === '*' && groupScope === '*'
         ? options
         : options.filter(
             (option) =>
-              (routes.get(option.provider)?.serviceId ?? option.provider) === scope &&
+              (scope === '*' ||
+                (routes.get(option.provider)?.serviceId ?? option.provider) === scope) &&
               (groupScope === '*' || option.provider === groupScope),
           ),
     [options, scope, groupScope, routes],
   );
   const differentRoute =
-    scope !== '*' &&
-    (scope !== serviceOf(value.provider) || (groupScope !== '*' && groupScope !== value.provider));
+    (scope !== '*' && scope !== serviceOf(value.provider)) ||
+    (groupScope !== '*' && groupScope !== value.provider);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
@@ -167,33 +150,33 @@ export function ModelControl({
     (option) => option.provider === value.provider && option.modelId === value.modelId,
   );
   const term = query.trim().toLocaleLowerCase();
-  const filtered = useMemo(
-    () =>
-      term
-        ? scoped.filter((option) =>
-            `${option.name} ${option.modelId} ${option.providerName} ${option.provider}`
-              .toLocaleLowerCase()
-              .includes(term),
-          )
-        : scoped,
-    [term, scoped],
-  );
-  // Keep the original keyboard index while rendering each provider only once.
-  const groups = useMemo(() => {
-    const result = new Map<string, number[]>();
-    if (open)
-      filtered.forEach((option, index) => {
-        const list = result.get(option.provider);
-        if (list) list.push(index);
-        else result.set(option.provider, [index]);
-      });
-    return [...result];
-  }, [open, filtered]);
+  // Render one flat list in keyboard order. Promoting a recent model never duplicates it.
+  const { filtered, recentCount } = useMemo(() => {
+    if (term)
+      return {
+        filtered: scoped.filter((option) =>
+          `${option.name} ${option.modelId} ${option.providerName}`
+            .toLocaleLowerCase()
+            .includes(term),
+        ),
+        recentCount: 0,
+      };
+    if (!recent.length || scope !== '*' || groupScope !== '*')
+      return { filtered: scoped, recentCount: 0 };
+    const byKey = new Map(scoped.map((option) => [optionKey(option), option]));
+    const first: ModelOption[] = [];
+    for (const key of recent) {
+      const option = byKey.get(key);
+      if (option && byKey.delete(key)) first.push(option);
+    }
+    return { filtered: [...first, ...byKey.values()], recentCount: first.length };
+  }, [term, scoped, recent, scope, groupScope]);
   const index = Math.min(highlight, filtered.length - 1);
   const optionId = (n: number) => `${id}-model-${n}`;
   const close = () => {
     setOpen(false);
     setProviderOpen(false);
+    setScope('*');
     setQuery('');
   };
   const choose = async (option: ModelOption) => {
@@ -201,7 +184,15 @@ export function ModelControl({
     close();
     anchor.current?.focus();
     try {
-      await onChange(option.provider, option.modelId);
+      if ((await onChange(option.provider, option.modelId)) === false) return;
+      const key = optionKey(option);
+      const next = [key, ...recent.filter((id) => id !== key)].slice(0, 3);
+      setRecent(next);
+      try {
+        localStorage.setItem(recentStorage, JSON.stringify(next));
+      } catch {
+        /* Session only. */
+      }
     } catch {
       // The host reports errors; selection continues to reflect its actual value.
     } finally {
@@ -217,12 +208,7 @@ export function ModelControl({
   };
   const show = () => {
     setQuery('');
-    setHighlight(
-      Math.max(
-        0,
-        scoped.findIndex((option) => option === current),
-      ),
-    );
+    setHighlight(Math.max(0, current ? filtered.indexOf(current) : 0));
     setOpen(true);
   };
   useEffect(() => {
@@ -246,7 +232,11 @@ export function ModelControl({
         ref={anchor}
         type="button"
         aria-label={t('Change model')}
-        title={current ? `${current.providerName} · ${current.name}` : value.modelId}
+        title={
+          current
+            ? `${routes.get(current.provider)?.name ?? current.providerName} · ${current.name}`
+            : value.modelId
+        }
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-busy={busy || undefined}
@@ -261,9 +251,6 @@ export function ModelControl({
       >
         {busy ? <LoaderCircle size={14} className="spin" /> : <Cpu size={14} />}
         <span>{current?.name ?? value.modelId}</span>
-        {currentRoute?.groupName &&
-          providers.filter((provider) => serviceOf(provider.id) === serviceOf(value.provider))
-            .length > 1 && <small className="current-model-group">{t(currentRoute.groupName)}</small>}
         <ChevronDown size={12} />
       </button>
       <FloatingPanel
@@ -271,7 +258,7 @@ export function ModelControl({
         anchor={anchor}
         onClose={close}
         label={t('Select model')}
-        width={352}
+        width={432}
         above
         align="start"
         className="model-picker-floating"
@@ -310,40 +297,91 @@ export function ModelControl({
             }
           }}
         >
-          <header>
-            <strong>{t('Select model')}</strong>
-            <span>
-              {t(filtered.length === 1 ? '1 model' : '{{count}} models', {
-                count: filtered.length,
-              })}
-            </span>
-          </header>
-          <button
-            ref={providerAnchor}
-            type="button"
-            className="model-provider-trigger"
-            aria-label={t('Filter providers')}
-            aria-haspopup="dialog"
-            aria-expanded={providerOpen}
-            onClick={() => setProviderOpen((open) => !open)}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowRight') {
-                event.preventDefault();
-                setProviderOpen(true);
-              }
-            }}
-          >
-            <Box size={16} />
-            <span>{choices.find((p) => p.id === scope)?.name ?? t('All providers')}</span>
-            <small>
-              {scope === '*'
-                ? choices.length
-                : groupChoices.length > 1
-                  ? t('{{count}} groups', { count: groupChoices.length })
-                  : 'API'}
-            </small>
-            <ChevronRight size={14} />
-          </button>
+          {!(providerOpen && compact) && (
+            <div className="model-picker-search">
+              <Search size={15} />
+              <input
+                ref={search}
+                role="combobox"
+                aria-label={t('Search models')}
+                aria-autocomplete="list"
+                aria-controls={`${id}-list`}
+                aria-expanded={open}
+                aria-activedescendant={index >= 0 ? optionId(index) : undefined}
+                value={query}
+                placeholder={t('Search by model or provider…')}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setHighlight(0);
+                }}
+              />
+              {!query && (
+                <small>
+                  {t(filtered.length === 1 ? '1 model' : '{{count}} models', {
+                    count: filtered.length,
+                  })}
+                </small>
+              )}
+              {query && (
+                <button
+                  type="button"
+                  aria-label={t('Clear search')}
+                  onClick={() => {
+                    setQuery('');
+                    setHighlight(0);
+                    search.current?.focus();
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
+          {(choices.length > 1 || allowGroups) && (
+            <div className="model-filters">
+              {choices.length > 1 && (
+                <button
+                  ref={providerAnchor}
+                  type="button"
+                  className="model-provider-trigger"
+                  aria-label={t('Filter providers')}
+                  aria-haspopup="dialog"
+                  aria-expanded={providerOpen}
+                  onClick={() => setProviderOpen((open) => !open)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'ArrowRight') {
+                      event.preventDefault();
+                      setProviderOpen(true);
+                    }
+                  }}
+                >
+                  <Box size={16} />
+                  <span>{choices.find((p) => p.id === scope)?.name ?? t('All providers')}</span>
+                  <ChevronRight size={14} />
+                </button>
+              )}
+              {allowGroups && !(providerOpen && compact) && (
+                <select
+                  className="model-group-filter"
+                  aria-label={t('Filter groups')}
+                  value={groupScope}
+                  onChange={(event) => {
+                    setGroupChoice(event.target.value);
+                    setHighlight(0);
+                  }}
+                >
+                  <option value="*">{t('All groups')}</option>
+                  {groupChoices.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.groupName ?? group.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
           {providerOpen && compact ? (
             <ProviderPicker
               providers={choices}
@@ -366,137 +404,75 @@ export function ModelControl({
               }}
             />
           ) : (
-            <>
-              {scope !== '*' && groupChoices.length > 1 && (
-                <div className="model-group-filter" role="group" aria-label={t('Filter groups')}>
-                  <button
-                    type="button"
-                    aria-pressed={groupScope === '*'}
-                    onClick={() => {
-                      setGroupChoice('*');
-                      setQuery('');
-                      setHighlight(0);
-                    }}
-                  >
-                    {t('All groups')}
-                  </button>
-                  {groupChoices.map((group) => (
-                    <button
-                      type="button"
-                      key={group.id}
-                      aria-pressed={groupScope === group.id}
-                      onClick={() => {
-                        setGroupChoice(group.id);
-                        setQuery('');
-                        setHighlight(0);
-                      }}
-                    >
-                      <Layers size={12} />
-                      <span>{t(group.groupName ?? 'Default group')}</span>
-                    </button>
-                  ))}
+            <div
+              className="model-picker-list"
+              id={`${id}-list`}
+              role="listbox"
+              aria-label={t('Models')}
+            >
+              {!filtered.length && (
+                <div className="model-picker-empty">
+                  <Search size={21} />
+                  <strong>
+                    {t(!scoped.length && !term ? 'No models configured' : 'No matching models')}
+                  </strong>
+                  <span>
+                    {t(
+                      !scoped.length && !term
+                        ? 'Add models in model settings.'
+                        : 'Try a model name or provider.',
+                    )}
+                  </span>
                 </div>
               )}
-              <div className="model-picker-search">
-                <Search size={15} />
-                <input
-                  ref={search}
-                  role="combobox"
-                  aria-label={t('Search models')}
-                  aria-autocomplete="list"
-                  aria-controls={`${id}-list`}
-                  aria-expanded={open}
-                  aria-activedescendant={index >= 0 ? optionId(index) : undefined}
-                  value={query}
-                  placeholder={t('Search by model or provider…')}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setHighlight(0);
-                  }}
-                />
-                {query && (
-                  <button
-                    type="button"
-                    aria-label={t('Clear search')}
-                    onClick={() => {
-                      setQuery('');
-                      setHighlight(0);
-                      search.current?.focus();
-                    }}
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-              <div
-                className="model-picker-list"
-                id={`${id}-list`}
-                role="listbox"
-                aria-label={t('Models')}
-              >
-                {!filtered.length && (
-                  <div className="model-picker-empty">
-                    <Search size={21} />
-                    <strong>
-                      {t(!scoped.length && !term ? 'No models configured' : 'No matching models')}
-                    </strong>
-                    <span>
-                      {t(
-                        !scoped.length && !term
-                          ? 'Add models in model settings.'
-                          : 'Try a model name or provider.',
+              {open &&
+                filtered.map((option, n) => {
+                  const selected =
+                    option.provider === value.provider && option.modelId === value.modelId;
+                  const service = routes.get(option.provider);
+                  const detail = [
+                    option.name !== option.modelId && option.modelId,
+                    providers.length > 1 && option.providerName,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  return (
+                    <button
+                      type="button"
+                      role="option"
+                      disabled={selectionPending}
+                      id={optionId(n)}
+                      key={optionKey(option)}
+                      aria-selected={selected}
+                      data-highlighted={n === index}
+                      tabIndex={-1}
+                      title={`${option.name} · ${option.providerName} / ${option.modelId}`}
+                      onPointerMove={() => {
+                        if (n !== index) setHighlight(n);
+                      }}
+                      onClick={() => choose(option)}
+                    >
+                      <span className="model-option-symbol" aria-hidden="true">
+                        {service?.universal ? (
+                          <img src="/brand.png" alt="" width="17" height="17" />
+                        ) : (
+                          <Cpu size={16} />
+                        )}
+                      </span>
+                      <span className="model-option-copy">
+                        <strong>{option.name}</strong>
+                        {detail && <small>{detail}</small>}
+                      </span>
+                      {n < recentCount && <span className="model-recent">{t('Recent')}</span>}
+                      {option.vision && <span className="model-vision">{t('Vision')}</span>}
+                      {selected && (
+                        <Check className="model-option-check" size={16} aria-label={t('Current')} />
                       )}
-                    </span>
-                  </div>
-                )}
-                {groups.map(([provider, indices]) => (
-                  <div
-                    className="model-picker-group"
-                    role="group"
-                    aria-label={filtered[indices[0]].providerName}
-                    key={provider}
-                  >
-                    <div className="model-picker-provider" aria-hidden="true">
-                      <span>{filtered[indices[0]].providerName}</span>
-                    </div>
-                    {indices.map((n) => {
-                      const option = filtered[n];
-                      const selected =
-                        option.provider === value.provider && option.modelId === value.modelId;
-                      return (
-                        <button
-                          type="button"
-                          role="option"
-                          disabled={selectionPending}
-                          id={optionId(n)}
-                          key={option.modelId}
-                          aria-selected={selected}
-                          data-highlighted={n === index}
-                          tabIndex={-1}
-                          title={`${option.name} · ${option.providerName} / ${option.modelId}`}
-                          onPointerMove={() => setHighlight(n)}
-                          onClick={() => choose(option)}
-                        >
-                          <span className="model-option-check">
-                            {selected && <Check size={15} />}
-                          </span>
-                          <span className="model-option-copy">
-                            <strong>{option.name}</strong>
-                            {option.name !== option.modelId && <small>{option.modelId}</small>}
-                          </span>
-                          {option.vision && <span className="model-vision">{t('Vision')}</span>}
-                          {selected && <span className="model-option-current">{t('Current')}</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </>
+                    </button>
+                  );
+                })}
+            </div>
           )}
-          {effort && <div className="model-picker-effort">{effort}</div>}
           <footer>
             <button
               type="button"
