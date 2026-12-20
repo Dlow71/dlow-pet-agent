@@ -1,5 +1,7 @@
 # 自动更新配置与发版同步指南（服务器公告牌 + CNB 大仓库）
 
+> 2026-12-03 更新：Waven 0.5.0 的实际发版流程（acme.sh 证书、CNB OpenAPI 上传、Mac zip/dmg、IPv4 直连）见 [waven-release-runbook.md](./waven-release-runbook.md)。本文保留早期方案说明；两者冲突时以 runbook 为准。
+
 本文说明如何在**不申请代码签名证书**的前提下，把已经预置好的自动更新功能接到你自己的服务器域名和 CNB 公开仓库上。
 
 ## 整体结构（两块分开）
