@@ -20,7 +20,7 @@ const state: any = {
       baseUrl: 'https://example.test/v1',
       model: 'fixture-model',
       hasApiKey: true,
-      reasoning: 'off',
+      reasoning: 'high',
     },
     language: 'en',
     petSize: 160,
@@ -313,7 +313,7 @@ try {
     document.querySelector('.model-use-row')?.textContent?.includes('Save and use'),
   );
   assert.equal(state.settings.provider.model, 'fixture-reasoner');
-  assert.deepEqual(state.settings.provider.reasoningLevels, ['off', 'low', 'high']);
+  assert.deepEqual(state.settings.provider.reasoningLevels, ['low', 'high']);
   holdConnections = true;
   await startConnection('Fetch models');
   await page.locator('.provider-item').filter({ hasText: 'Custom provider' }).click();
@@ -371,7 +371,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(range.x + thumbSize / 2 + (range.width - thumbSize) * 0.36, range.y + range.height / 2, { steps: 16 });
   const dragValue = Number(await slider.inputValue());
-  assert.equal(dragValue, 1, 'The native slider snaps to supported model levels');
+  assert.equal(dragValue, 0, 'The native slider snaps to supported model levels');
   await page.waitForTimeout(150);
   await verifyReasoningGeometry();
   await verifyUnfilledTail();
@@ -445,9 +445,9 @@ try {
   await page.keyboard.up('ArrowLeft');
   await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('low'));
   assert.equal(state.settings.provider.reasoning, 'low');
-  state.settings.provider.reasoningLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  state.settings.provider.reasoningLevels = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
   service.broadcast('host-changed', {});
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.reasoning-track input')?.max === '6');
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.reasoning-track input')?.max === '5');
   await slider.focus();
   await page.keyboard.press('End');
   await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('max'));
@@ -459,7 +459,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[aria-label="Change reasoning level"]')?.textContent?.includes('high'));
   await verifyReasoningGeometry();
   await verifyUnfilledTail();
-  await screenshot('reasoning-nodes-seven-levels');
+  await screenshot('reasoning-nodes-six-levels');
   state.settings.provider.reasoningLevels = ['high'];
   state.settings.provider.reasoning = 'high';
   service.broadcast('host-changed', {});
@@ -587,7 +587,7 @@ try {
   await page.getByRole('button', { name: 'Close Browser tab', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  state.settings.provider.reasoningLevels = ['off', 'low', 'high'];
+  state.settings.provider.reasoningLevels = ['low', 'high'];
   service.broadcast('host-changed', {});
   await reasoning.click();
   await page.getByRole('slider', { name: 'Reasoning effort', exact: true }).waitFor();

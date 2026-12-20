@@ -29,6 +29,28 @@ import { providerServices } from '../packages/contracts/src/model-catalog';
 
 const resources = resolve('apps/desktop/resources');
 
+test('legacy and manual reasoning migrate to high on read and persist without enabling unsupported models', async () => {
+  const root = directory(), system = secrets(), store = new Store(root);
+  try {
+    const settings = new SettingsStore(store, new Credentials(root, system.store));
+    const initial = settings.get();
+    assert.equal(initial.provider.reasoning, 'high');
+    for (const configurationMode of [undefined, 'manual'] as const) {
+      const parameters = { reasoning: 'off', reasoningLevels: ['off', 'low', 'high'], configurationMode };
+      const group = initial.modelProviders![0];
+      store.set('settings', JSON.stringify({ ...initial, provider: { ...initial.provider, ...parameters }, modelProviders: [{ ...group, models: [{ ...group.models[0], ...parameters }] }] }));
+      const migrated = settings.get();
+      assert.equal(migrated.provider.reasoning, 'high');
+      assert.deepEqual(migrated.provider.reasoningLevels, ['low', 'high']);
+      await settings.save(migrated);
+      assert.equal(JSON.parse(store.get('settings')!).provider.reasoning, 'high');
+    }
+    const unsupported = { reasoning: 'disabled', reasoningLevels: ['disabled'] };
+    store.set('settings', JSON.stringify({ ...initial, provider: { ...initial.provider, ...unsupported }, modelProviders: [{ ...initial.modelProviders![0], models: [{ ...initial.modelProviders![0].models[0], ...unsupported }] }] }));
+    assert.equal(settings.get().provider.reasoning, 'disabled');
+  } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test('smart models resolve in Host, preserve sparse overrides and reach real Pi transport without token truncation', async () => {
   const root = directory(), system = secrets();
   const host = new Host(root, resources, 'test', native, new Credentials(root, system.store));
@@ -45,7 +67,7 @@ test('smart models resolve in Host, preserve sparse overrides and reach real Pi 
     const baseUrl = `http://127.0.0.1:${(server.address() as any).port}/v1`;
     const initial = host.settings.get();
     const resolved = await host.command('resolve_model_config', { modelId: 'glm-5.2', api: 'openai-completions', baseUrl });
-    assert.equal(resolved.matched, true); assert.equal(resolved.model.reasoning, 'max');
+    assert.equal(resolved.matched, true); assert.equal(resolved.model.reasoning, 'high');
     const discovered = await host.command('test_connection', { providerId: initial.provider.providerId, provider: { baseUrl, api: 'openai-completions', keyStorage: 'system' }, apiKey: 'FIXTURE_SMART_KEY' });
     assert.deepEqual(discovered.models, ['glm-5.2']);
     assert.equal(system.values.size, 0, 'Draft discovery must not persist a key or settings');
@@ -53,14 +75,14 @@ test('smart models resolve in Host, preserve sparse overrides and reach real Pi 
     const { id: modelId, name: _, ...parameters } = group.models[0];
     await host.settings.save({ ...initial, modelProviders: [group], provider: { ...initial.provider, ...parameters, baseUrl, model: modelId } }, 'FIXTURE_SMART_KEY');
     const saved = host.settings.get();
-    assert.equal(saved.provider.maxTokens, 128000); assert.equal(saved.provider.reasoning, 'disabled');
-    assert.deepEqual(saved.provider.overrides, { reasoning: 'disabled', autoCompact: false });
+    assert.equal(saved.provider.maxTokens, 128000); assert.equal(saved.provider.reasoning, 'high');
+    assert.deepEqual(saved.provider.overrides, { reasoning: 'high', autoCompact: false });
     assert(!host.store.get('settings')!.includes('FIXTURE_SMART_KEY'));
     await host.command('send_message', { sessionId: host.snapshot().activeSessionId, requestId: uuid(), message: 'Reply briefly' });
     await until(() => !host.mainBusy());
     assert.equal(host.run?.status, 'completed', host.run?.error);
     assert.equal(received.model, 'glm-5.2'); assert.equal(received.max_completion_tokens, 128000); assert.equal(received.max_tokens, undefined);
-    assert.equal(received.reasoning_effort, 'none'); assert.equal(received.enable_thinking, false);
+    assert.equal(received.reasoning_effort, 'high'); assert.equal(received.enable_thinking, true);
     await assert.rejects(host.settings.save({ ...saved, provider: { ...saved.provider, overrides: { apiKey: 'forbidden' } } }), /overrides/);
   } finally { host.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

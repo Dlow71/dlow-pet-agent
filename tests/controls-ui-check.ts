@@ -306,7 +306,15 @@ try {
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Change reasoning level', exact: true }).click();
-  await page.getByRole('slider', { name: 'Reasoning effort', exact: true }).waitFor();
+  const effort = page.getByRole('slider', { name: 'Reasoning effort', exact: true });
+  await effort.waitFor();
+  await effort.press('Home');
+  await page.waitForFunction(() => document.querySelector('.reasoning-trigger')?.textContent?.includes('minimal'));
+  assert.equal(state.settings.provider.reasoning, 'minimal', 'The first slider position keeps reasoning enabled');
+  await page.getByRole('button', { name: 'Reset reasoning', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.reasoning-trigger')?.textContent?.includes('high'));
+  assert.equal(state.settings.provider.reasoning, 'high', 'Reset saves high through the host boundary');
+  assert.equal(await page.locator('.reasoning-content').getByText('off', { exact: true }).count(), 0);
   await shot('reasoning-dark');
   await page.keyboard.press('Escape');
   const placement = async (selector: string) =>

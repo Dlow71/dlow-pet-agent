@@ -1256,7 +1256,7 @@ function Chat({
                   return p.id === (state.settings.provider.providerId ?? 'legacy') ? [...configured, ...models.filter(id => !p.models.some(m => m.id === id)).map(id => ({ modelId: id, name: id, provider: p.id, providerName: p.service ? `${t(p.service.name)} · ${t(p.name)}` : t(p.name) }))] : configured;
                 })}
                 busy={modelSwitching || busy || sending} selectionPending={reasoningSaving} loading={modelLoading}
-                effort={<ReasoningControl inline value={state.settings.provider.reasoning ?? 'off'} levels={reasoningLevels(state.settings.provider)} model={`${state.settings.provider.providerId}:${state.settings.provider.model}`}
+                effort={<ReasoningControl inline value={state.settings.provider.reasoning ?? 'high'} levels={reasoningLevels(state.settings.provider)} model={`${state.settings.provider.providerId}:${state.settings.provider.model}`}
                   disabled={modelSwitching || busy || sending} saving={reasoningSaving} onChange={async reasoning => {
                     if (!await updateProvider({ reasoning }, true)) throw new Error('Reasoning setting was not saved');
                   }} />}
@@ -1272,15 +1272,15 @@ function Chat({
                 onRefresh={() => void loadModels()} onSettings={() => openSettings('model')}
               />}
               modelSwitching={modelSwitching || busy || sending}
-              thinkingLevel={state.settings.provider.reasoning ?? 'off'}
+              thinkingLevel={state.settings.provider.reasoning ?? 'high'}
               availableThinkingLevels={reasoningLevels(state.settings.provider)}
-              hostReasoningControl={<ReasoningControl value={state.settings.provider.reasoning ?? 'off'} levels={reasoningLevels(state.settings.provider)} model={state.settings.provider.model}
+              hostReasoningControl={<ReasoningControl value={state.settings.provider.reasoning ?? 'high'} levels={reasoningLevels(state.settings.provider)} model={state.settings.provider.model}
                 disabled={modelSwitching || busy || sending} saving={reasoningSaving} onChange={async reasoning => {
                   if (!await updateProvider({reasoning}, true)) throw new Error('Reasoning setting was not saved');
                 }}/>}
               onThinkingLevelChange={(level) => {
                 void updateProvider({
-                  reasoning: (level === 'auto' ? 'off' : level) as ProviderSettings['reasoning'],
+                  reasoning: (level === 'auto' ? 'high' : level) as ProviderSettings['reasoning'],
                 });
               }}
               inputHistory={session?.messages

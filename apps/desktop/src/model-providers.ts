@@ -10,6 +10,7 @@ import {
   providerService,
   providerGroupName,
 } from '../../../packages/contracts/src/model-catalog.ts';
+import { ACTIVE_REASONING_LEVELS, activeReasoningLevels } from '../../../packages/contracts/src/model-rules.ts';
 export {
   providerLabel,
   providerService,
@@ -17,15 +18,7 @@ export {
   providerServices,
 } from '../../../packages/contracts/src/model-catalog.ts';
 
-export const REASONING_LEVELS: ReasoningLevel[] = [
-  'off',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-];
+export const REASONING_LEVELS: ReasoningLevel[] = [...ACTIVE_REASONING_LEVELS];
 export const PROVIDER_PRESETS = [
   {
     id: 'dlowapi',
@@ -78,7 +71,7 @@ export function modelConfiguration(provider: ProviderSettings): ModelConfigurati
     model,
     maxTokens = 8192,
     contextWindow = 131072,
-    reasoning = 'off',
+    reasoning = 'high',
     reasoningLevels,
     temperature,
     vision = false,
@@ -139,5 +132,5 @@ export function selectProviderModel(
 
 export function reasoningLevels(provider: ProviderSettings): ReasoningLevel[] {
   const selected = provider.reasoningLevels;
-  return selected ? [...selected] : REASONING_LEVELS;
+  return activeReasoningLevels(selected);
 }

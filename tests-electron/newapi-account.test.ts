@@ -32,6 +32,12 @@ async function fixture() {
     browserUnsupported: false,
     browserChallenge: '',
     exchanges: 0,
+    models: ['gpt-6.1-sol', 'shared-model', 'gpt-image-2.6', 'sora-2'],
+    failKeys: false,
+    createWithoutData: false,
+    ignoreRouting: false,
+    previewUnsupported: false,
+    tokenPages: [] as number[],
   };
   const server = createServer(async (req, res) => {
     let raw = '';
@@ -87,6 +93,7 @@ async function fixture() {
               models: [
                 { id: 'gpt-6.1-sol', capabilities: ['text'] },
                 { id: 'vision-chat', capabilities: ['text'] },
+                { id: 'directory-only-chat', capabilities: ['text'] },
                 { id: 'gpt-image-2.6', capabilities: ['image'] },
               ],
             },
@@ -103,27 +110,42 @@ async function fixture() {
           },
         };
       } else if (u.pathname === '/api/pricing') value = [];
-      else if (u.pathname === '/api/user/self/groups') {
+      else if (u.pathname === '/api/token/routing/preview') {
+        assert.deepEqual(JSON.parse(raw), {
+          routing_policy: 'economy',
+          request_path: '/v1/chat/completions',
+        });
+        if (stats.previewUnsupported) {
+          res.writeHead(404).end('{}');
+          return;
+        }
         if (stats.failCatalogue) {
           res.end(JSON.stringify({ success: false }));
           return;
         }
-        value = { default: {}, alpha: { display_name: 'Alpha' }, beta: { display_name: 'Beta' } };
-      } else if (u.pathname === '/api/user/models') {
-        assert.notEqual(u.searchParams.get('group'), 'default');
-        value = ['gpt-6.1-sol', 'shared-model'];
+        value = { routing_policy: 'economy', routing_max_ratio: null, models: stats.models };
       } else if (u.pathname === '/api/token/' && req.method === 'GET') {
         const own = tokens.filter((t) => t.uid === uid);
-        value = { items: own, total: own.length };
+        const page = Number(u.searchParams.get('p'));
+        stats.tokenPages.push(page);
+        value = { items: own.slice((page - 1) * 100, page * 100), total: own.length };
       } else if (u.pathname === '/api/token/') {
         const t = JSON.parse(raw);
         assert.equal(t.fallback_enabled, false);
         assert.equal(t.cross_group_retry, false);
-        assert.notEqual(t.group, 'default');
+        assert.equal(t.group, '');
+        assert.equal(t.routing_policy, 'economy');
+        assert.equal(t.routing_groups, undefined);
         value = { ...t, id: tokens.length + 1, status: 1, uid };
+        if (stats.ignoreRouting) delete value.routing_policy;
         tokens.push(value);
+        if (stats.createWithoutData) value = null;
       } else if (u.pathname === '/api/token/batch/keys') {
         stats.keyRequests++;
+        if (stats.failKeys) {
+          res.end(JSON.stringify({ success: false }));
+          return;
+        }
         value = {
           keys: Object.fromEntries(
             JSON.parse(raw).ids.map((id: number) => {
@@ -150,6 +172,7 @@ async function fixture() {
     settings,
     account,
     system,
+    secrets,
     baseUrl: `http://127.0.0.1:${(server.address() as any).port}`,
     login: (name = 'test') =>
       account.login(`http://127.0.0.1:${(server.address() as any).port}`, name, 'test-password'),
@@ -163,35 +186,95 @@ async function fixture() {
   };
 }
 
-test('account provisioning is scoped, idempotent, restorable and keeps secrets private', async () => {
+async function seedLegacyGroups(f: Awaited<ReturnType<typeof fixture>>, disabled = false) {
+  const hash = (v: string) => createHash('sha256').update(v).digest('hex');
+  const asId = (v: string) =>
+    `${v.slice(0, 8)}-${v.slice(8, 12)}-${v.slice(12, 16)}-${v.slice(16, 20)}-${v.slice(20, 32)}`;
+  const identity = hash(`${f.baseUrl}\n8`);
+  const state = f.settings.get();
+  const groups = ['alpha', 'beta'].map((group, index) => {
+    const digest = hash(`${f.baseUrl}\n8\n${group}`);
+    f.tokens.push({
+      id: index + 1,
+      uid: 8,
+      name: 'DLOW Agent ' + digest.slice(0, 24),
+      group,
+      status: 1,
+    });
+    return {
+      ...state.modelProviders![0],
+      id: asId(digest),
+      name: group,
+      accountGroup: group,
+      service: { id: asId(identity), name: 'My gateway', source: 'account' as const },
+      enabled: !disabled && index === 1,
+      baseUrl: f.baseUrl + '/v1',
+      models: [
+        {
+          ...state.modelProviders![0].models[0],
+          id: index ? 'shared-model' : 'gpt-6.1-sol',
+          name: index ? 'My shared model' : 'GPT',
+          configurationMode: 'manual' as const,
+          maxTokens: 1234 + index,
+          contextWindow: 64000,
+        },
+      ],
+    };
+  });
+  await f.settings.save(
+    {
+      ...state,
+      modelProviders: groups,
+      provider: {
+        ...state.provider,
+        ...groups[1].models[0],
+        model: 'shared-model',
+        providerId: groups[1].id,
+        baseUrl: f.baseUrl + '/v1',
+        enabled: !disabled,
+      },
+    },
+    undefined,
+    undefined,
+    Object.fromEntries(groups.map((p) => [p.id, `sk-legacy-fixture-${p.id}`])),
+  );
+  f.store.set('newapi-managed-account', identity);
+  f.store.set('newapi-managed-providers', JSON.stringify(groups.map((p) => p.id)));
+  f.store.set(
+    'newapi-token-ids',
+    JSON.stringify(Object.fromEntries(groups.map((p, i) => [p.id, i + 1]))),
+  );
+  f.store.set('newapi-session-saved', '1');
+  return f.settings.get();
+}
+
+test('one universal key is scoped, idempotent, restorable and keeps secrets private', async () => {
   const f = await fixture();
   const { account, settings, credentials, tokens, stats } = f;
   try {
     await f.login();
     await account.setupAgent(settings);
     const first = settings.get();
-    assert.equal(first.modelProviders!.length, 2);
+    assert.equal(first.modelProviders!.length, 1);
     const catalogue = providerServices(first.modelProviders!);
     assert.equal(catalogue.length, 1);
     assert.equal(catalogue[0].name, 'DLOWAPI');
     assert.deepEqual(
       catalogue[0].groups.map((group) => group.name),
-      ['Alpha', 'Beta'],
+      ['Universal key'],
     );
     assert.deepEqual(
       catalogue[0].groups.map((group) => group.accountGroup),
-      ['alpha', 'beta'],
+      ['@universal'],
     );
     assert.equal(account.view.agentConnection?.suppliers, 1);
-    assert.equal(account.view.agentConnection?.groups, 2);
+    assert.equal(account.view.agentConnection?.groups, 1);
     assert.equal(account.view.agentConnection?.models, 2);
     assert.equal(first.provider.model, 'gpt-6.1-sol');
     assert.equal(account.view.agentConnection?.status, 'ready');
-    assert.equal(tokens.length, 2);
-    assert.notEqual(
-      await credentials.load({ ...first.provider, providerId: first.modelProviders![0].id }),
-      await credentials.load({ ...first.provider, providerId: first.modelProviders![1].id }),
-    );
+    assert.equal(tokens.length, 1);
+    assert.equal(await credentials.load(first.provider), 'sk-fixture-private-1');
+    assert.equal([...f.secrets.keys()].filter((k) => k.startsWith('model-provider-')).length, 1);
     assert(!JSON.stringify(first).includes('sk-fixture-private'));
     assert(!JSON.stringify(account.view).includes('session=fixture'));
     const originalLoad = credentials.load.bind(credentials);
@@ -200,7 +283,7 @@ test('account provisioning is scoped, idempotent, restorable and keeps secrets p
     };
     await account.setupAgent(settings);
     credentials.load = originalLoad;
-    assert.equal(tokens.length, 2);
+    assert.equal(tokens.length, 1);
     assert.equal(
       stats.keyRequests,
       1,
@@ -213,27 +296,27 @@ test('account provisioning is scoped, idempotent, restorable and keeps secrets p
     const grouped = settings.get();
     await settings.save({
       ...grouped,
-      modelProviders: grouped.modelProviders!.map((group, index) => ({
+      modelProviders: grouped.modelProviders!.map((group) => ({
         ...group,
-        enabled: index === 0,
+        enabled: false,
         service: { ...group.service!, name: 'My DLOWAPI' },
       })),
     });
     await account.setupAgent(settings);
     assert.equal(
-      settings.get().modelProviders![1].enabled,
+      settings.get().modelProviders![0].enabled,
       false,
       'Sync must preserve a manually disabled group',
     );
     assert(settings.get().modelProviders!.every((group) => group.service?.name === 'My DLOWAPI'));
-    assert.equal(tokens.length, 2);
+    assert.equal(tokens.length, 1);
     await account.refresh();
     assert.equal(account.view.agentConnection?.status, 'ready');
     const restarted = new Account(f.system);
     await restarted.restore(settings);
     assert.equal(restarted.view.status, 'signed_in');
     assert.equal(restarted.view.agentConnection?.suppliers, 1);
-    assert.equal(restarted.view.agentConnection?.groups, 2);
+    assert.equal(restarted.view.agentConnection?.groups, 1);
     const disabled = settings.get();
     await settings.save({
       ...disabled,
@@ -247,7 +330,7 @@ test('account provisioning is scoped, idempotent, restorable and keeps secrets p
     assert.equal(settings.get().provider.enabled, false);
     assert.equal(
       account.view.agentConnection?.groups,
-      2,
+      1,
       'Connected group count includes deliberately disabled groups',
     );
     assert.equal(account.view.agentConnection?.enabledGroups, 0);
@@ -416,7 +499,7 @@ test('account switch disconnects old credentials even on a failed catalogue and 
     f.stats.failCatalogue = false;
     await account.setupAgent(settings);
     const switched = settings.get();
-    assert.equal(switched.modelProviders!.length, 3);
+    assert.equal(switched.modelProviders!.length, 2);
     assert(switched.modelProviders!.some((p) => p.id === manual.id && p.hasApiKey));
     assert(
       !switched.modelProviders!.some((p) => prior.modelProviders!.some((old) => old.id === p.id)),
@@ -429,14 +512,13 @@ test('account switch disconnects old credentials even on a failed catalogue and 
   }
 });
 
-test('platform directory filters pure generation suppliers, preserves vision chat and removes obsolete imported keys', async () => {
+test('universal routing catalogue filters generation models and directory-only models, preserving vision chat', async () => {
   const f = await fixture();
   try {
     await f.login();
     await f.account.setupAgent(f.settings);
-    const before = f.settings.get();
-    const oldImage = before.modelProviders![1];
     f.stats.platform = true;
+    f.stats.models = ['gpt-6.1-sol', 'vision-chat', 'gpt-image-2.6', 'sora-2', 'vision-chat'];
     await f.account.setupAgent(f.settings);
     const next = f.settings.get();
     assert.equal(next.modelProviders!.length, 1);
@@ -444,10 +526,7 @@ test('platform directory filters pure generation suppliers, preserves vision cha
       next.modelProviders![0].models.map((m) => m.id),
       ['gpt-6.1-sol', 'vision-chat'],
     );
-    await assert.rejects(
-      f.credentials.load({ ...before.provider, providerId: oldImage.id }),
-      /Configure your API key/,
-    );
+    assert.equal(f.tokens.length, 1);
     await f.account.logout(f.settings);
     await f.login();
     await f.account.setupAgent(f.settings);
@@ -456,6 +535,129 @@ test('platform directory filters pure generation suppliers, preserves vision cha
       'vision-chat',
       'Fresh connection uses the account-authorized recommendation',
     );
+  } finally {
+    await f.close();
+  }
+});
+
+test('startup migrates legacy group credentials into one universal connection and preserves model settings', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    const before = await seedLegacyGroups(f);
+    const restarted = new Account(f.system);
+    await restarted.restore(f.settings);
+    const next = f.settings.get();
+    assert.equal(next.modelProviders!.length, 1);
+    assert.equal(next.modelProviders![0].accountGroup, '@universal');
+    assert.equal(next.modelProviders![0].service?.name, 'My gateway');
+    assert.equal(next.modelProviders![0].enabled, true);
+    assert.equal(next.provider.model, 'shared-model');
+    assert.equal(next.provider.maxTokens, 1235);
+    assert.equal(next.provider.contextWindow, 64000);
+    assert.equal(
+      next.modelProviders![0].models.find((m) => m.id === 'shared-model')?.name,
+      'My shared model',
+    );
+    for (const p of before.modelProviders!) {
+      await assert.rejects(
+        f.credentials.load({ ...before.provider, providerId: p.id }),
+        /Configure your API key/,
+      );
+    }
+    assert.equal([...f.secrets.keys()].filter((k) => k.startsWith('model-provider-')).length, 1);
+    assert.equal(Object.keys(JSON.parse(f.store.get('newapi-token-ids')!)).length, 1);
+    assert.equal(f.tokens.filter((t) => t.routing_policy === 'economy').length, 1);
+    assert.equal(f.tokens.length, 3, 'Legacy server keys are retained for owner review');
+    await restarted.setupAgent(f.settings);
+    assert.equal(f.tokens.length, 3);
+    assert.equal(f.stats.keyRequests, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('migration preserves all groups disabled and the current model', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    await seedLegacyGroups(f, true);
+    await f.account.setupAgent(f.settings);
+    assert.equal(f.settings.get().provider.enabled, false);
+    assert.equal(f.settings.get().provider.model, 'shared-model');
+    assert.equal(f.account.view.agentConnection?.enabledGroups, 0);
+  } finally {
+    await f.close();
+  }
+});
+
+test('failed credential migration preserves legacy settings and retries without creating another key', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    const before = await seedLegacyGroups(f);
+    const saved = f.store.get('settings');
+    f.stats.failKeys = true;
+    await assert.rejects(f.account.setupAgent(f.settings), /Account request failed/);
+    assert.equal(f.store.get('settings'), saved);
+    assert.match(await f.credentials.load(before.provider), /^sk-legacy-fixture-/);
+    assert.equal(f.tokens.length, 3);
+    f.stats.failKeys = false;
+    await f.account.setupAgent(f.settings);
+    assert.equal(f.tokens.length, 3);
+    assert.equal(f.settings.get().modelProviders!.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('paginated discovery recovers a create response without data and reuses the same universal key', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    for (let i = 0; i < 101; i++) f.tokens.push({ id: i + 1, uid: 8, name: `Other key ${i}` });
+    f.stats.createWithoutData = true;
+    await f.account.setupAgent(f.settings);
+    await f.account.setupAgent(f.settings);
+    assert.equal(f.tokens.length, 102);
+    assert(f.stats.tokenPages.includes(2));
+    assert.equal(f.stats.keyRequests, 1);
+    assert.equal(await f.credentials.load(f.settings.get().provider), 'sk-fixture-private-102');
+  } finally {
+    await f.close();
+  }
+});
+
+test('unsupported routing, empty text catalogues and ignored routing fields cannot report a connected account', async () => {
+  for (const scenario of ['unsupported', 'empty', 'ignored'] as const) {
+    const f = await fixture();
+    try {
+      await f.login();
+      const before = f.store.get('settings');
+      if (scenario === 'unsupported') f.stats.previewUnsupported = true;
+      if (scenario === 'empty') f.stats.models = ['gpt-image-2.6', 'sora-2'];
+      if (scenario === 'ignored') f.stats.ignoreRouting = true;
+      await assert.rejects(f.account.setupAgent(f.settings));
+      assert.equal(f.store.get('settings'), before);
+      assert.equal(f.account.view.agentConnection?.status, 'error');
+      assert.equal(f.stats.keyRequests, 0);
+      assert.equal(f.tokens.length, scenario === 'ignored' ? 1 : 0);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
+test('newly available models sync through the saved universal key', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    await Promise.all([f.account.setupAgent(f.settings), f.account.setupAgent(f.settings)]);
+    f.stats.models.push('new-text-model');
+    await f.account.setupAgent(f.settings);
+    assert(f.settings.get().modelProviders![0].models.some((m) => m.id === 'new-text-model'));
+    assert.equal(f.tokens.length, 1);
+    assert.equal(f.stats.keyRequests, 1);
   } finally {
     await f.close();
   }

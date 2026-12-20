@@ -405,8 +405,9 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
                   ].join(' · ')}
                 </p>
                 <p>
-                  {[view.agentConnection.supplier, view.agentConnection.groupName, view.agentConnection.model].filter(Boolean).join(' · ')}
+                  {[view.agentConnection.supplier, view.agentConnection.groupName && t(view.agentConnection.groupName), view.agentConnection.model].filter(Boolean).join(' · ')}
                 </p>
+                <p>{t('One universal key connects your available models. The service routes requests across eligible groups.')}</p>
                 {view.agentConnection.enabledGroups === 0 && <p>{t('All groups are disabled. Enable a group in model settings to chat.')}</p>}
               </>
             ) : (
@@ -414,7 +415,7 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
                 <strong>{t('Connect account models')}</strong>
                 <p>
                   {t(
-                    'Your account groups stay together under one provider. Each group keeps its own permissions and models.',
+                    'One universal key connects your available models. The service routes requests across eligible groups.',
                   )}
                 </p>
               </>

@@ -408,7 +408,8 @@ try {
   let snapshot = await invoke('get_snapshot');
   assert.equal(snapshot.account.agentConnection.status, 'ready');
   assert.equal(snapshot.settings.modelProviders.length, 1);
-  assert.equal(snapshot.settings.modelProviders[0].name, 'DLOWAPI · Text display');
+  assert.equal(snapshot.settings.modelProviders[0].name, 'Universal key');
+  assert.equal(snapshot.settings.modelProviders[0].accountGroup, '@universal');
   assert.deepEqual(
     snapshot.settings.modelProviders[0].models.map((m: any) => m.id),
     ['gpt-6.1-sol'],

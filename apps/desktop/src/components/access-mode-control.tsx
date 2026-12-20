@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, LoaderCircle, Shield, ShieldCheck } from 'lucide-react';
+import { Check, LoaderCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AccessMode } from '@dlow-pet/contracts';
 import type { Host } from '../use-host';
@@ -7,8 +7,8 @@ import { FloatingPanel } from './floating-panel';
 import './access-mode.css';
 
 const options = [
-  { value: 'default', label: 'Default permissions', detail: 'Follow each project’s command settings.', icon: Shield },
-  { value: 'full', label: 'Full access', detail: 'Read and edit local files, run commands and access the network without asking each time. Uses your OS permissions.', icon: ShieldCheck },
+  { value: 'default', label: 'Default permissions', detail: 'Follow each project’s command settings.' },
+  { value: 'full', label: 'Full access', detail: 'Read and edit local files, run commands and access the network without asking each time. Uses your OS permissions.' },
 ] as const;
 
 export function AccessModeControl({ host, disabled = false, above = false }: { host: Host; disabled?: boolean; above?: boolean }) {
@@ -23,7 +23,6 @@ export function AccessModeControl({ host, disabled = false, above = false }: { h
   const busy = ['running', 'starting'].includes(host.state?.run?.status ?? '');
   const unavailable = disabled || busy || pending;
   const selected = options.find(option => option.value === mode) ?? options[0];
-  const Icon = selected.icon;
   useEffect(() => { if (disabled || busy) setOpen(false); }, [disabled, busy]);
   useEffect(() => {
     if (!open) return;
@@ -57,10 +56,10 @@ export function AccessModeControl({ host, disabled = false, above = false }: { h
       aria-label={`${t('Access mode')}: ${t(selected.label)}`} disabled={unavailable}
       title={busy ? t('Wait for the current task before changing access mode') : t(selected.detail)}
       onClick={() => { setError(''); setOpen(value => !value); }}>
-      {pending ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />}
-      <span>{t(selected.label)}</span><ChevronDown size={12} />
+      {pending && <LoaderCircle size={13} className="spin" aria-hidden="true" />}
+      <span>{t(selected.label)}</span>
     </button>
-    <FloatingPanel open={open} anchor={anchor} onClose={() => setOpen(false)} label={t('Access mode')} width={330} above={above}>
+    <FloatingPanel open={open} anchor={anchor} onClose={() => setOpen(false)} label={t('Access mode')} width={330} above={above} align="start">
       <div ref={menu} id={id} className="access-mode-menu" role="menu" aria-label={t('Access mode')}
         onKeyDown={event => {
           const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])];
@@ -71,10 +70,9 @@ export function AccessModeControl({ host, disabled = false, above = false }: { h
         }}>
         <div className="access-mode-heading">{t('Access mode')}</div>
         {options.map(option => <button key={option.value} type="button" role="menuitemradio" aria-checked={mode === option.value}
-          disabled={pending} onClick={() => void select(option.value)}>
-          <option.icon size={18} />
+          data-mode={option.value} disabled={pending} onClick={() => void select(option.value)}>
           <span><strong>{t(option.label)}</strong><small>{t(option.detail)}</small></span>
-          {mode === option.value && <Check size={16} className="access-mode-check" />}
+          {mode === option.value && <Check size={18} strokeWidth={1.75} className="access-mode-check" aria-hidden="true" />}
         </button>)}
         {error && <p className="access-mode-error" role="alert">{t(error)}</p>}
       </div>

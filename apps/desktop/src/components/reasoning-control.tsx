@@ -5,7 +5,7 @@ import type { ReasoningLevel } from '@dlow-pet/contracts';
 import { FloatingPanel } from './floating-panel';
 import './reasoning-control.css';
 import './reasoning-slider.css';
-import { isReasoningOff } from '../../../../packages/contracts/src/model-rules';
+import { activeReasoningLevels, defaultReasoning, isReasoningOff } from '../../../../packages/contracts/src/model-rules';
 
 const descriptions: Record<ReasoningLevel, string> = {
   off: 'Direct answers without extended reasoning.',
@@ -37,7 +37,8 @@ export function ReasoningControl({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState<number | null>(null);
-  const choices = levels.length ? levels : [value];
+  const choices = activeReasoningLevels(levels);
+  const label = (level: string) => t(level === 'enabled' ? 'high' : level);
   const lastIndex = Math.max(0, choices.length - 1);
   const selectedIndex = Math.max(0, choices.indexOf(value));
   const [previewIndex, setPreviewIndex] = useState(selectedIndex);
@@ -172,7 +173,7 @@ export function ReasoningControl({
           disabled={disabled || saving}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => {
-            change(Math.max(0, choices.indexOf(choices.includes('off') ? 'off' : choices[0])));
+            change(Math.max(0, choices.indexOf(defaultReasoning(choices))));
             void commit();
           }}
         >
@@ -180,8 +181,8 @@ export function ReasoningControl({
         </button>
       </div>
       <div className="reasoning-selection">
-        <span key={preview} className="reasoning-rolling-label">{valid || dragging.current ? t(preview) : '—'}</span>
-        <small>{t(descriptions[preview] ?? (isReasoningOff(preview) ? descriptions.off : 'Adjust how deeply the model thinks.'))}</small>
+        <span key={preview} className="reasoning-rolling-label">{valid || dragging.current ? label(preview) : '—'}</span>
+        <small>{t(descriptions[preview === 'enabled' ? 'high' : preview] ?? 'Adjust how deeply the model thinks.')}</small>
       </div>
       {choices.length > 1 && <div className="reasoning-track" data-filled={filled}>
         <div className="reasoning-spectrum" aria-hidden="true" key={`${model}:${choicesKey}`}>
@@ -201,7 +202,7 @@ export function ReasoningControl({
           ref={input}
           type="range"
           aria-label={t('Reasoning effort')}
-          aria-valuetext={valid || dragging.current ? t(preview) : '—'}
+          aria-valuetext={valid || dragging.current ? label(preview) : '—'}
           aria-valuenow={Math.min(lastIndex, previewIndex)}
           min={0}
           max={lastIndex}
@@ -260,8 +261,8 @@ export function ReasoningControl({
       </div>}
     </div>
   );
+  if (!choices.length) return null;
   if (inline) return body;
-  if (!levels.length || (levels.length === 1 && isReasoningOff(levels[0]))) return null;
   return (
     <div className="reasoning-control">
       <button
@@ -275,7 +276,7 @@ export function ReasoningControl({
         onClick={() => setOpen((current) => !current)}
       >
         <Brain size={14} />
-        <span>{t(value)}</span>
+        <span>{label(value)}</span>
         <ChevronDown size={12} />
       </button>
       <FloatingPanel

@@ -363,6 +363,7 @@ export class Account {
         supplier: state.provider.serviceName ?? state.provider.providerName,
         groupName: state.provider.groupName,
       };
+    if (suppliers.some((p) => p.accountGroup !== '@universal')) await this.setupAgent(settings);
   }
   private async platformCatalogue(): Promise<PlatformCatalog | null> {
     const c = this.credential;
@@ -507,16 +508,22 @@ export class Account {
             }),
           );
         const platform = await this.platformCatalogue();
-        const groupReply = platform
-          ? {
-              success: true,
-              data: Object.fromEntries(
-                platform.groups.map((g) => [g.id, { display_name: g.name }]),
-              ),
-              order: platform.groups.map((g) => g.id),
-            }
-          : await fetchJson(c.base_url + '/api/user/self/groups', { headers });
-        const groups = data(groupReply);
+        // The routing catalogue is authoritative: the account directory may
+        // include groups excluded from the site's universal-key routing queue.
+        const routing = await request('/api/token/routing/preview', {
+          routing_policy: 'economy',
+          request_path: '/v1/chat/completions',
+        });
+        assert(
+          routing?.routing_policy === 'economy' &&
+            routing.routing_max_ratio == null &&
+            Array.isArray(routing.models) &&
+            routing.models.length <= 10000 &&
+            routing.models.every(
+              (id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 200,
+            ),
+          'Invalid universal model catalogue',
+        );
         const legacyEndpoints = new Map<string, string[]>();
         if (!platform) {
           try {
@@ -529,20 +536,17 @@ export class Account {
           }
         }
 
-        assert(
-          groups && typeof groups === 'object' && !Array.isArray(groups),
-          'Invalid model supplier catalogue',
+        const textModels =
+          platform &&
+          new Set(
+            platform.groups.flatMap((g) =>
+              g.models.filter((m) => m.capabilities.includes('text')).map((m) => m.id),
+            ),
+          );
+        const ids = [...new Set<string>(routing.models)].filter((id) =>
+          textModels ? textModels.has(id) : legacyChatModel(id, legacyEndpoints.get(id)),
         );
-        const names: string[] = Array.isArray(groupReply.order)
-          ? groupReply.order
-          : Object.keys(groups);
-        const ordered = [...new Set([...names, ...Object.keys(groups)])].filter(
-          (name) =>
-            typeof name === 'string' &&
-            name.trim().toLowerCase() !== 'default' &&
-            Object.hasOwn(groups, name),
-        );
-        assert(ordered.length > 0 && ordered.length <= 45, 'No available model suppliers');
+        assert(ids.length > 0 && ids.length <= 2000, 'No available models');
         const old = settings.get();
         const serviceId = `${identity.slice(0, 8)}-${identity.slice(8, 12)}-${identity.slice(12, 16)}-${identity.slice(16, 20)}-${identity.slice(20, 32)}`;
         const service = {
@@ -552,169 +556,124 @@ export class Account {
             'DLOWAPI',
           source: 'account' as const,
         };
-        const imported: ModelProvider[] = [];
-        const keys: Record<string, string> = {};
-        const tokenIds: Record<string, number> = JSON.parse(
-          settings.store.get('newapi-token-ids') ?? '{}',
-        );
-        const pendingKeys: { providerId: string; tokenId: number }[] = [];
-        const tokens: any[] = [];
-        for (let page = 1; page <= 100; page++) {
-          const reply = await request('/api/token/?p=' + page + '&page_size=100');
-          const items = Array.isArray(reply) ? reply : reply?.items;
-          assert(
-            Array.isArray(items) && items.length <= 100,
-            'Cannot discover saved model credentials',
-          );
-          tokens.push(...items);
-          if (items.length < 100 || tokens.length >= reply.total) break;
-          assert(page < 100, 'Too many account credentials to synchronize');
-        }
-        for (const group of ordered) {
-          text(group, 100, 'Supplier');
-          const listed = platform
-            ? platform.groups
-                .find((g) => g.id === group)!
-                .models.filter((m) => m.capabilities.includes('text'))
-                .map((m) => m.id)
-            : await request('/api/user/models?group=' + encodeURIComponent(group));
-          const ids = Array.isArray(listed)
-            ? listed.filter(
-                (id: unknown) =>
-                  typeof id === 'string' &&
-                  (platform || legacyChatModel(id, legacyEndpoints.get(id))),
-              )
-            : listed;
-          if (Array.isArray(ids) && ids.length === 0) continue;
-          assert(
-            Array.isArray(ids) &&
-              ids.length <= 2000 &&
-              ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 200),
-            'Invalid model catalogue',
-          );
-          const digest = hash(`${c.base_url}\n${c.user_id}\n${group}`);
-          const pid = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
-          const tokenName = 'DLOW Agent ' + digest.slice(0, 24);
-          let token = tokens.find(
-            (t: any) =>
-              t.name === tokenName &&
-              t.group === group &&
-              t.status === 1 &&
-              (t.expired_time === -1 || t.expired_time > Date.now() / 1000) &&
-              t.unlimited_quota === true &&
-              !t.model_limits_enabled &&
-              t.fallback_enabled !== true &&
-              t.cross_group_retry !== true,
-          );
-          if (!token) {
-            const created = await request('/api/token/', {
-              name: tokenName,
-              group,
-              expired_time: -1,
-              unlimited_quota: true,
-              remain_quota: 0,
-              model_limits_enabled: false,
-              fallback_enabled: false,
-              cross_group_retry: false,
-              ip_whitelist_mode: 'inherit',
-            });
-            if (created?.id) token = created;
-            else {
-              const again = await request('/api/token/?p=1&page_size=100');
-              token = (Array.isArray(again) ? again : again?.items)?.find(
-                (t: any) => t.name === tokenName && t.group === group && t.status === 1,
-              );
-            }
-          }
-          assert(Number.isInteger(token?.id) && token.id > 0, 'Cannot create model credentials');
-          const prior = old.modelProviders?.find((p) => p.id === pid);
-          if (!(
-            prior?.hasApiKey &&
-            tokenIds[pid] === token.id &&
-            prior.baseUrl === c.base_url + '/v1' &&
-            prior.keyStorage === 'system'
-          )) {
-            pendingKeys.push({ providerId: pid, tokenId: token.id });
-          }
-          tokenIds[pid] = token.id;
-          imported.push({
-            id: pid,
-            name: String(groups[group].display_name || group).slice(0, 100),
-            service,
-            accountGroup: group,
-            enabled: reconnecting ? true : prior?.enabled !== false,
-            baseUrl: c.base_url + '/v1',
-            api: 'openai-completions',
-            keyStorage: 'system',
-            hasApiKey: true,
-            models: [...new Set<string>(ids)].map(
-              (id) =>
-                prior?.models.find((m) => m.id === id) ?? {
-                  id,
-                  name: id,
-                  maxTokens: 8192,
-                  contextWindow: 131072,
-                  reasoning: 'off',
-                  vision: false,
-                  autoCompact: true,
-                  maxTokensField: 'max_tokens',
-                },
-            ),
-          });
-        }
-        if (pendingKeys.length) {
-          const reply = await request('/api/token/batch/keys', {
-            ids: pendingKeys.map((p) => p.tokenId),
-          });
-          for (const p of pendingKeys) {
-            const key = reply?.keys?.[String(p.tokenId)];
-            assert(
-              typeof key === 'string' && key.length > 8 && key.length <= 8192,
-              'Invalid model credential',
-            );
-            keys[p.providerId] = key;
-          }
-        }
-        const available = imported.filter((p) => p.models.length > 0);
-        assert(available.length, 'No available models');
-        const enabled = available.filter((p) => p.enabled);
-        // Syncing the catalogue must also work when the user disabled every group.
-        const usable = enabled.length ? enabled : available;
-        const current =
-          settings.store.get('newapi-managed-account') === identity &&
-          old.provider.enabled !== false &&
-          old.provider.hasApiKey
-            ? usable.find(
-                (p) =>
-                  p.id === old.provider.providerId &&
-                  p.models.some((m) => m.id === old.provider.model),
-              )
-            : undefined;
-        const recommendation = platform?.defaults.text;
-        const recommended = recommendation
-          ? usable.find(
-              (p) =>
-                p.id ===
-                  (() => {
-                    const digest = hash(`${c.base_url}\n${c.user_id}\n${recommendation.group}`);
-                    return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
-                  })() && p.models.some((m) => m.id === recommendation.model),
-            )
-          : undefined;
-        const preferred =
-          current ??
-          recommended ??
-          usable.find((p) => p.models.some((m) => m.id === 'gpt-6.1-sol')) ??
-          usable[0];
-        const selectedModel =
-          preferred.models.find(
-            (m) =>
-              m.id ===
-              (current ? old.provider.model : recommended ? recommendation!.model : 'gpt-6.1-sol'),
-          ) ?? preferred.models[0];
         const previousIds: string[] = JSON.parse(
           settings.store.get('newapi-managed-providers') ?? '[]',
         );
+        const previous =
+          settings.store.get('newapi-managed-account') === identity
+            ? old.modelProviders!.filter((p) => previousIds.includes(p.id))
+            : [];
+        const digest = hash(`${c.base_url}\n${c.user_id}\n@universal`);
+        const pid = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
+        const prior = previous.find((p) => p.id === pid);
+        const selected = previous.find((p) => p.id === old.provider.providerId);
+        const existingModels = new Map(previous.flatMap((p) => p.models).map((m) => [m.id, m]));
+        for (const m of selected?.models ?? []) existingModels.set(m.id, m);
+        const keys: Record<string, string> = {};
+        const savedTokenIds: Record<string, number> = JSON.parse(
+          settings.store.get('newapi-token-ids') ?? '{}',
+        );
+        const tokenName = 'DLOW Agent Universal ' + identity.slice(0, 24);
+        const matches = (t: any) =>
+          Number.isInteger(t?.id) &&
+          t.id > 0 &&
+          t.name === tokenName &&
+          t.group === '' &&
+          t.status === 1 &&
+          t.expired_time === -1 &&
+          t.unlimited_quota === true &&
+          !t.model_limits_enabled &&
+          t.routing_policy === 'economy' &&
+          t.routing_max_ratio == null &&
+          !t.routing_groups?.length &&
+          t.fallback_enabled === false &&
+          t.cross_group_retry !== true &&
+          !t.fallback_groups &&
+          !t.fallback_email_notify &&
+          t.ip_whitelist_mode === 'inherit';
+        const discover = async () => {
+          for (let page = 1; page <= 100; page++) {
+            const reply = await request('/api/token/?p=' + page + '&page_size=100');
+            const items = Array.isArray(reply) ? reply : reply?.items;
+            assert(
+              Array.isArray(items) && items.length <= 100,
+              'Cannot discover saved model credentials',
+            );
+            const token = items.find(matches);
+            if (token) return token;
+            if (items.length < 100 || page * 100 >= reply.total) return;
+          }
+          throw new Error('Too many account credentials to synchronize');
+        };
+        let token = await discover();
+        if (!token) {
+          const created = await request('/api/token/', {
+            name: tokenName,
+            group: '',
+            routing_policy: 'economy',
+            expired_time: -1,
+            unlimited_quota: true,
+            remain_quota: 0,
+            model_limits_enabled: false,
+            fallback_enabled: false,
+            cross_group_retry: false,
+            ip_whitelist_mode: 'inherit',
+          });
+          token = matches(created) ? created : await discover();
+        }
+        assert(matches(token), 'Cannot create universal model credentials');
+        if (!(
+          prior?.hasApiKey &&
+          savedTokenIds[pid] === token.id &&
+          prior.baseUrl === c.base_url + '/v1' &&
+          prior.keyStorage === 'system'
+        )) {
+          const reply = await request('/api/token/batch/keys', { ids: [token.id] });
+          const key = reply?.keys?.[String(token.id)];
+          assert(
+            typeof key === 'string' && key.length > 8 && key.length <= 8192,
+            'Invalid model credential',
+          );
+          keys[pid] = key;
+        }
+        const connection: ModelProvider = {
+          id: pid,
+          name: 'Universal key',
+          service,
+          accountGroup: '@universal',
+          enabled: reconnecting || !previous.length || previous.some((p) => p.enabled),
+          baseUrl: c.base_url + '/v1',
+          api: 'openai-completions',
+          keyStorage: 'system',
+          hasApiKey: true,
+          models: ids.map(
+            (id) =>
+              existingModels.get(id) ?? {
+                id,
+                name: id,
+                maxTokens: 8192,
+                contextWindow: 131072,
+                reasoning: 'high',
+                vision: false,
+                autoCompact: true,
+                maxTokensField: 'max_tokens',
+              },
+          ),
+        };
+        const imported = [connection];
+        const current =
+          selected && old.provider.hasApiKey
+            ? connection.models.find((m) => m.id === old.provider.model)
+            : undefined;
+        const recommendation = platform?.defaults.text;
+        const recommended = recommendation
+          ? connection.models.find((m) => m.id === recommendation.model)
+          : undefined;
+        const selectedModel =
+          current ??
+          recommended ??
+          connection.models.find((m) => m.id === 'gpt-6.1-sol') ??
+          connection.models[0];
         const manual = old.modelProviders!.filter(
           (p) =>
             !previousIds.includes(p.id) &&
@@ -729,12 +688,12 @@ export class Account {
             provider: {
               ...selectedModel,
               model: selectedModel.id,
-              providerId: preferred.id,
-              providerName: providerLabel(preferred),
-              baseUrl: preferred.baseUrl,
-              api: preferred.api,
+              providerId: connection.id,
+              providerName: providerLabel(connection),
+              baseUrl: connection.baseUrl,
+              api: connection.api,
               keyStorage: 'system',
-              enabled: preferred.enabled,
+              enabled: connection.enabled,
             },
           },
           undefined,
@@ -743,7 +702,7 @@ export class Account {
         );
         settings.store.set('newapi-managed-providers', JSON.stringify(imported.map((p) => p.id)));
         settings.store.set('newapi-managed-account', identity);
-        settings.store.set('newapi-token-ids', JSON.stringify(tokenIds));
+        settings.store.set('newapi-token-ids', JSON.stringify({ [pid]: token.id }));
         this.view.agentConnection = {
           status: 'ready',
           suppliers: providerServices(imported).length,
@@ -751,8 +710,8 @@ export class Account {
           enabledGroups: imported.filter((group) => group.enabled).length,
           models: new Set(imported.flatMap((p) => p.models.map((m) => m.id))).size,
           model: selectedModel.id,
-          supplier: providerService(preferred).name,
-          groupName: providerGroupName(preferred),
+          supplier: providerService(connection).name,
+          groupName: providerGroupName(connection),
         };
         return this.view;
       })

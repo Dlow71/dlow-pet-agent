@@ -42,6 +42,11 @@ try {
   await trigger.waitFor();
   assert.match(await trigger.innerText(),/Default permissions/);
   await trigger.click();
+  await page.waitForFunction(() => {
+    const menu = document.querySelector('.access-mode-menu')?.getBoundingClientRect();
+    const trigger = document.querySelector('.composer-footer .access-mode-trigger')?.getBoundingClientRect();
+    return menu && trigger && Math.abs(menu.left - trigger.left) < 10;
+  });
   const full=page.getByRole('menuitemradio',{name:/Full access/});
   fail=true;
   await full.click();
@@ -84,6 +89,8 @@ try {
   await page.setViewportSize({width:440,height:900});
   await trigger.click();
   await page.getByRole('menu').waitFor();
+  assert.equal(await page.locator('.access-mode-menu > button > svg:not(.access-mode-check)').count(), 0);
+  assert.equal(await page.locator('.access-mode-check').count(), 1);
   await page.waitForFunction(()=>{
     const box=document.querySelector('.access-mode-menu')?.getBoundingClientRect();
     return box && box.x>=0 && box.right<=window.innerWidth+1;
@@ -97,6 +104,9 @@ try {
   await page.setViewportSize({width:1440,height:980});
   await trigger.click();
   await page.getByRole('menu').waitFor();
+  await full.click();
+  await trigger.click();
+  await page.getByRole('menuitemradio', { name: /Full access/ }).waitFor();
   await page.screenshot({path:resolve('.local/screenshots/access-mode-light.png')});
   await page.evaluate(()=>document.documentElement.classList.add('dark'));
   await page.screenshot({path:resolve('.local/screenshots/access-mode-dark.png')});

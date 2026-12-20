@@ -17,7 +17,7 @@ const initial: any = {
   api: 'openai-completions',
   keyStorage: 'system',
   hasApiKey: true,
-  models: [{ id: 'existing-model', reasoning: 'off' }],
+  models: [{ id: 'existing-model', reasoning: 'high' }],
 };
 const state: any = {
   settings: {
