@@ -37,7 +37,7 @@ import { AnimatedSelect } from './animated-select';
 import { Modal } from './floating-panel';
 import { ReasoningControl } from './reasoning-control';
 import { useSmartModel, resolveDraft } from './use-smart-model';
-import { MODEL_PROVIDER_TEMPLATES, editModelParameters, resolveSmartModel, resolveModelRules } from '../../../../packages/contracts/src/model-rules';
+import { MODEL_PROVIDER_TEMPLATES, activeReasoningLevels, defaultReasoning, editModelParameters, resolveSmartModel, resolveModelRules } from '../../../../packages/contracts/src/model-rules';
 import './model-management.css';
 
 const defaultModel = (id = ''): ModelConfiguration => ({
@@ -46,7 +46,7 @@ const defaultModel = (id = ''): ModelConfiguration => ({
   overrides: {},
   contextWindow: 131072,
   maxTokens: 8192,
-  reasoning: 'off',
+  reasoning: 'high',
   vision: false,
   autoCompact: true,
   maxTokensField: 'max_tokens',
@@ -860,7 +860,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                         <ReasoningControl
                           inline
                           disabled={saving}
-                          value={model.reasoning ?? 'off'}
+                          value={model.reasoning ?? 'high'}
                           levels={
                             model.reasoningLevels?.length ? model.reasoningLevels : REASONING_LEVELS
                           }
@@ -1100,13 +1100,13 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                     {t('Select the levels your model accepts. Their order sets the slider range.')}
                   </p>
                   <div className="reasoning-level-options">
-                    {[...new Set([...(editor.reasoningLevels ?? []), ...REASONING_LEVELS])].map((level) => (
+                    {activeReasoningLevels([...new Set([...(editor.reasoningLevels ?? []), ...REASONING_LEVELS])]).map((level) => (
                       <label key={level}>
                         <input
                           type="checkbox"
                           checked={(editor.reasoningLevels ?? REASONING_LEVELS).includes(level)}
                           onChange={(e) => {
-                            const levels = [...new Set([...(editor.reasoningLevels ?? []), ...REASONING_LEVELS])].filter((l) =>
+                            const levels = activeReasoningLevels([...new Set([...(editor.reasoningLevels ?? []), ...REASONING_LEVELS])]).filter((l) =>
                               l === level
                                 ? e.target.checked
                                 : (editor.reasoningLevels ?? REASONING_LEVELS).includes(l),
@@ -1114,9 +1114,9 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                             if (!levels.length) return;
                             smart.edit({
                               reasoningLevels: levels,
-                              reasoning: levels.includes(editor.reasoning ?? 'off')
+                              reasoning: levels.includes(editor.reasoning ?? 'high')
                                 ? editor.reasoning
-                                : levels[0],
+                                : defaultReasoning(levels),
                             });
                           }}
                         />
@@ -1129,7 +1129,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                   <span>{t('Default reasoning')}</span>
                   <ReasoningControl
                     inline
-                    value={editor.reasoning ?? 'off'}
+                    value={editor.reasoning ?? 'high'}
                     levels={editor.reasoningLevels ?? REASONING_LEVELS}
                     onChange={(reasoning) => smart.edit({ reasoning })}
                   />

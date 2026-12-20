@@ -16,6 +16,32 @@ export const isReasoningOff = (value: string) =>
   ['off', 'disabled', 'none', 'false', 'no', 'nothink', 'no-think', 'no_think'].includes(
     value.toLowerCase(),
   );
+export const ACTIVE_REASONING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+export function activeReasoningLevels(levels: readonly string[] = ACTIVE_REASONING_LEVELS): string[] {
+  return levels.filter(level => !isReasoningOff(level));
+}
+/** Prefer high; binary thinking models keep their protocol's enabled value. */
+export function defaultReasoning(levels: readonly string[] = ACTIVE_REASONING_LEVELS): string {
+  const active = activeReasoningLevels(levels);
+  return active.includes('high') ? 'high' : active.find(level => runtimeReasoning(level) === 'high')
+    ?? active.at(-1) ?? levels[0] ?? 'off';
+}
+/** Migrate disabled thinking while retaining models that cannot reason at all. */
+export function normalizeModelReasoning<T extends ModelParameters & { overrides?: Partial<ModelParameters> }>(model: T): T {
+  const active = activeReasoningLevels(model.reasoningLevels);
+  const levels = model.reasoningLevels && active.length ? active : model.reasoningLevels;
+  const reasoning = !model.reasoning || isReasoningOff(model.reasoning)
+    ? defaultReasoning(levels) : model.reasoning;
+  const overrides = model.overrides;
+  const patch = overrides && {
+    ...overrides,
+    ...(overrides.reasoning != null && isReasoningOff(overrides.reasoning) ? { reasoning } : {}),
+    ...(overrides.reasoningLevels ? { reasoningLevels: levels } : {}),
+  };
+  if (reasoning === model.reasoning && JSON.stringify(levels) === JSON.stringify(model.reasoningLevels)
+      && JSON.stringify(patch) === JSON.stringify(overrides)) return model;
+  return { ...model, reasoning, ...(levels ? { reasoningLevels: levels } : {}), ...(patch ? { overrides: patch } : {}) };
+}
 export function runtimeReasoning(value?: string): string | undefined {
   if (!value || isReasoningOff(value)) return undefined;
   return ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value) ? value : 'high';
@@ -99,7 +125,7 @@ export function resolveModelRules(input: {
     contextWindow: context,
     maxTokens: Math.min(context, spec.maxOutputTokens?.max ?? 8192),
     reasoningLevels: levels,
-    reasoning: levels.at(-1) ?? 'disabled',
+    reasoning: defaultReasoning(levels),
     vision: config.properties?.inputFormat?.supportsImage === true,
     autoCompact: true,
     maxTokensField: spec.maxOutputTokens?.map?.includes('max_completion_tokens')
@@ -127,13 +153,13 @@ export function resolveSmartModel(
   provider: Pick<ModelProvider, 'api' | 'baseUrl' | 'templateId'>,
   model: ModelConfiguration,
 ): ModelConfiguration {
-  if (model.configurationMode !== 'smart') return model;
-  return {
+  if (model.configurationMode !== 'smart') return normalizeModelReasoning(model);
+  return normalizeModelReasoning({
     ...model,
     ...resolveModelRules({ ...provider, modelId: model.id }).model,
     ...model.overrides,
     overrides: model.overrides,
-  };
+  });
 }
 
 /** Preserve only explicitly edited leaves so a changed model ID can inherit new defaults. */

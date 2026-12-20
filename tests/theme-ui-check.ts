@@ -43,11 +43,12 @@ const signedIn = {
 const state: any = {
   appVersion: '0.5.0',
   settings: {
+    accessMode: 'full',
     provider: {
       baseUrl: 'https://example.test/v1',
       model: 'fixture-model',
       hasApiKey: true,
-      reasoning: 'off',
+      reasoning: 'high',
     },
     language: 'en',
     petSize: 160,
@@ -61,12 +62,18 @@ const state: any = {
   activeSessionId: 'fixture',
   workspaces: [],
   archivedSessions: [],
-  reminders: [],
+  reminders: ['pending', 'completed', 'cancelled'].map((status, index) => ({
+    id: `reminder-${status}`, title: `${status} reminder`, status, revision: 1,
+    dueAt: now + 86400000, createdAt: now - index * 1000, updatedAt: now,
+  })),
   runtime: { state: 'stopped' },
   run: null,
   assets: [],
   approvals: [],
-  skills: [],
+  skills: [
+    { id: 'available', name: 'Document helper', description: 'Review local documents.', source: 'bundled', mode: 'auto', version: '1.0', hash: 'fixture', requirements: ['office'], compatibility: '', manualOnly: false },
+    { id: 'unavailable', name: 'Computer helper', description: 'Operate desktop apps.', source: 'local', mode: 'off', version: '1.0', hash: 'fixture', requirements: ['computer'], compatibility: '', manualOnly: false },
+  ],
   account: signedOut,
 };
 const calls: string[] = [];
@@ -76,6 +83,9 @@ const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method,
   if (method === 'get_snapshot') return state;
   if (method === 'get_transcript') return [];
   if (method === 'lease') return {};
+  if (method === 'refresh_skills') return { skills: state.skills };
+  if (method === 'mcp_config') return [{ name: 'Fixture server', command: 'fixture', args: [], exposure: 'codemode', enabled: false }];
+  if (method === 'mcp_status') return { servers: [{ name: 'Fixture server', state: 'disabled', exposure: 'codemode', toolCount: 0, tools: [] }], diagnostics: 'Fixture connection diagnostics' };
   if (method === 'save_settings') {
     await new Promise<void>((done) => {
       finishSave = done;
@@ -113,12 +123,12 @@ async function settled() {
     ),
   );
 }
-async function readable(selector: string) {
+async function readable(selector: string, scan = false) {
   await settled();
   const variant = await page.evaluate(
     () => `${document.documentElement.dataset.palette}/${document.documentElement.dataset.theme}`,
   );
-  const values = await page.locator(selector).evaluateAll((elements) => {
+  const values = await page.locator(selector).evaluateAll((elements, scan) => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -130,22 +140,30 @@ async function readable(selector: string) {
         index === 3 ? value / 255 : value,
       );
     };
-    const over = (a: number[], b: number[]) =>
-      a
-        .slice(0, 3)
-        .map((c, i) => c * a[3] + b[i] * (1 - a[3]))
-        .concat(1);
-    const backgrounds = (element: Element | null): number[][] => {
-      if (!element) return [[255, 255, 255, 1]];
-      const style = getComputedStyle(element);
-      const base = rgba(style.backgroundColor);
-      const beneath =
-        base[3] === 1 ? [base] : backgrounds(element.parentElement).map((bg) => over(base, bg));
-      // Check both ends of real computed gradients as well as solid/transparent surfaces.
-      const colors = style.backgroundImage.match(/(?:rgba?|color)\([^)]*\)/g);
-      return colors?.length
-        ? colors.flatMap((color) => beneath.map((bg) => over(rgba(color), bg)))
-        : beneath;
+    const over = (a: number[], b: number[]) => {
+      const alpha = a[3] + b[3] * (1 - a[3]);
+      return a.slice(0, 3).map((c, i) => alpha ? (c * a[3] + b[i] * b[3] * (1 - a[3])) / alpha : 0).concat(alpha);
+    };
+    // Composite text and its background through each ancestor's opacity group.
+    const pixels = (element: Element, foreground: number[]) => {
+      let pairs = [{ fg: foreground, bg: [0, 0, 0, 0] }];
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        const base = rgba(style.backgroundColor);
+        const colors = style.backgroundImage.match(/(?:rgba?|color)\([^)]*\)/g);
+        const surfaces = colors?.length ? colors.map(color => over(rgba(color), base)) : [base];
+        const opacity = Number(style.opacity);
+        // Opaque child pixels cover ancestor backgrounds; only ancestor opacity
+        // can expose those backgrounds again. Avoid multiplying identical cases.
+        pairs = pairs.flatMap(pair => (pair.bg[3] === 1 ? [[0, 0, 0, 0]] : surfaces).map(surface => {
+          const fg = over(pair.fg, surface), bg = over(pair.bg, surface);
+          fg[3] *= opacity; bg[3] *= opacity;
+          return { fg, bg };
+        }));
+        pairs = [...new Map(pairs.map(pair => [JSON.stringify(pair), pair])).values()];
+        if (pairs.length > 1024) throw new Error('Too many background layers for contrast evaluation');
+      }
+      return pairs.map(({ fg, bg }) => ({ fg: over(fg, [255,255,255,1]), bg: over(bg, [255,255,255,1]) }));
     };
     const luminance = (rgb: number[]) =>
       rgb
@@ -156,25 +174,33 @@ async function readable(selector: string) {
         })
         .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
     return elements
-      .filter((element) => element.getClientRects().length)
-      .map((element) => {
-        const style = getComputedStyle(element);
+      .filter(element => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !element.closest('[aria-hidden="true"], svg'))
+      .filter(element => !scan || ['INPUT','TEXTAREA','SELECT'].includes(element.tagName) || [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()))
+      .filter(element => !['OPTION','SCRIPT','STYLE'].includes(element.tagName) && !(element instanceof HTMLInputElement && ['checkbox','radio','range','color'].includes(element.type)))
+      .map(element => {
+        const input = element as HTMLInputElement;
+        const placeholder = ['INPUT','TEXTAREA'].includes(element.tagName) && !input.value && !!input.placeholder;
+        const style = getComputedStyle(element, placeholder ? '::placeholder' : null);
         const foreground = rgba(style.color);
-        const ratios = backgrounds(element).map((bg) => {
-          const a = luminance(over(foreground, bg)),
-            b = luminance(bg);
+        if (placeholder) foreground[3] *= Number(style.opacity);
+        const ratios = pixels(element, foreground).map(({ fg, bg }) => {
+          const a = luminance(fg), b = luminance(bg);
           return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
         });
         return {
-          label: element.textContent?.trim().slice(0, 70) || element.getAttribute('aria-label'),
+          label: placeholder ? input.placeholder : input.value || element.textContent?.trim().slice(0, 70) || element.getAttribute('aria-label'),
+          element: element.tagName + '.' + element.className,
           ratio: Math.min(...ratios),
         };
       });
-  });
+  }, scan);
   assert(values.length, 'Contrast checks must find rendered controls: ' + selector);
-  for (const value of values)
-    assert(value.ratio >= 4.5, `${variant} ${selector}: ${JSON.stringify(value)}`);
+  const failures = values.filter(value => value.ratio < 4.5);
+  assert(!failures.length, `${variant} ${selector}: ${JSON.stringify(failures.slice(0, 25), null, 2)}`);
 }
+const contrastFailures: string[] = [];
+const audit = async () => { try { await readable('.settings-workspace *', true); } catch (error) { contrastFailures.push(String(error)); } };
+
 const category = (name: string) =>
   page.locator('.settings-navigation').getByRole('button', { name, exact: true }).click();
 const mode = () => page.evaluate(() => document.documentElement.dataset.theme);
@@ -197,6 +223,14 @@ try {
     .waitFor();
   assert.equal(await mode(), 'dark');
   await openSettings(page);
+  // Prove that ancestor opacity is included, even with otherwise readable colours.
+  await page.evaluate(() => {
+    const group = document.createElement('div'); group.id = 'contrast-opacity-probe'; group.style.opacity = '.2';
+    group.innerHTML = '<span style="color:#000;background:#fff">Opacity regression probe</span>';
+    document.body.append(group);
+  });
+  await assert.rejects(readable('#contrast-opacity-probe span'), /Opacity regression probe/);
+  await page.locator('#contrast-opacity-probe').evaluate(element => element.remove());
   for (const palette of ['Blue', 'Black & white']) {
     await category('Appearance');
     await page.getByRole('radio', { name: palette, exact: true }).check();
@@ -204,7 +238,22 @@ try {
       await category('Appearance');
       await page.getByRole('combobox', { name: 'Color theme', exact: true }).selectOption(theme);
       const prefix = `${palette === 'Blue' ? 'blue' : 'mono'}-${theme}`;
+      for (const name of ['General', 'Appearance', 'MCP services', 'Skills', 'Built-in tools']) {
+        await category(name);
+        if (name === 'MCP services') await page.locator('.mcp-server').waitFor();
+        await audit();
+        if (name === 'MCP services') {
+          await page.getByRole('button', { name: 'Add MCP server', exact: true }).click();
+          await audit();
+        }
+        if (name === 'Built-in tools') {
+          await page.locator('.settings-workspace .access-mode-trigger').click();
+          await readable('.access-mode-trigger, .access-mode-menu strong, .access-mode-menu small');
+          await page.keyboard.press('Escape');
+        }
+      }
       await category('Model service');
+      await audit();
       const save = page.locator('.provider-save-bar .button');
       assert(await save.isDisabled(), 'Unchanged settings disable save');
       await readable('.provider-save-bar .button');
@@ -242,11 +291,16 @@ try {
       state.account = structuredClone(signedIn);
       service.broadcast('host-changed', {});
       await page.locator('.account-wallet').waitFor();
+      await audit();
       await readable(
         '.wallet-label, .account-wallet strong, .account-wallet p, .account-identity small, .account-identity button, .account-avatar, .subscription-card h3, .subscription-remaining > *, .subscription-card footer, .subscription-card .soft-label',
       );
       await settled();
       await page.screenshot({ path: join(evidence, `${prefix}-account.png`) });
+      await page.getByRole('button', { name: 'Back to workbench', exact: true }).click();
+      await page.locator('.sidebar-tools').getByRole('button', { name: 'Reminders', exact: true }).click();
+      await readable('.reminder-info strong, .reminder-info > span, .reminder-status');
+      await openSettings(page);
     }
   }
   await category('Appearance');
@@ -333,8 +387,9 @@ try {
     'Only the explicit model form saves changed settings',
   );
   assert.deepEqual(errors, []);
+  assert.deepEqual(contrastFailures, [], 'All settings text must remain readable');
   console.log(
-    'Theme UI: four variants, enabled/disabled/hover/saving contrast, account/login/subscriptions, persistence, system changes, keyboard, drafts and Chinese narrow layout passed. Explicit fixtures only.',
+    'Theme UI: all seven settings categories in four variants, ancestor opacity, placeholders, permission menus, enabled/disabled/hover/saving contrast, account/login/subscriptions, persistence, system changes, keyboard, drafts and Chinese narrow layout passed. Explicit fixtures only.',
   );
 } finally {
   finishSave?.();

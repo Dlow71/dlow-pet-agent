@@ -820,14 +820,12 @@ button:not(:disabled):active {
   color: var(--warning);
   border-color: var(--warning-border);
 }
-.reminder-row.completed {
-  opacity: 0.6;
+.reminder-row.completed,
+.reminder-row.cancelled {
+  color: var(--text-muted);
 }
 .reminder-row.completed strong {
   text-decoration: line-through;
-}
-.reminder-row.cancelled {
-  opacity: 0.4;
 }
 .reminder-actions {
   display: flex;

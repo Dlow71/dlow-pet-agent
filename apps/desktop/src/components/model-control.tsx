@@ -263,7 +263,7 @@ export function ModelControl({
         <span>{current?.name ?? value.modelId}</span>
         {currentRoute?.groupName &&
           providers.filter((provider) => serviceOf(provider.id) === serviceOf(value.provider))
-            .length > 1 && <small className="current-model-group">{currentRoute.groupName}</small>}
+            .length > 1 && <small className="current-model-group">{t(currentRoute.groupName)}</small>}
         <ChevronDown size={12} />
       </button>
       <FloatingPanel
@@ -392,7 +392,7 @@ export function ModelControl({
                       }}
                     >
                       <Layers size={12} />
-                      <span>{group.groupName ?? t('Default group')}</span>
+                      <span>{t(group.groupName ?? 'Default group')}</span>
                     </button>
                   ))}
                 </div>

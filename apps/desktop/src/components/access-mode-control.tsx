@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, LoaderCircle, Shield, ShieldAlert } from 'lucide-react';
+import { Check, LoaderCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AccessMode } from '@dlow-pet/contracts';
 import type { Host } from '../use-host';
@@ -11,14 +11,12 @@ const options = [
     value: 'default',
     label: 'Default permissions',
     detail: 'Follow each project’s command settings.',
-    icon: Shield,
   },
   {
     value: 'full',
     label: 'Full access',
     detail:
       'Read and edit local files, run commands and access the network without asking each time. Uses your OS permissions.',
-    icon: ShieldAlert,
   },
 ] as const;
 
@@ -42,7 +40,6 @@ export function AccessModeControl({
   const busy = ['running', 'starting'].includes(host.state?.run?.status ?? '');
   const unavailable = disabled || busy || pending;
   const selected = options.find((option) => option.value === mode) ?? options[0];
-  const Icon = selected.icon;
   useEffect(() => {
     if (disabled || busy) setOpen(false);
   }, [disabled, busy]);
@@ -87,7 +84,7 @@ export function AccessModeControl({
         className="access-mode-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-controls={open ? id : undefined}
+        aria-controls={id}
         aria-label={`${t('Access mode')}: ${t(selected.label)}`}
         disabled={unavailable}
         title={
@@ -98,9 +95,8 @@ export function AccessModeControl({
           setOpen((value) => !value);
         }}
       >
-        {pending ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />}
+        {pending && <LoaderCircle size={13} className="spin" aria-hidden="true" />}
         <span>{t(selected.label)}</span>
-        <ChevronDown size={12} />
       </button>
       <FloatingPanel
         open={open}
@@ -108,9 +104,9 @@ export function AccessModeControl({
         onClose={() => setOpen(false)}
         label={t('Access mode')}
         width={364}
+        gap={10}
         above={above}
         align={above ? 'start' : 'end'}
-        gap={10}
       >
         <div
           ref={menu}
@@ -147,17 +143,23 @@ export function AccessModeControl({
               key={option.value}
               type="button"
               role="menuitemradio"
-              data-mode={option.value}
               aria-checked={mode === option.value}
+              data-mode={option.value}
               disabled={pending}
               onClick={() => void select(option.value)}
             >
-              <option.icon size={18} />
               <span>
                 <strong>{t(option.label)}</strong>
                 <small>{t(option.detail)}</small>
               </span>
-              {mode === option.value && <Check size={16} className="access-mode-check" />}
+              {mode === option.value && (
+                <Check
+                  size={18}
+                  strokeWidth={1.75}
+                  className="access-mode-check"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           ))}
           {error && (

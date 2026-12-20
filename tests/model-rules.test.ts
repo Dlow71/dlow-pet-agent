@@ -5,6 +5,9 @@ import {
   editModelParameters,
   MODEL_PROVIDER_TEMPLATES,
   runtimeReasoning,
+  normalizeModelReasoning,
+  defaultReasoning,
+  activeReasoningLevels,
 } from '../packages/contracts/src/model-rules';
 import { mapModelRequest, ModelProxy } from '../apps/desktop/electron/model-proxy';
 import { compileModelOptionMaps } from '../vendor/zcode-model-option-map/src/option-maps';
@@ -27,7 +30,7 @@ test('model, API, site and exact template rules overlay in order', () => {
   expect(site.model.reasoningLevels).toEqual(['high', 'max']);
   expect(site.model.maxTokens).toBe(131072);
   expect(site.optionMaps.maxOutputTokens.map).toContain('max_tokens');
-  expect(common.model.reasoning).toBe('max');
+  expect(common.model.reasoning).toBe('high');
   expect(
     resolveModelRules({
       modelId: 'glm-5.2',
@@ -139,8 +142,14 @@ test('maps use raw levels and produce protocol-specific output fields without SD
       reasoning_effort: 'high',
     },
   );
-  expect(off.thinking?.type).not.toBe('enabled');
-  expect(off.reasoning_effort).not.toBe('high');
+  expect(off.thinking?.type).toBe('enabled');
+  expect(off.reasoning_effort).toBe('high');
+  const unsupported = mapModelRequest(
+    { ...route, reasoning: 'off', reasoningLevels: ['off'] },
+    { model: route.model, max_tokens: 2048, thinking: { type: 'enabled' }, reasoning_effort: 'high' },
+  );
+  expect(unsupported.thinking?.type).not.toBe('enabled');
+  expect(unsupported.reasoning_effort).not.toBe('high');
 });
 
 test('actual Host proxy applies smart maps to each credential group before HTTP', async () => {
@@ -179,7 +188,7 @@ test('actual Host proxy applies smart maps to each credential group before HTTP'
     }
     expect(requests[0].key).toBe('Bearer fixture-group-0');
     expect(requests[1].key).toBe('Bearer fixture-group-1');
-    expect(requests[0].body.reasoning_effort).toBe('none');
+    expect(requests[0].body.reasoning_effort).toBe('high');
     expect(requests[1].body.reasoning_effort).toBe('max');
     expect(requests[1].body.max_completion_tokens).toBe(128000);
   } finally {
@@ -187,4 +196,24 @@ test('actual Host proxy applies smart maps to each credential group before HTTP'
     server.closeAllConnections();
     server.close();
   }
+});
+
+
+test('reasoning defaults to high, migrates disabled aliases and preserves supported choices', () => {
+  expect(defaultReasoning()).toBe('high');
+  for (const off of ['off', 'disabled', 'none', 'false', 'no-think']) {
+    const migrated = normalizeModelReasoning({ reasoning: off, reasoningLevels: [off, 'low', 'high', 'max'], overrides: { reasoning: off } });
+    expect(migrated.reasoning).toBe('high');
+    expect(migrated.reasoningLevels).toEqual(['low', 'high', 'max']);
+    expect(migrated.overrides!.reasoning).toBe('high');
+  }
+  expect(normalizeModelReasoning({ reasoning: 'low' }).reasoning).toBe('low');
+  expect(defaultReasoning(['disabled', 'enabled'])).toBe('enabled');
+  expect(defaultReasoning(['low', 'medium'])).toBe('medium');
+  expect(activeReasoningLevels(['off', 'disabled', 'high'])).toEqual(['high']);
+  const unsupported = { reasoning: 'disabled', reasoningLevels: ['disabled'] };
+  expect(normalizeModelReasoning(unsupported)).toBe(unsupported);
+  expect(resolveSmartModel({ api: 'openai-completions', baseUrl: 'https://example.com/v1' }, {
+    id: 'gpt-6.1-sol', configurationMode: 'smart', overrides: { reasoning: 'off' },
+  }).reasoning).toBe('enabled');
 });

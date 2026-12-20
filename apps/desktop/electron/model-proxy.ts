@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
 import type { ModelConfiguration, ModelApi } from '../../../packages/contracts/src/index';
-import { resolveModelRules, isReasoningOff } from '../../../packages/contracts/src/model-rules.ts';
+import { resolveModelRules, isReasoningOff, normalizeModelReasoning } from '../../../packages/contracts/src/model-rules.ts';
 import { compileModelOptionMaps } from '../../../vendor/zcode-model-option-map/src/option-maps.ts';
 
 export type ModelRoute = {
@@ -17,6 +17,7 @@ export type ModelRoute = {
   models?: ModelConfiguration[];
   configurationMode?: 'smart' | 'manual';
   reasoning?: string;
+  reasoningLevels?: string[];
   maxTokens?: number;
   maxTokensField?: 'max_tokens' | 'max_completion_tokens';
 };
@@ -180,7 +181,10 @@ export function mapModelRequest(route: Omit<ModelRoute, 'apiKey'>, body: any) {
   const resolution = resolveModelRules({ modelId: body.model, api: route.api as ModelApi, baseUrl: route.rulesBaseUrl ?? route.baseUrl, templateId: route.templateId });
   const maxTokens = Number(body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens ?? configuration.maxTokens);
   if (!Number.isInteger(maxTokens) || maxTokens <= 0) throw new Error('Invalid model output limit');
-  const selectedReasoning = configuration.reasoning ?? resolution.model.reasoning!;
+  const selectedReasoning = normalizeModelReasoning({
+    reasoning: configuration.reasoning,
+    reasoningLevels: configuration.reasoningLevels ?? resolution.model.reasoningLevels,
+  }).reasoning!;
   const reasoning = isReasoningOff(selectedReasoning) && !resolution.model.reasoningLevels?.includes(selectedReasoning)
     ? resolution.model.reasoningLevels?.includes('none') ? 'none' : 'disabled'
     : selectedReasoning;

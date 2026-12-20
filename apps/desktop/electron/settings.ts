@@ -13,16 +13,17 @@ import {
   providerService,
 } from '../../../packages/contracts/src/model-catalog';
 
-import { MODEL_PARAMETER_KEYS, resolveSmartModel } from '../../../packages/contracts/src/model-rules';
+import { MODEL_PARAMETER_KEYS, normalizeModelReasoning, resolveSmartModel } from '../../../packages/contracts/src/model-rules';
 
 const validLevel = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(value);
 function model(m: any, provider?: ModelProvider): ModelConfiguration {
   assert(m.configurationMode == null || ['smart', 'manual'].includes(m.configurationMode), 'Invalid model configuration mode');
   if (m.overrides != null) assert(typeof m.overrides === 'object' && !Array.isArray(m.overrides) && Object.keys(m.overrides).every(key => MODEL_PARAMETER_KEYS.includes(key as any)), 'Invalid model overrides');
   if (provider) m = resolveSmartModel(provider, m);
+  else m = normalizeModelReasoning(m);
   const output = m.maxTokens ?? 8192,
     context = m.contextWindow ?? 131072,
-    reasoning = m.reasoning ?? 'off';
+    reasoning = m.reasoning ?? 'high';
   assert(
     Number.isInteger(output) &&
       output >= 256 &&
@@ -74,7 +75,7 @@ const defaults: Settings = {
     api: 'openai-completions',
     maxTokens: 8192,
     contextWindow: 131072,
-    reasoning: 'off',
+    reasoning: 'high',
     vision: false,
     autoCompact: true,
     maxTokensField: 'max_tokens',
@@ -142,7 +143,7 @@ export class SettingsStore {
     }
     for (const p of s.modelProviders) p.models = p.models.map(m => resolveSmartModel(p, m));
     const activeModel = s.modelProviders.find(p => p.id === s.provider.providerId)?.models.find(m => m.id === s.provider.model);
-    if (activeModel?.configurationMode === 'smart') {
+    if (activeModel) {
       const { id: _, name: __, ...parameters } = activeModel;
       Object.assign(s.provider, parameters);
     }

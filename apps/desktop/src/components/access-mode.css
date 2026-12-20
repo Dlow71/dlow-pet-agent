@@ -38,12 +38,6 @@
   border-color: var(--access-color);
   background: var(--access-wash);
 }
-.access-mode-trigger > svg:last-child {
-  transition: transform var(--motion-fast);
-}
-.access-mode-trigger[aria-expanded='true'] > svg:last-child {
-  transform: rotate(180deg);
-}
 .access-mode-trigger:disabled {
   cursor: not-allowed;
   opacity: .75;
@@ -74,7 +68,7 @@
   --option-color: var(--accent-text);
   --option-bg: var(--accent-soft);
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 16px;
+  grid-template-columns: minmax(0, 1fr) 18px;
   align-items: start;
   gap: 10px;
   border-radius: var(--radius-sm);
