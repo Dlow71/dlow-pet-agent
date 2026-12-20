@@ -504,6 +504,7 @@ export class Host extends EventEmitter {
           );
         }
         const canvasState = await this.native.dispatch('canvas_state', {});
+        assert(!canvasState.webOnly, 'Canvas web mode does not support agent tools.');
         if (!canvasState.connected) {
           const connection = await this.account.canvasLogin();
           this.identity(request);
@@ -754,7 +755,7 @@ export class Host extends EventEmitter {
                 result = await this.account.refresh();
                 break;
               case 'account_open_canvas': {
-                const connection = await this.account.canvasLogin();
+                const connection = await this.account.canvasLogin({ interactive: true });
                 result = await this.native.dispatch(
                   'canvas_connect',
                   { connection, theme: args.theme },

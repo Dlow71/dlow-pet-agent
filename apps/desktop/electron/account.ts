@@ -386,7 +386,7 @@ export class Account {
       ...(c.access_token ? { Authorization: `Bearer ${c.access_token}` } : {}),
     };
   }
-  canvasLogin() {
+  canvasLogin(options: { interactive?: boolean } = {}) {
     return this.serial.run(async () => {
       if (!this.credential) {
         const saved = await this.secrets.read('newapi-account');
@@ -395,6 +395,15 @@ export class Account {
       }
       const c = this.credential!;
       const catalog = await this.platformCatalogue();
+      // The original DLOWAPI gateway predates platform tickets. Only an explicit
+      // workspace visit can use the standalone site, never a Pi tool request.
+      if (
+        options.interactive &&
+        catalog === null &&
+        ['https://www.dlowapi.me', 'https://dlowapi.me'].includes(c.base_url)
+      ) {
+        return { mode: 'web' as const, origin: 'https://canvas.dlowapi.me', userId: c.user_id };
+      }
       assert(
         catalog?.canvas_url,
         'Canvas connection is not available. Update the platform service or sign in.',
@@ -434,6 +443,7 @@ export class Account {
         .find((value) => value.startsWith('ai_canvas_session='));
       assert(cookie && cookie.length < 8192, 'Canvas did not establish a session');
       return {
+        mode: 'platform' as const,
         origin: catalog.canvas_url,
         cookie: cookie.slice('ai_canvas_session='.length),
         userId: c.user_id,

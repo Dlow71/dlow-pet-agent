@@ -460,3 +460,66 @@ test('platform directory filters pure generation suppliers, preserves vision cha
     await f.close();
   }
 });
+
+test('Canvas web fallback is limited to interactive visits on the legacy official gateway', async (t) => {
+  const f = await fixture();
+  const official = 'https://www.dlowapi.me';
+  const fetchLocal = globalThis.fetch;
+  const requests: string[] = [];
+  try {
+    await f.login();
+    await assert.rejects(f.account.canvasLogin({ interactive: true }), /not available/);
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+      assert.equal(new URL(url).origin, official);
+      const path = new URL(url).pathname;
+      requests.push(path);
+      return fetchLocal(f.baseUrl + path, options);
+    });
+    await f.account.login(official, 'test', 'test-password');
+    requests.length = 0;
+    await assert.rejects(f.account.canvasLogin(), /not available/);
+    const web = await f.account.canvasLogin({ interactive: true });
+    assert.deepEqual(web, { mode: 'web', origin: 'https://canvas.dlowapi.me', userId: 8 });
+    assert.deepEqual(requests, ['/api/user/self/platform', '/api/user/self/platform']);
+    // A current catalogue with Canvas intentionally disabled is authoritative.
+    f.stats.platform = true;
+    await assert.rejects(f.account.canvasLogin({ interactive: true }), /not available/);
+  } finally {
+    await f.close();
+  }
+});
+
+test('Canvas on a ticket-enabled gateway still binds the session to the signed-in account', async (t) => {
+  const f = await fixture();
+  const origin = 'https://canvas.example.test';
+  try {
+    await f.login();
+    let challenge = '';
+    let user = 8;
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+      const reply = (data: unknown, headers?: HeadersInit) =>
+        Response.json({ success: true, data }, { headers });
+      if (url === f.baseUrl + '/api/user/self/platform') {
+        return reply({ version: 1, groups: [], defaults: {}, canvas_url: origin });
+      }
+      if (url === f.baseUrl + '/api/user/self/platform/canvas-ticket') {
+        challenge = JSON.parse(String(options.body)).challenge;
+        return reply({ ticket: 'b'.repeat(64), canvas_url: origin });
+      }
+      assert.equal(url, origin + '/api/auth/platform');
+      assert.deepEqual(Object.keys(options.headers!), ['Content-Type']);
+      const body = JSON.parse(String(options.body));
+      assert.equal(body.ticket, 'b'.repeat(64));
+      assert.equal(createHash('sha256').update(body.verifier).digest('hex'), challenge);
+      return reply({ configured: true, user: { newapi_user_id: user } },
+        { 'Set-Cookie': 'ai_canvas_session=fixture; HttpOnly' });
+    });
+    assert.deepEqual(await f.account.canvasLogin({ interactive: true }), {
+      mode: 'platform', origin, cookie: 'fixture', userId: 8,
+    });
+    user = 9;
+    await assert.rejects(f.account.canvasLogin({ interactive: true }), /identity did not match/);
+  } finally {
+    await f.close();
+  }
+});

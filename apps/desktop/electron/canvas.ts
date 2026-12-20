@@ -2,7 +2,9 @@ import { BrowserWindow, WebContentsView, session, type Session } from 'electron'
 import { assert, hash } from './util';
 
 type Bounds = { x: number; y: number; width: number; height: number };
-type Connection = { origin: string; cookie: string; userId: number };
+type Connection = { origin: string; userId: number } & (
+  { mode: 'platform'; cookie: string } | { mode: 'web' }
+);
 /** A dedicated trusted-site view, isolated from the desktop bridge and the general browser. */
 export class CanvasWorkspace {
   private view?: WebContentsView;
@@ -10,13 +12,18 @@ export class CanvasWorkspace {
   private origin = '';
   private userId?: number;
   private visible = false;
+  private webOnly = false;
+  private ready = false;
   private theme: 'light' | 'dark' = 'light';
   private bounds?: Bounds;
   constructor(private window: () => BrowserWindow | undefined) {}
   state() {
-    const url = this.view?.webContents.getURL();
+    const url =
+      this.view && !this.view.webContents.isDestroyed() ? this.view.webContents.getURL() : '';
+    const loaded = this.ready && !!url && new URL(url).origin === this.origin;
     return {
-      connected: !!this.view,
+      connected: loaded && !this.webOnly,
+      webOnly: loaded && this.webOnly,
       origin: this.origin || null,
       userId: this.userId ?? null,
       path: url ? new URL(url).pathname : '/image',
@@ -25,7 +32,11 @@ export class CanvasWorkspace {
   async connect(connection: Connection, theme: 'light' | 'dark') {
     const url = new URL(connection.origin);
     assert(url.origin === connection.origin, 'Invalid Canvas origin');
-    if (this.view && this.origin === connection.origin && this.userId === connection.userId) {
+    const webOnly = connection.mode === 'web';
+    if (webOnly) assert(url.origin === 'https://canvas.dlowapi.me', 'Invalid Canvas origin');
+    if (this.view?.webContents.isDestroyed()) await this.clear();
+    const sameAccount = this.origin === connection.origin && this.userId === connection.userId;
+    if (this.view && sameAccount && this.ready && !this.webOnly) {
       const current = await this.tool('generation_get_status', { scope: 'all', limit: 100 }).catch(
         () => null,
       );
@@ -36,11 +47,13 @@ export class CanvasWorkspace {
         'Wait for the active Canvas task before reconnecting',
       );
     }
-    if (this.view && (this.origin !== connection.origin || this.userId !== connection.userId))
-      await this.clear();
+    if (this.view && (!sameAccount || this.webOnly !== webOnly)) await this.clear();
     if (!this.view) {
+      // Keep manual logins separate from ticket sessions and out of disk storage.
+      const prefix = webOnly ? 'dlow-canvas-web-' : 'persist:dlow-canvas-';
+      this.webOnly = webOnly;
       this.partition = session.fromPartition(
-        'persist:dlow-canvas-' + hash(connection.origin + '\n' + connection.userId).slice(0, 32),
+        prefix + hash(connection.origin + '\n' + connection.userId).slice(0, 32),
       );
       this.partition.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
       this.partition.setPermissionCheckHandler(() => false);
@@ -69,17 +82,31 @@ export class CanvasWorkspace {
       contents.on('will-attach-webview', (event) => event.preventDefault());
       this.window()!.contentView.addChildView(this.view);
     }
-    await this.partition!.cookies.set({
-      url: connection.origin,
-      name: 'ai_canvas_session',
-      value: connection.cookie,
-      path: '/',
-      secure: url.protocol === 'https:',
-      httpOnly: true,
-      sameSite: 'lax',
-    });
-    this.theme = theme;
-    await this.view.webContents.loadURL(connection.origin + '/image?embed=desktop&theme=' + theme);
+    const view = this.view;
+    try {
+      if (connection.mode === 'platform') {
+        await this.partition!.cookies.set({
+          url: connection.origin,
+          name: 'ai_canvas_session',
+          value: connection.cookie,
+          path: '/',
+          secure: url.protocol === 'https:',
+          httpOnly: true,
+          sameSite: 'lax',
+        });
+      }
+      this.theme = theme;
+      const path = webOnly ? '/image' : '/image?embed=desktop&theme=' + theme;
+      await view.webContents.loadURL(connection.origin + path);
+      assert(
+        this.view === view && new URL(view.webContents.getURL()).origin === connection.origin,
+        'Invalid Canvas origin',
+      );
+      this.ready = true;
+    } catch (error) {
+      if (this.view === view && !this.ready) await this.clear();
+      throw error;
+    }
     this.apply();
     return this.state();
   }
@@ -133,12 +160,18 @@ export class CanvasWorkspace {
   async setTheme(theme: 'light' | 'dark') {
     if (this.theme === theme) return;
     this.theme = theme;
-    if (this.view && new URL(this.view.webContents.getURL()).origin === this.origin)
+    if (
+      this.view &&
+      this.ready &&
+      !this.webOnly &&
+      new URL(this.view.webContents.getURL()).origin === this.origin
+    )
       await this.view.webContents.executeJavaScript(
         `window.dispatchEvent(new CustomEvent('dlow-theme',{detail:${JSON.stringify(theme)}}))`,
       );
   }
   async tool(name: string, input: Record<string, unknown>) {
+    assert(!this.webOnly && this.ready, 'Connect Canvas from the creative workspace first');
     assert(
       ['workbench_image_get_config', 'workbench_image_generate', 'generation_get_status'].includes(
         name,
@@ -161,7 +194,12 @@ export class CanvasWorkspace {
   }
   async file(key: string) {
     assert(
-      this.partition && this.origin && typeof key === 'string' && key.length <= 1000,
+      !this.webOnly &&
+        this.ready &&
+        this.partition &&
+        this.origin &&
+        typeof key === 'string' &&
+        key.length <= 1000,
       'Invalid Canvas result',
     );
     const response = await this.partition.fetch(
@@ -206,9 +244,11 @@ export class CanvasWorkspace {
     return { extension: extensions[type], dataBase64: data.toString('base64') };
   }
   async clear() {
+    this.ready = false;
+    this.webOnly = false;
     if (this.view) {
       this.window()?.contentView.removeChildView(this.view);
-      this.view.webContents.close();
+      if (!this.view.webContents.isDestroyed()) this.view.webContents.close();
       this.view = undefined;
     }
     if (this.partition) await this.partition.clearStorageData();

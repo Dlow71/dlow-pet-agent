@@ -6,10 +6,29 @@ import type { Host } from '../use-host';
 
 type CanvasState = {
   connected: boolean;
+  webOnly?: boolean;
   origin: string | null;
   userId: number | null;
   path?: string;
 };
+const connectionErrors = [
+  'Wait for the active Canvas task before reconnecting',
+  'Wait for the active Canvas task before switching pages',
+  'Sign in to connect Canvas',
+  'Canvas connection is not available. Update the platform service or sign in.',
+  'Cannot reach the service',
+  'Wait for the current task before changing this setting',
+];
+
+function canvasError(error: unknown) {
+  // Electron wraps IPC failures. Only expose known, translated messages.
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    connectionErrors.find((key) => message.endsWith(key)) ??
+    'Could not connect Canvas. Retry the connection.'
+  );
+}
+
 export function CanvasWorkspacePanel({
   host,
   visible,
@@ -20,78 +39,78 @@ export function CanvasWorkspacePanel({
   onSignIn: () => void;
 }) {
   const { t } = useTranslation();
-  const [connected, setConnected] = useState(false);
+  const [mode, setMode] = useState<'platform' | 'web' | null>(null);
+  const connected = mode !== null;
   const [pending, setPending] = useState(false);
   const [path, setPath] = useState('/image');
   const [error, setError] = useState('');
   const surface = useRef<HTMLDivElement>(null);
-  const busy = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const signedIn = host.state?.account.status === 'signed_in';
-  useEffect(() => {
-    setConnected(false);
-  }, [host.state?.account.user?.id, signedIn]);
-  const connect = useCallback(async () => {
-    if (!native || busy.current) return;
-    busy.current = true;
-    setPending(true);
-    setError('');
-    try {
-      const state = await host.act<CanvasState>('account_open_canvas', {
-        theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
-      });
-      if (mounted.current) {
-        setConnected(state?.connected === true);
-        setPath(state?.path ?? '/image');
-      }
-    } catch (error) {
-      if (mounted.current) {
-        const previous = await command<CanvasState>('canvas_state').catch(() => null);
-        setConnected(previous?.connected === true);
-        setError(String(error).replace(/^Error: /, ''));
-      }
-    } finally {
-      busy.current = false;
-      if (mounted.current) setPending(false);
-    }
-  }, [host.act]);
-  useEffect(() => {
-    if (!native || !visible || !signedIn) return;
-    let disposed = false;
-    void command<CanvasState>('canvas_state')
-      .then((state) => {
-        if (!disposed) {
-          if (state.connected) setConnected(true);
-          else void connect();
+  const userId = host.state?.account.user?.id;
+  const request = useRef(0);
+  const connect = useCallback(
+    async (reuse = false) => {
+      if (!native || !signedIn) return;
+      const current = ++request.current;
+      setPending(true);
+      setError('');
+      const restore = (state: CanvasState | null) => {
+        if (!state || !userId || state.userId !== userId || !(state.connected || state.webOnly))
+          return false;
+        setMode(state.webOnly ? 'web' : 'platform');
+        setPath(state.path ?? '/image');
+        return true;
+      };
+      try {
+        if (reuse) {
+          const state = await command<CanvasState>('canvas_state');
+          if (current !== request.current || restore(state)) return;
         }
-      })
-      .catch(() => {});
-    return () => {
-      disposed = true;
-    };
-  }, [visible, signedIn, connect]);
+        // The panel handles errors inline. host.act also emits a global toast.
+        const state = await command<CanvasState>('account_open_canvas', {
+          theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+        });
+        if (current === request.current && !restore(state)) throw new Error('Canvas unavailable');
+      } catch (error) {
+        if (current !== request.current) return;
+        const previous = await command<CanvasState>('canvas_state').catch(() => null);
+        if (current !== request.current) return;
+        if (!restore(previous)) setMode(null);
+        setError(canvasError(error));
+      } finally {
+        if (current === request.current) setPending(false);
+      }
+    },
+    [signedIn, userId],
+  );
   useEffect(() => {
-    if (!native || !visible || !connected) return;
+    setMode(null);
+    setError('');
+    setPending(false);
+    setPath('/image');
+  }, [signedIn, userId]);
+  useEffect(() => {
+    if (visible) void connect(true);
+    return () => {
+      request.current++;
+    };
+  }, [visible, connect]);
+  useEffect(() => {
+    if (!native || !visible || mode !== 'platform') return;
     let disposed = false;
-    const update = () =>
-      command<CanvasState>('canvas_state')
+    const timer = setInterval(() => {
+      void command<CanvasState>('canvas_state')
         .then((state) => {
-          if (!disposed) setPath(state.path ?? '/image');
+          if (!disposed && state.connected && state.userId === userId)
+            setPath(state.path ?? '/image');
         })
         .catch(() => {});
-    void update();
-    const timer = setInterval(() => void update(), 1000);
+    }, 1000);
     return () => {
       disposed = true;
       clearInterval(timer);
     };
-  }, [visible, connected]);
+  }, [visible, mode, userId]);
   const navigate = async (next: string) => {
     setPending(true);
     setError('');
@@ -99,7 +118,7 @@ export function CanvasWorkspacePanel({
       const state = await command<CanvasState>('canvas_navigate', { path: next });
       setPath(state.path ?? next);
     } catch (error) {
-      setError(String(error).replace(/^Error: /, ''));
+      setError(canvasError(error));
     } finally {
       setPending(false);
     }
@@ -166,33 +185,40 @@ export function CanvasWorkspacePanel({
   }, [visible, connected, signedIn]);
   return (
     <section className="canvas-workspace-panel" hidden={!visible}>
-      <div className="canvas-workspace-toolbar">
-        <nav className="canvas-mode-navigation" aria-label={t('Creative workspace')}>
-          {[
-            ['/image', 'Images'],
-            ['/video', 'Video'],
-            ['/canvas', 'Canvas'],
-            ['/assets', 'Assets'],
-          ].map(([route, label]) => (
-            <button
-              key={route}
-              type="button"
-              disabled={!connected || pending}
-              aria-current={path.startsWith(route) ? 'page' : undefined}
-              onClick={() => void navigate(route)}
-            >
-              {t(label)}
+      {mode === 'web' ? (
+        <div className="canvas-web-notice">
+          <strong>{t('Canvas web')}</strong>
+          <span>{t('Sign in here separately. Agent tools require a platform connection.')}</span>
+        </div>
+      ) : (
+        <div className="canvas-workspace-toolbar">
+          <nav className="canvas-mode-navigation" aria-label={t('Creative workspace')}>
+            {[
+              ['/image', 'Images'],
+              ['/video', 'Video'],
+              ['/canvas', 'Canvas'],
+              ['/assets', 'Assets'],
+            ].map(([route, label]) => (
+              <button
+                key={route}
+                type="button"
+                disabled={!connected || pending}
+                aria-current={path.startsWith(route) ? 'page' : undefined}
+                onClick={() => void navigate(route)}
+              >
+                {t(label)}
+              </button>
+            ))}
+          </nav>
+          {signedIn && connected && (
+            <button className="button" disabled={pending} onClick={() => void connect()}>
+              <RefreshCw size={14} />
+              {t('Reconnect')}
             </button>
-          ))}
-        </nav>
-        {signedIn && (
-          <button className="button" disabled={pending} onClick={() => void connect()}>
-            <RefreshCw size={14} />
-            {t('Reconnect')}
-          </button>
-        )}
-      </div>
-      {error && (
+          )}
+        </div>
+      )}
+      {error && connected && (
         <p className="canvas-connection-error" role="alert">
           {t(error)}
         </p>
@@ -202,7 +228,11 @@ export function CanvasWorkspacePanel({
           <div className="canvas-workspace-empty">
             <ImagePlus size={36} strokeWidth={1.3} />
             <h1>{t('Make room for your ideas.')}</h1>
-            <p>{t('Images, video and canvas tools, connected to your DLOWAPI account.')}</p>
+            {error ? (
+              <p role="alert">{t(error)}</p>
+            ) : (
+              <p>{t('Images, video and canvas tools, connected to your DLOWAPI account.')}</p>
+            )}
             {pending ? (
               <p role="status">
                 <LoaderCircle size={16} className="spin" />
@@ -213,7 +243,13 @@ export function CanvasWorkspacePanel({
                 className="button primary"
                 onClick={signedIn ? () => void connect() : onSignIn}
               >
-                {t(signedIn ? 'Connect Canvas' : 'Sign in and connect models')}
+                {t(
+                  signedIn
+                    ? error
+                      ? 'Reconnect'
+                      : 'Connect Canvas'
+                    : 'Sign in and connect models',
+                )}
                 <ArrowUpRight size={15} />
               </button>
             )}
