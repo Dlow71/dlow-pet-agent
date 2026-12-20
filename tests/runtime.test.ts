@@ -369,7 +369,6 @@ test('real Pi loop streams, invokes the host bridge, commits history and dedupli
         'create_reminder',
         'delegate_tasks',
         'list_reminders',
-        'stage_learned_skill',
       ]);
       chunk(response, {
         role: 'assistant',
@@ -643,7 +642,7 @@ test('Pi context compaction keeps the full transcript and projects a durable sum
       if (JSON.stringify(body.messages).includes('<summary>')) {
         projected = true;
         expect(body.messages[0].role).toBe('system');
-        expect(body.messages[0].content).toContain('You are DLOWAPI');
+        expect(body.messages[0].content).toContain('You are Waven');
         expect(body.messages[0].content).not.toContain('white bear');
         expect(body.tools.map((tool: any) => tool.function.name)).toContain('create_reminder');
       }

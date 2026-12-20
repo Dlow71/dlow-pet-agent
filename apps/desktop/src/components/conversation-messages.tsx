@@ -29,6 +29,14 @@ const toolLabels: Record<string, [string, typeof Wrench]> = {
   bash: ['Run command', Terminal],
   powershell: ['Run command', Terminal],
   browser_open: ['Open page', Globe],
+  browser_inspect: ['Read page', Globe],
+  browser_wait: ['Wait for page text', Globe],
+  browser_click: ['Click on page', Globe],
+  browser_scroll: ['Scroll page', Globe],
+  browser_fill: ['Fill or select', Globe],
+  browser_tab: ['Select browser tab', Globe],
+  browser_download: ['Save download', Globe],
+  browser_close: ['Close assistant browser', Globe],
   browser_navigate: ['Open page', Globe],
   web_search: ['Search the web', Search],
   search: ['Search', Search],
@@ -69,6 +77,9 @@ function ToolGroup({
     (message) => message.tool?.status === 'failed' || message.status === 'failed',
   ).length;
   const done = messages.filter((message) => message.tool?.status === 'completed').length;
+  const evidence = messages.map(m => m.tool?.evidence).filter(Boolean).at(-1);
+  const evidenceLabel = (value: typeof evidence) => value === 'observed' ? t('Expected text appeared')
+    : value === 'downloaded' ? t('File integrity verified') : t('Action sent, outcome unconfirmed');
   const timed = messages.every((message) => durationOf(message) != null);
   const duration = timed
     ? messages.reduce((sum, message) => sum + durationOf(message)!, 0)
@@ -95,6 +106,7 @@ function ToolGroup({
         {failed > 0 && (
           <span className="tool-group-failure">{t('{{count}} failed', { count: failed })}</span>
         )}
+        {!running && evidence && <span className="tool-group-status">{evidenceLabel(evidence)}</span>}
         {duration != null && <time title={t('Total tool time')}>{seconds(duration)}</time>}
         <ChevronRight size={14} className="tool-group-chevron" />
       </summary>
@@ -120,6 +132,8 @@ function ToolGroup({
                     <LoaderCircle size={13} className="spin" />
                   ) : status === 'failed' ? (
                     <TriangleAlert size={13} />
+                  ) : tool?.evidence === 'dispatched' ? (
+                    <Circle size={11} />
                   ) : status === 'completed' ? (
                     <Check size={13} />
                   ) : (
@@ -130,7 +144,7 @@ function ToolGroup({
                 <strong title={tool?.name}>{t(label)}</strong>
                 <ToolBadge tool={tool} />
                 <span className="tool-step-snippet">
-                  {snippet ||
+                  {(tool?.evidence && evidenceLabel(tool.evidence)) || snippet ||
                     t(
                       status === 'running'
                         ? 'Working…'

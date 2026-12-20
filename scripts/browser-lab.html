@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Waven · Browser Lab</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --accent: #107669;
+      --paper: #fbfaf6;
+      --ink: #202c27;
+      --muted: #60756b;
+      --line: #d9dfdb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --accent: #73d4c5;
+        --paper: #17231e;
+        --ink: #f1f5f0;
+        --muted: #a0afa7;
+        --line: #33463e;
+      }
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: var(--paper);
+      color: var(--ink);
+      font:
+        14px/1.6 system-ui,
+        sans-serif;
+      margin: auto;
+      padding: 30px clamp(10px, 4vw, 36px);
+      max-width: 720px;
+      font-variant-numeric: tabular-nums;
+    }
+    small {
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.13em;
+    }
+    h1 {
+      font-size: 28px;
+      letter-spacing: -0.03em;
+      margin: 12px 0 6px;
+    }
+    p {
+      color: var(--muted);
+      margin: 0 0 22px;
+    }
+    ol {
+      list-style: none;
+      padding: 0;
+    }
+    li {
+      display: grid;
+      grid-template-columns: 24px 1fr auto auto;
+      align-items: center;
+      gap: clamp(5px, 2vw, 16px);
+      border-bottom: 1px solid var(--line);
+      padding: 11px 0;
+    }
+    li > span:first-child {
+      color: var(--muted);
+    }
+    button,
+    a {
+      font: inherit;
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--accent);
+      background: none;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      cursor: pointer;
+      padding: 6px 10px;
+    }
+    button:hover,
+    a:hover {
+      border-color: var(--accent);
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 21px;
+      font-weight: 650;
+      padding: 6px 0 22px;
+    }
+    output {
+      color: var(--accent);
+      font-weight: 650;
+      display: block;
+      margin-bottom: 18px;
+    }
+    html[lang='zh'] [lang='en'],
+    html[lang='en'] [lang='zh'] {
+      display: none;
+    }
+  </style>
+  <small>WAVEN &nbsp; / &nbsp; BROWSER LAB</small>
+  <h1><span lang="zh">记录核对</span><span lang="en">Review records</span></h1>
+  <p lang="zh">
+    本机生成的 72 条模拟记录。只需核对第 72 条，等回执出现后下载报表。刷新不会重复提交。
+  </p>
+  <p lang="en">
+    72 simulated records on this device. Check row 72 only, wait for the receipt, then download the
+    report. Refreshing will not resubmit.
+  </p>
+  <ol>
+    <!--records-->
+  </ol>
+  <footer>
+    <span lang="zh">合计</span><span lang="en">Total</span><span><!--total--></span>
+  </footer>
+  <output aria-live="polite"></output>
+  <a hidden download href="records.csv"
+    ><span lang="zh">下载 CSV</span><span lang="en">Download CSV</span></a
+  >
+  <script>
+    const zh = navigator.language.startsWith('zh');
+    document.documentElement.lang = zh ? 'zh' : 'en';
+    const statusField = document.querySelector('output');
+    document.querySelector('ol').addEventListener('click', async (event) => {
+      const button = event.target.closest('button');
+      if (!button || button.disabled) return;
+      document.querySelectorAll('button').forEach((b) => (b.disabled = true));
+      statusField.textContent = zh ? '正在核对…' : 'Checking…';
+      try {
+        const response = await fetch('check?row=' + button.dataset.id, { method: 'POST' });
+        if (!response.ok) throw Error();
+        statusField.textContent =
+          (zh ? '核对完成' : 'Check complete') + ' · ' + (await response.text());
+        document.querySelector('a').hidden = false;
+      } catch {
+        statusField.textContent = zh
+          ? '结果待确认，请查看终端。'
+          : 'Unconfirmed. Check the terminal.';
+      }
+    });
+  </script>
+</html>
