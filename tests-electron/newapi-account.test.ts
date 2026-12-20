@@ -163,6 +163,91 @@ async function fixture() {
   };
 }
 
+test('restoring a saved session reads the account credential once across concurrent requests', async () => {
+  const f = await fixture();
+  try {
+    let reads = 0;
+    const restarted = new Account({
+      ...f.system,
+      async read(key) {
+        assert.equal(key, 'newapi-account');
+        reads++;
+        return f.system.read(key);
+      },
+    });
+    await restarted.restore(f.settings);
+    assert.equal(reads, 0);
+    await f.login();
+    await f.account.setupAgent(f.settings);
+    await Promise.all([restarted.restore(f.settings), restarted.restore(f.settings)]);
+    assert.equal(restarted.view.status, 'signed_in');
+    assert.equal(restarted.view.agentConnection?.groups, 2);
+    await restarted.restore(f.settings);
+    await restarted.refresh();
+    assert.equal(reads, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test('restore stays signed out when a saved session has no credential', async () => {
+  const f = await fixture();
+  try {
+    f.store.set('newapi-session-saved', '1');
+    await f.account.restore(f.settings);
+    assert.equal(f.account.view.status, 'signed_out');
+    await assert.rejects(f.account.refresh(), /No saved account session/);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a denied restore is not retried in the background and can be requested again', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    await f.account.setupAgent(f.settings);
+    let reads = 0;
+    const account = new Account({
+      ...f.system,
+      async read(key) {
+        if (++reads === 1) throw new Error('Access denied');
+        return f.system.read(key);
+      },
+    });
+    await assert.rejects(account.restore(f.settings), /Access denied/);
+    assert.equal(account.view.status, 'signed_out');
+    assert.equal(reads, 1);
+    await account.restore(f.settings);
+    assert.equal(account.view.status, 'signed_in');
+    assert.equal(reads, 2);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a delayed credential read cannot restore an account after logout', async () => {
+  const f = await fixture();
+  try {
+    await f.login();
+    await f.account.setupAgent(f.settings);
+    const saved = await f.system.read('newapi-account');
+    let release!: (value: string | null) => void;
+    const account = new Account({
+      ...f.system,
+      read: () => new Promise<string | null>((resolve) => { release = resolve; }),
+    });
+    const pending = account.restore(f.settings);
+    await account.logout(f.settings);
+    release(saved);
+    await pending;
+    assert.equal(account.view.status, 'signed_out');
+    assert.equal(f.store.get('newapi-session-saved'), '0');
+  } finally {
+    await f.close();
+  }
+});
+
 test('account provisioning is scoped, idempotent, restorable and keeps secrets private', async () => {
   const f = await fixture();
   const { account, settings, credentials, tokens, stats } = f;
