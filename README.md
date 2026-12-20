@@ -102,6 +102,8 @@ Windows 和 macOS 仍分别构建、签名和验收。Electron 统一 Chromium �
 
 ## 开发与构建
 
+独立的服务器 SSH 初始化命令见 [SSH 一键初始化](docs/ssh-setup.md)：`bun run ssh:setup --init` 创建仓库外配置，填写后运行 `bun run ssh:setup`，自动安装公钥并验证免密连接。
+
 开发机需要 Bun **1.3.14**、Node **22.22.0**。生产宿主使用 Electron **44.7.0**，内置其自带的 Node；Agent 和终端使用独立打包的 Node 22.22.0。常规构建使用原生模块预编译包；需要从源码重编原生模块时，macOS 使用 Xcode Command Line Tools，Windows 使用 Visual Studio C++ Build Tools 与 Windows SDK。Electron 构建不需要 Rust。
 
 ```sh
