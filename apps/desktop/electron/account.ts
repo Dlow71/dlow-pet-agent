@@ -127,6 +127,7 @@ export class Account {
   private pending?: { base: string; cookies: string; started: number };
   private serial = new Serial();
   private browserFlow?: BrowserLogin;
+  private restoring?: Promise<void>;
   constructor(readonly secrets: SecretStore = new Keychain()) {}
   private async fetchView(c: Credential) {
     accountBase(c.base_url);
@@ -322,6 +323,17 @@ export class Account {
       });
     });
   }
+  private async refreshView(credential: Credential) {
+    try {
+      const connection = this.view.agentConnection;
+      this.view = await this.fetchView(credential);
+      this.view.agentConnection = connection;
+      return this.view;
+    } catch (e) {
+      this.view.error = 'Cannot refresh account usage; check your connection or sign in again';
+      throw e;
+    }
+  }
   refresh() {
     this.cancelBrowserLogin();
     return this.serial.run(async () => {
@@ -330,39 +342,49 @@ export class Account {
         assert(saved, 'No saved account session; sign in first');
         this.credential = JSON.parse(saved);
       }
-      try {
-        const connection = this.view.agentConnection;
-        this.view = await this.fetchView(this.credential!);
-        this.view.agentConnection = connection;
-        return this.view;
-      } catch (e) {
-        this.view.error = 'Cannot refresh account usage; check your connection or sign in again';
-        throw e;
-      }
+      return this.refreshView(this.credential!);
     });
   }
-  async restore(settings: SettingsStore) {
-    if (settings.store.get('newapi-session-saved') !== '1') return;
-    const saved = await this.secrets.read('newapi-account');
-    if (!saved || this.browserFlow || this.view.status === 'signed_in') return;
-    await this.refresh();
-    const c = this.credential!;
-    if (settings.store.get('newapi-managed-account') !== hash(`${c.base_url}\n${c.user_id}`))
-      return;
-    const ids: string[] = JSON.parse(settings.store.get('newapi-managed-providers') ?? '[]');
-    const state = settings.get();
-    const suppliers = state.modelProviders!.filter((p) => ids.includes(p.id) && p.hasApiKey);
-    if (suppliers.length)
-      this.view.agentConnection = {
-        status: 'ready',
-        suppliers: providerServices(suppliers).length,
-        groups: suppliers.length,
-        enabledGroups: suppliers.filter((group) => group.enabled).length,
-        models: new Set(suppliers.flatMap((p) => p.models.map((m) => m.id))).size,
-        model: state.provider.model,
-        supplier: state.provider.serviceName ?? state.provider.providerName,
-        groupName: state.provider.groupName,
-      };
+  restore(settings: SettingsStore) {
+    // macOS can ask the user for permission on every credential read.
+    return (this.restoring ??= this.restoreSavedSession(settings).finally(() => {
+      this.restoring = undefined;
+    }));
+  }
+  private async restoreSavedSession(settings: SettingsStore) {
+    const canRestore = () =>
+      settings.store.get('newapi-session-saved') === '1' &&
+      !this.browserFlow &&
+      this.view.status !== 'signed_in';
+    if (!canRestore()) return;
+
+    // Don't block a new login or logout while a Keychain prompt is open.
+    const saved = this.credential ? null : await this.secrets.read('newapi-account');
+    return this.serial.run(async () => {
+      if (!canRestore()) return;
+      if (!this.credential) {
+        if (!saved) return;
+        this.credential = JSON.parse(saved);
+      }
+      const c = this.credential!;
+      await this.refreshView(c);
+      if (settings.store.get('newapi-managed-account') !== hash(`${c.base_url}\n${c.user_id}`))
+        return;
+      const ids: string[] = JSON.parse(settings.store.get('newapi-managed-providers') ?? '[]');
+      const state = settings.get();
+      const suppliers = state.modelProviders!.filter((p) => ids.includes(p.id) && p.hasApiKey);
+      if (suppliers.length)
+        this.view.agentConnection = {
+          status: 'ready',
+          suppliers: providerServices(suppliers).length,
+          groups: suppliers.length,
+          enabledGroups: suppliers.filter((group) => group.enabled).length,
+          models: new Set(suppliers.flatMap((p) => p.models.map((m) => m.id))).size,
+          model: state.provider.model,
+          supplier: state.provider.serviceName ?? state.provider.providerName,
+          groupName: state.provider.groupName,
+        };
+    });
   }
   private async platformCatalogue(): Promise<PlatformCatalog | null> {
     const c = this.credential;
