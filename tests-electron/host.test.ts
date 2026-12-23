@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync,
@@ -643,6 +645,8 @@ test('permissions reject forged runs, revoke waiting approvals and prohibit late
       args: { capability: 'browser', origin: 'https://example.org', access: 'action' },
     };
     await assert.rejects(host.tool({ ...request, runId: uuid() }), /another task/);
+    await assert.rejects(host.command('cancel_run', { runId: uuid(), sessionId: session }), /matching active session/);
+    await assert.rejects(host.command('cancel_run', { runId: host.run.id, sessionId: uuid() }), /matching active session/);
     const pending = host.tool(request);
     await until(() => host.snapshot().approvals.length === 1);
     const aid = host.snapshot().approvals[0].id;
@@ -1012,6 +1016,146 @@ test('synchronous quit cannot query browser session ownership after SQLite close
     assert.doesNotThrow(() => host.changed());
   } finally {
     host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('snapshots isolate damaged history, refresh changed files and recover partial messages on exit', () => {
+  const root = directory();
+  const host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    const session = host.store.get('activeSessionId')!;
+    host.store.materialize(session);
+    const damaged = host.store.beginDraft();
+    host.store.materialize(damaged);
+    const path = join(root, 'sessions', session + '.jsonl');
+    const broken = join(root, 'sessions', damaged + '.jsonl');
+    const header = (id: string) => JSON.stringify({ type: 'session', version: 3, id, timestamp: new Date().toISOString() }) + '\n';
+    const content = (text: string) => header(session) + JSON.stringify({
+      type: 'custom', id: 'checkpoint', customType: 'dlow:state', data: {
+        title: 'Still available',
+        messages: [
+          { id: uuid(), role: 'assistant', text, status: 'streaming' },
+          { id: uuid(), role: 'tool', text: '', tool: { name: 'read', status: 'running' } },
+        ],
+      },
+    }) + '\n';
+    writeFileSync(path, content('Initial'));
+    writeFileSync(broken, header(damaged) + '{"unfinished":');
+    const before = readFileSync(broken, 'utf8');
+    host.run = { id: uuid(), sessionId: session, status: 'running' };
+    const get = (id = session) => host.snapshot().sessions.find(s => s.id === id)!;
+    assert.equal(get(damaged).historyUnavailable, true);
+    assert.throws(() => host.store.document(damaged), /damaged/);
+    assert.equal(readFileSync(broken, 'utf8'), before);
+    assert.equal(get().messages[0].status, 'streaming');
+    assert.equal(get().messages[1].tool?.status, 'running');
+    writeFileSync(path, content('Updated reply'));
+    assert.equal(get().messages[0].text, 'Updated reply');
+    host.run = null;
+    assert.equal(get().messages[0].status, 'failed');
+    assert.equal(get().messages[1].tool?.status, 'interrupted');
+    writeFileSync(broken, header(damaged));
+    assert.equal(get(damaged).historyUnavailable, undefined);
+  } finally {
+    host.run = null;
+    host.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('pinned Pi and the desktop host run the same failing test, two edits and successful retest', async () => {
+  const root = directory();
+  const host = new Host(join(root, 'data'), resources, 'test', native, new Credentials(join(root, 'data'), secrets().store));
+  const shell = process.platform === 'win32' ? 'powershell' : 'bash';
+  const prompt = 'Fix the pricing test in both modules. Verify the result.';
+  const check = "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\n" +
+    "import {sum} from './math.mjs';\nimport {price} from './price.mjs';\n" +
+    "test('sum', () => assert.equal(sum(3,2),5));\ntest('price', () => assert.equal(price(3,2),6));\n";
+  const verify = { name: shell, args: { command: 'node --test check.mjs', timeout: 10 } };
+  const steps = [
+    { name: 'find', args: { pattern: '*.mjs', path: '.' } },
+    { name: 'grep', args: { pattern: 'export const', path: '.' } },
+    { name: 'read', args: { path: 'math.mjs' } },
+    { name: 'read', args: { path: 'price.mjs' } },
+    { name: 'write', args: { path: 'check.mjs', content: check } },
+    verify,
+    { name: 'edit', args: { path: 'math.mjs', edits: [{ oldText: 'x-y', newText: 'x+y' }] } },
+    { name: 'edit', args: { path: 'price.mjs', edits: [{ oldText: 'x+y', newText: 'x*y' }] } },
+    verify,
+  ];
+  const seen: any[][] = [[], []];
+  let mode = 0;
+  // Deterministic provider only. Tool results, shell exit codes and files come from each real runtime.
+  const server = createServer(async (req, res) => {
+    let text = '';
+    for await (const part of req) text += part;
+    const body = JSON.parse(text);
+    const index = seen[mode].length;
+    seen[mode].push(body);
+    const step = steps[index];
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (step) {
+      chunk(res, { role: 'assistant', tool_calls: [{ index: 0, type: 'function', id: 'call_' + index,
+        function: { name: step.name, arguments: JSON.stringify(step.args) } }] });
+    } else chunk(res, { role: 'assistant', content: 'End of controlled run.' });
+    chunk(res, {}, step ? 'tool_calls' : 'stop');
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  try {
+    const baseUrl = 'http://127.0.0.1:' + (server.address() as any).port + '/v1';
+    const projects = ['reference', 'desktop'].map(name => {
+      const dir = join(root, name);
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'math.mjs'), 'export const sum=(x,y)=>x-y;\n');
+      writeFileSync(join(dir, 'price.mjs'), 'export const price=(x,y)=>x+y;\n');
+      return dir;
+    });
+    const agentDir = join(root, 'reference-agent');
+    mkdirSync(agentDir);
+    const { stdout } = await promisify(execFile)(join(resources, process.platform === 'win32' ? 'node.exe' : 'node'),
+      [resolve('tests/fixtures/pi-coding-reference.mjs'), resources, projects[0], agentDir, baseUrl, prompt],
+      { cwd: projects[0], timeout: 30000, env: { ...workerEnvironment(resources), HOME: agentDir, USERPROFILE: agentDir } });
+    const expected = steps.map((step, i) => [step.name, i === 5]);
+    assert.deepEqual(JSON.parse(stdout), expected);
+    mode = 1;
+    const settings = host.settings.get();
+    settings.accessMode = 'default';
+    Object.assign(settings.provider, { baseUrl, model: 'fixture-model', api: 'openai-completions',
+      configurationMode: 'manual', reasoning: 'high', reasoningLevels: ['high'],
+      maxTokens: 4096, maxTokensField: 'max_tokens', contextWindow: 131072 });
+    await host.command('save_settings', { settings, apiKey: uuid() });
+    const sessionId = host.store.beginDraft(host.store.registerWorkspace(projects[1], 'Coding').id);
+    await host.command('configure_workspace', { sessionId, commands: true });
+    await host.command('send_message', { sessionId, requestId: uuid(), message: prompt });
+    await until(() => !host.mainBusy());
+    assert.equal(host.run?.status, 'completed', host.run?.error);
+    const rows = host.snapshot().sessions.find(s => s.id === sessionId)!.messages;
+    assert.deepEqual(rows.filter(m => m.tool).map(m => [m.tool!.name, m.tool!.status === 'failed']), expected);
+    for (const bodies of seen) {
+      assert.equal(bodies.length, steps.length + 1);
+      for (const body of bodies) {
+        assert.equal(body.model, 'fixture-model');
+        assert.equal(body.reasoning_effort, 'high');
+        assert.equal(body.max_tokens, 4096);
+        const user = body.messages.find((m: any) => m.role === 'user');
+        const content = Array.isArray(user?.content) ? user.content.map((p: any) => p.text).join('') : user?.content;
+        assert.equal(content, prompt);
+      }
+      const results = bodies.at(-1).messages.filter((m: any) => m.role === 'tool');
+      assert.equal(results.length, steps.length);
+      assert.match(results[0].content, /math.mjs/);
+      assert.match(results[1].content, /price.mjs/);
+      assert.match(results[5].content, /fail 2/);
+      assert.match(results[8].content, /pass 2/);
+    }
+    for (const file of ['math.mjs', 'price.mjs', 'check.mjs'])
+      assert.equal(readFileSync(join(projects[0], file), 'utf8'), readFileSync(join(projects[1], file), 'utf8'));
+  } finally {
+    host.close();
+    server.closeAllConnections();
+    server.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

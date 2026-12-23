@@ -495,6 +495,10 @@ test('a crashed turn is preserved as interrupted and never silently executed aga
   expect(calls).toBe(2);
   const document = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', `${sessionId}.jsonl`), 'utf8'));
   expect(document.agentMessages.some((message: any) => message.role === 'user')).toBe(true);
+  expect(document.messages.some((message: any) => message.status === 'streaming')).toBe(false);
+  expect(document.messages.find((m: any) => m.role === 'assistant')).toMatchObject({
+    text: 'Partial output', status: 'failed',
+  });
 });
 
 test('bundled Pi coding tools search, edit, create and test real project files, then survive a runtime restart', async () => {

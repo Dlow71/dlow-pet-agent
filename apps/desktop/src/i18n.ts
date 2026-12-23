@@ -4,6 +4,10 @@ import { modelUiChinese } from './model-ui-translations';
 import { platformUiChinese } from './platform-ui-translations';
 
 const zh: Record<string, string> = {
+  'No matching active session': '该任务已结束或不属于当前会话。',
+  'A task is running in another conversation.': '另一个会话中有任务正在运行。',
+  'This conversation could not be read. Its file is preserved. You can still open another chat.':
+    '此会话暂时无法读取，原文件已保留。你可以继续打开其他会话。',
   'Window toolbar': '窗口工具栏',
   'Open side tools': '打开侧边工具',
   'Backdrop opacity': '背景不透明度',

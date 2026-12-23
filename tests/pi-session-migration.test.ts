@@ -80,7 +80,9 @@ test('native compaction, fork and navigation preserve an append-only session tre
   expect(fork.sessionId).toBe(forkId);
   expect(JSON.parse(readFileSync(join(runtime.directory, 'sessions', `${forkId}.jsonl`), 'utf8').split('\n')[0]).id).toBe(forkId);
   expect(readFileSync(file, 'utf8')).toBe(before);
-  await runtime.request('session_navigate', { sessionId, targetId: user.id });
+  const navigation = await runtime.request('session_navigate', { sessionId, targetId: user.id });
+  expect(navigation.editorText).toBe('Remember target 123.');
+  expect(projectSessionJsonl(readFileSync(file, 'utf8')).messages).toEqual([]);
   await submit(runtime, { ...input, message: 'Explore another branch.' });
   const tree = await runtime.request('session_tree', { sessionId });
   expect(tree.tree.length).toBeGreaterThan(0); expect(tree.leafId).toBeTruthy();
@@ -108,4 +110,138 @@ test('external extension stdout is isolated and native Steer/FollowUp reach the 
   expect(runtime.events.find(e => e.runId === runId && terminal.includes(e.type))?.type).toBe('run.completed');
   expect(JSON.stringify(bodies)).toContain('Correct target 456.'); expect(JSON.stringify(bodies)).toContain('Then verify.');
   expect((await runtime.request('ping')).protocolVersion).toBe(1);
+}, 15000);
+
+test('cancel drains both Pi queues before reusing a session and preserves the partial reply', async () => {
+  const runtime = client(), sessionId = randomUUID(), runId = randomUUID();
+  const bodies: any[] = [];
+  const baseUrl = await provider((body, response) => {
+    bodies.push(body);
+    if (bodies.length > 1) return reply(response, 'Clean continuation.');
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write('data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Partial reply"},"finish_reason":null}]}\n\n');
+  });
+  const input = { sessionId, hostCredential: 'test-queue-lifetime', baseUrl, model: 'fixture', capabilities: { subagents: false } };
+  await runtime.request('submit', { ...input, requestId: runId, message: 'Start task' });
+  await runtime.until(() => runtime.events.some(e => e.type === 'message.delta'));
+  for (const method of ['steer', 'follow_up']) {
+    expect(await requestFailure(runtime.request(method, { sessionId: randomUUID(), runId, message: 'wrong session' }))).toContain('matching');
+    await runtime.request(method, { sessionId, runId, message: 'discarded ' + method });
+  }
+  await runtime.request('cancel', { runId });
+  await runtime.until(() => runtime.events.some(e => e.type === 'run.cancelled'));
+  await submit(runtime, { ...input, message: 'New user instruction' });
+  const transcript = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', sessionId + '.jsonl'), 'utf8'));
+  expect(bodies.slice(1).some(b => JSON.stringify(b.messages).includes('discarded'))).toBe(false);
+  expect(bodies).toHaveLength(2);
+  expect(transcript.messages.some((m: any) => m.text === 'Partial reply' && m.status !== 'streaming')).toBe(true);
+  expect(transcript.messages.at(-1).text).toBe('Clean continuation.');
+  expect(runtime.events.filter(e => e.type === 'queue.updated' && e.runId === runId).at(-1)?.payload)
+    .toEqual({ steering: [], followUp: [] });
+}, 15000);
+
+test('a final length stop keeps the partial answer and never records a successful run', async () => {
+  const runtime = client(), sessionId = randomUUID(), requestId = randomUUID();
+  const baseUrl = await provider((_, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end('data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Incomplete code"},"finish_reason":null}]}\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n');
+  });
+  await runtime.request('submit', { sessionId, requestId, message: 'Generate code', hostCredential: 'test-length',
+    baseUrl, model: 'fixture', provider: { autoCompact: false }, capabilities: { subagents: false } });
+  await runtime.until(() => runtime.events.some(e => terminal.includes(e.type)));
+  const doc = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', sessionId + '.jsonl'), 'utf8'));
+  expect(doc.requests[requestId].status).toBe('failed');
+  expect(doc.requests[requestId].error).toMatch(/limit/i);
+  expect(doc.messages.at(-1)).toMatchObject({ status: 'failed', text: 'Incomplete code' });
+  expect(runtime.events.filter(e => terminal.includes(e.type)).map(e => e.type)).toEqual(['run.failed']);
+});
+
+test('long coding runs persist tool output without copying all previous results on every event', async () => {
+  const runtime = client(), sessionId = randomUUID();
+  const workspace = join(runtime.directory, 'project');
+  mkdirSync(workspace);
+  const text = 'repeatable-file-content\n'.repeat(450);
+  writeFileSync(join(workspace, 'data.txt'), text);
+  const count = 12;
+  let calls = 0;
+  const baseUrl = await provider((_, response) => {
+    if (++calls > count) return reply(response, 'End of reads.');
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    const delta = { role: 'assistant', tool_calls: [{ index: 0, id: 'read-' + calls, type: 'function',
+      function: { name: 'read', arguments: JSON.stringify({ path: 'data.txt' }) } }] };
+    response.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] }) +
+      '\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n');
+  });
+  const input = { sessionId, message: 'Read the file', hostCredential: 'test-long-run', baseUrl, model: 'fixture',
+    workspace: { root: workspace, commands: false }, capabilities: { subagents: false } };
+  await submit(runtime, input);
+  const bytes = readFileSync(join(runtime.directory, 'sessions', sessionId + '.jsonl'), 'utf8');
+  console.info('Coding transcript size (12 reads):', Buffer.byteLength(bytes), 'bytes');
+  const document = projectSessionJsonl(bytes);
+  const results = document.messages.filter((m: any) => m.role === 'tool');
+  expect(results).toHaveLength(count);
+  expect(results.every((m: any) => m.text.includes('repeatable-file-content') && m.tool.status === 'completed' && m.entryId)).toBe(true);
+  const entries = bytes.trimEnd().split('\n');
+  const beforeLast = projectSessionJsonl(entries.slice(0, -1).join('\n'));
+  expect(beforeLast.messages).toEqual(document.messages);
+  const forkId = randomUUID();
+  await runtime.request('session_fork', { sessionId, entryId: results[4].entryId, newSessionId: forkId });
+  const fork = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', forkId + '.jsonl'), 'utf8'));
+  expect(fork.messages.filter((m: any) => m.role === 'tool')).toEqual(results.slice(0, 5));
+  expect(fork.id).toBe(forkId);
+  const navigated = await runtime.request('session_navigate', { sessionId, targetId: results[4].entryId });
+  expect(navigated.cancelled).toBe(false);
+  const restored = projectSessionJsonl(readFileSync(join(runtime.directory, 'sessions', sessionId + '.jsonl'), 'utf8'));
+  expect(restored.messages.filter((m: any) => m.role === 'tool')).toEqual(results.slice(0, 5));
+  expect(Buffer.byteLength(bytes)).toBeLessThan(10 * count * Buffer.byteLength(text));
+}, 20000);
+
+test('workspace admission handles immediate cancellation and refreshes command permission in both directions', async () => {
+  const runtime = client(), sessionId = randomUUID();
+  const root = join(runtime.directory, 'project');
+  mkdirSync(root);
+  const shell = process.platform === 'win32' ? 'powershell' : 'bash';
+  const available: boolean[] = [];
+  const baseUrl = await provider((body, response) => {
+    available.push(body.tools.some((t: any) => t.function.name === shell));
+    reply(response, 'Recorded capabilities.');
+  });
+  const input = { sessionId, hostCredential: 'test-admission', baseUrl, model: 'fixture',
+    capabilities: { subagents: false }, message: 'Inspect available tools' };
+  await submit(runtime, { ...input, workspace: { root, commands: false } });
+  // Send both RPCs back to back, bypassing only the asynchronous fixture registration.
+  const admitted = runtime.writes.find((w: any) => w.method === 'submit') as any;
+  const requestId = randomUUID();
+  const start = runtime.request('submit', { ...admitted.params, requestId });
+  const cancel = runtime.request('cancel', { runId: requestId });
+  await start;
+  expect(await cancel).toEqual({ requested: true });
+  await runtime.until(() => runtime.events.some(e => e.runId === requestId && terminal.includes(e.type)));
+  expect(runtime.events.find(e => e.runId === requestId && terminal.includes(e.type))?.type).toBe('run.cancelled');
+  expect(await runtime.request('cancel', { runId: requestId })).toEqual({ requested: false });
+  for (const commands of [true, false])
+    await submit(runtime, { ...input, workspace: { root, commands } });
+  expect(available).toEqual([false, true, false]);
+}, 15000);
+
+test('cancellation during a Pi input hook prevents the later model call', async () => {
+  const runtime = client(), sessionId = randomUUID(), requestId = randomUUID();
+  const extensions = join(runtime.directory, 'pi-agent', 'extensions');
+  mkdirSync(extensions);
+  writeFileSync(join(extensions, 'hold-input.ts'), `export default function(pi) {
+    pi.on('input', async (_, ctx) => {
+      ctx.ui.notify('input hook waiting');
+      await new Promise(resolve => setTimeout(resolve, 300));
+      return { action: 'continue' };
+    });
+  }`);
+  let calls = 0;
+  const baseUrl = await provider((_, response) => { calls++; reply(response, 'Unexpected request'); });
+  await runtime.request('submit', { sessionId, requestId, message: 'Cancel during input',
+    hostCredential: 'test-preflight', baseUrl, model: 'fixture', capabilities: { subagents: false } });
+  await runtime.until(() => runtime.events.some(e => e.type === 'extension.notify' && e.payload.message === 'input hook waiting'));
+  await runtime.request('cancel', { runId: requestId });
+  await runtime.until(() => runtime.events.some(e => e.runId === requestId && terminal.includes(e.type)));
+  expect(runtime.events.filter(e => terminal.includes(e.type)).map(e => e.type)).toEqual(['run.cancelled']);
+  expect(calls).toBe(0);
 }, 15000);

@@ -45,7 +45,8 @@ import { createDlowCapabilitiesExtension } from './extensions/dlow-capabilities'
 import { createDlowRemindersExtension } from './extensions/dlow-reminders';
 import { createDlowSubagentsExtension } from './extensions/dlow-subagents';
 import type { DlowToolState } from './extensions/dlow-tools';
-import { openSession, readSession, persistSession, sessionFile, forkSession } from './session-store';
+import { interruptPendingMessages, projectBranch } from '../../contracts/src/session-projection';
+import { openSession, readSession, persistProgress, persistSession, sessionFile, forkSession } from './session-store';
 import { toolObservability } from './tool-observability';
 
 export async function startRuntime(rpcWrite: (text: string) => unknown) {
@@ -103,6 +104,7 @@ let active:
       runId: string;
       sessionId: string;
       cancelled: boolean;
+      queueWrites: number;
       document?: SessionDocument;
     }
   | undefined;
@@ -165,16 +167,17 @@ function emit(
 function loadSession(id: string): SessionDocument {
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('Invalid session ID');
   const document = readSession(dataDir, id) as SessionDocument;
-  if (active?.sessionId !== id) interruptToolMessages(document.messages);
+  if (active?.sessionId !== id) interruptPendingMessages(document.messages);
   for (const [requestId, request] of Object.entries(document.requests))
     if (request.status === 'running' && active?.runId !== requestId) request.status = 'interrupted';
   return document;
 }
 
-function persist(document: SessionDocument, token: string): void {
+function persist(document: SessionDocument, token: string, change?: ChatMessage | 'checkpoint'): void {
   const manager = managers.get(document.id);
   if (!manager) throw new Error('Session manager is not open');
-  persistSession(manager, document, token);
+  if (change === 'checkpoint') persistSession(manager, document, token);
+  else persistProgress(manager, document, token, change);
 }
 
 function callHost(
@@ -225,7 +228,9 @@ function callHost(
 }
 
 async function run(input: Record<string, unknown>, document: SessionDocument): Promise<void> {
+  const task = active!;
   const contextAbort = new AbortController();
+  task.contextAbort = contextAbort;
   const unattended = (input.automation as any)?.unattended === true;
   const allowAutomationCommands = unattended && (input.automation as any)?.allowCommands === true;
   const proxyToken = String(input.proxyToken);
@@ -512,7 +517,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     if ((!forge && tools[i].name==='install_forged_plugin') || (!learner && tools[i].name==='stage_learned_skill')) tools.splice(i,1);
   }
   const manager = managers.get(sessionId)!;
-  const signature = JSON.stringify({ sessionId, cwd, browserMode, forge, learner, projectTrusted: input.projectTrusted, accessMode: input.accessMode, automation: input.automation, capabilities: input.capabilities, execution, provider, extraProviders: input.extraProviders, proxyBaseUrl: input.proxyBaseUrl, proxyToken: input.proxyToken, model: input.model, skills: input.skills });
+  const signature = JSON.stringify({ sessionId, cwd, workspace, browserMode, forge, learner, projectTrusted: input.projectTrusted, accessMode: input.accessMode, automation: input.automation, capabilities: input.capabilities, execution, provider, extraProviders: input.extraProviders, proxyBaseUrl: input.proxyBaseUrl, proxyToken: input.proxyToken, model: input.model, skills: input.skills });
   if (skillBindings.length && !tools.some(tool => tool.name === 'read')) {
     const read = createReadTool(cwd, { autoResizeImages: false });
     tools.push({ ...read, execute: async (id, args, signal, update) => {
@@ -524,6 +529,8 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     } });
   }
   const beforeToolCall: PolicyState['beforeToolCall'] = async event => {
+    if (task.cancelled || budgetExceeded)
+      return { block: true, terminate: true, reason: task.cancelled ? 'Task cancelled' : 'Task budget reached' };
     if (unattended) {
       const safe = new Set(['read', 'ls', 'grep', 'find', 'stage_learned_skill', 'reload_skills', 'load_capability',
         ...capabilities.plugins.filter(p => p.capability === 'office').flatMap(p => p.tools.map(t => t.name)),
@@ -610,7 +617,8 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       catch (error) { emit('skills.discovery_failed', { error: cleanError(error) }, sessionId, runId); }
     }
   };
-  active = { agent, session, contextAbort, runId, sessionId, document, cancelled: active?.cancelled ?? false };
+  task.agent = agent;
+  task.session = session;
   const timeout = setTimeout(
     () => {
       budgetExceeded = true;
@@ -620,7 +628,14 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     unattended ? 300000 : extendedExecution ? 1_800_000 : expanded ? 600_000 : 180_000,
   );
   let currentMessageId = '';
+  let lastStreamSave = 0;
+  let lastAssistant: Extract<AgentMessage, { role: 'assistant' }> | undefined;
   const unsubscribe = session.subscribe((event) => {
+    // SDK abort() is a no-op during asynchronous input preflight. Reapply the
+    // run's cancellation as soon as Pi creates its signal, before transport.
+    if (event.type === 'agent_start' && (task.cancelled || budgetExceeded)) void session.abort();
+    if (event.type === 'queue_update')
+      emit('queue.updated', { steering: [...event.steering], followUp: [...event.followUp] }, sessionId, runId);
     if (event.type === 'turn_start') { requestUsage = estimateRequestUsage(agent.state.messages, usageModel, document.contextUsage); publishUsage(requestUsage); emit('queue.updated', { steering: [...session.getSteeringMessages()], followUp: [...session.getFollowUpMessages()] }, sessionId, runId); }
     if (event.type === 'compaction_end') {
       if (event.result) { emit('context.compacted', { result: event.result }, sessionId, runId); publishUsage(estimateRequestUsage(agent.state.messages, usageModel, undefined, Date.now())); }
@@ -702,19 +717,29 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       if (priorTool) Object.assign(priorTool, message);
       else document.messages.push(message);
       if (role === 'user' && !document.title) document.title = text.slice(0, 36);
-      persist(document, proxyToken);
+      if (role === 'assistant') lastStreamSave = 0;
+      persist(document, proxyToken, priorTool ?? message);
       emit('message.started', { message }, sessionId, runId);
     }
     if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
       const delta = event.assistantMessageEvent.delta;
       const message = document.messages.find((message) => message.id === currentMessageId);
-      if (message) message.text += delta;
-      emit('message.delta', { messageId: currentMessageId, delta }, sessionId, runId);
+      if (message) {
+        const offset = message.text.length;
+        message.text += delta;
+        // Keep recoverable progress even if the worker dies before message_end.
+        if (delta && Date.now() - lastStreamSave >= 2000) {
+          lastStreamSave = Date.now();
+          persist(document, proxyToken, message);
+        }
+        emit('message.delta', { messageId: currentMessageId, offset, delta }, sessionId, runId);
+      }
     }
     if (event.type === 'message_end' && event.message.role !== 'system') {
       if (!('content' in event.message)) return;
       if (event.message.role === 'custom' && !event.message.display) return;
       document.agentMessages = agent.state.messages;
+      if (event.message.role === 'assistant') lastAssistant = event.message;
       if (event.message.role === 'assistant' && requestUsage) {
         const usage = completeContextUsage(
           { ...requestUsage, revision: document.contextUsage?.revision ?? requestUsage.revision },
@@ -725,26 +750,33 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       const message = document.messages.find((message) => message.id === currentMessageId);
       if (message) {
         const content = event.message.content;
-        message.text =
+        const finalText =
           typeof content === 'string'
             ? content
             : content
                 .filter((part) => part.type === 'text')
                 .map((part) => part.text)
                 .join('\n');
+        // Some transports end an aborted stream with an empty content array.
+        if (finalText || event.message.role !== 'assistant' || event.message.stopReason !== 'aborted')
+          message.text = finalText;
         message.status = message.tool?.status === 'failed' ? 'failed' : 'committed';
+        if (event.message.role === 'assistant' && event.message.stopReason === 'length')
+          message.status = 'failed';
         if (message.role === 'user' && parseSkillBlock(message.text)) message.text = String(input.message);
         if (event.message.role === 'assistant' && event.message.stopReason === 'error') {
           message.status = 'failed';
           message.text = cleanError(event.message.errorMessage ?? 'Model request failed');
         }
-        persist(document, proxyToken);
+        persist(document, proxyToken, message);
         emit('message.committed', { message }, sessionId, runId);
         // Pi appends the native entry immediately after notifying public listeners.
         // Resolve by object identity after that append, never by display text or ordinal.
         queueMicrotask(() => {
-          const entry = manager.getBranch().find(e => e.type === 'message' && e.message === event.message);
-          if (entry) { message.entryId = entry.id; persist(document, proxyToken); emit('message.committed', { message }, sessionId, runId); }
+          const leaf = manager.getLeafEntry();
+          const entry = leaf?.type === 'message' && leaf.message === event.message
+            ? leaf : manager.getBranch().find(e => e.type === 'message' && e.message === event.message);
+          if (entry) { message.entryId = entry.id; persist(document, proxyToken, message); emit('message.committed', { message }, sessionId, runId); }
         });
       }
     }
@@ -766,7 +798,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         },
       };
       document.messages.push(message);
-      persist(document, proxyToken);
+      persist(document, proxyToken, message);
       emit('message.started', { message }, sessionId, runId);
       emit(
         'tool.started',
@@ -808,7 +840,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         if (['dispatched','observed','downloaded'].includes(evidence)) message.tool.evidence=evidence;
       }
       if (message) {
-        persist(document, proxyToken);
+        persist(document, proxyToken, message);
         emit('message.committed', { message }, sessionId, runId);
       }
       emit(
@@ -842,7 +874,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       (context
         ? `\n\n<selected_files_untrusted_data>\n${context}\n</selected_files_untrusted_data>`
         : '');
-    if (active.cancelled) throw new Error('Task cancelled');
+    if (task.cancelled) throw new Error('Task cancelled');
     const images: ImageContent[] = [];
     for (const asset of attachments.slice(0, 4)) {
       if (!['png', 'jpg', 'jpeg', 'webp'].includes(asset.extension)) continue;
@@ -864,7 +896,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         throw new Error('Invalid image attachment');
       images.push({ type: 'image', data: source.dataBase64, mimeType: source.mimeType });
     }
-    if (active.cancelled) throw new Error('Task cancelled');
+    if (task.cancelled) throw new Error('Task cancelled');
     if (String(input.message).trim() === '/compact') {
       await session.compact();
       publishUsage(estimateRequestUsage(agent.state.messages, usageModel, undefined, Date.now()));
@@ -880,32 +912,41 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
         await command.handler(match![2] ?? '', Object.create(context, { signal: { get: () => contextAbort.signal } }));
       } else await session.prompt(proxyToken.length >= 8 ? prompt.replaceAll(proxyToken, '[redacted]') : prompt, { images });
     }
-    const last = agent.state.messages.at(-1);
+    // A local command or manual compaction must not inherit an earlier request's error.
+    const last = lastAssistant;
     if (budgetExceeded) throw new Error('Task budget reached; partial results have been saved');
-    if (last?.role === 'assistant' && last.stopReason === 'error')
+    if (last?.stopReason === 'length')
+      throw new Error(input.language === 'zh'
+        ? '模型已达到输出长度上限。已保留部分回复，请继续生成或提高输出上限。'
+        : 'Model output limit reached. Partial reply saved. Continue or increase the output limit.');
+    if (last?.stopReason === 'error')
       throw new Error(last.errorMessage ?? 'Model request failed');
-    if (last?.role === 'assistant' && last.stopReason === 'aborted' && !active?.cancelled)
+    if (last?.stopReason === 'aborted' && !task.cancelled)
       throw new Error('Model request was interrupted');
-    const status = active?.cancelled ? 'cancelled' : 'completed';
     await publishResources(cached!, sessionId);
+    const status = task.cancelled ? 'cancelled' : 'completed';
     document.agentMessages = agent.state.messages;
     document.requests[runId] = { status };
-    persist(document, proxyToken);
+    persist(document, proxyToken, 'checkpoint');
     const lastAction = document.messages.findLast(m => m.tool?.runId === runId &&
       ['browser_click','browser_fill','browser_download','browser_wait'].includes(m.tool.name));
     const unconfirmed = lastAction && (!lastAction.tool?.evidence || lastAction.tool.evidence === 'dispatched');
     emit(`run.${status}`, unconfirmed ? { browserOutcome: 'unconfirmed' } : {}, sessionId, runId);
   } catch (error) {
-    const status = active?.cancelled ? 'cancelled' : 'failed';
+    const status = task.cancelled ? 'cancelled' : 'failed';
     const message = cleanError(error);
     document.agentMessages = agent.state.messages;
     document.requests[runId] = { status, error: message };
-    persist(document, proxyToken);
+    persist(document, proxyToken, 'checkpoint');
     emit(`run.${status}`, { error: message }, sessionId, runId);
   } finally {
+    // Pi aborts streaming but intentionally keeps undelivered input for the CLI.
+    // Desktop queues belong to one request and must never run on the next submit.
+    if (task.queueWrites) cached!.signature = '';
+    if (session.pendingMessageCount) session.clearQueue();
     const interrupted = interruptToolMessages(document.messages);
     if (interrupted.length) {
-      persist(document, proxyToken);
+      persist(document, proxyToken, 'checkpoint');
       for (const message of interrupted) emit('message.committed', { message }, sessionId, runId);
     }
     clearTimeout(timeout);
@@ -971,14 +1012,24 @@ input.on('line', async (line) => {
       }
       case 'steer':
       case 'follow_up': {
-        if (!active?.session || active.sessionId !== params.sessionId || active.runId !== params.runId) throw new Error('No matching active session');
+        const task = active;
+        if (!task?.session?.isStreaming || task.cancelled || task.sessionId !== params.sessionId || task.runId !== params.runId)
+          throw new Error('No matching active session');
+        const session = task.session;
         const message = String(params.message ?? '').trim();
         if (!message || message.length > 16000) throw new Error('Message must contain 1–16000 characters');
         if (params.attachments) throw new Error('Queued attachments require the Host image bridge');
-        if (request.method === 'steer') await active.session.steer(message);
-        else await active.session.followUp(message);
-        result = { steering: [...active.session.getSteeringMessages()], followUp: [...active.session.getFollowUpMessages()] };
-        emit('queue.updated', result as Record<string, unknown>, active.sessionId, active.runId);
+        task.queueWrites++;
+        try {
+          if (request.method === 'steer') await session.steer(message);
+          else await session.followUp(message);
+          // An async extension input hook may outlive the run that admitted it.
+          if (active !== task || task.cancelled || !session.isStreaming) {
+            session.clearQueue();
+            throw new Error('No matching active session');
+          }
+          result = { steering: [...session.getSteeringMessages()], followUp: [...session.getFollowUpMessages()] };
+        } finally { task.queueWrites--; }
         break;
       }
       case 'session_tree':
@@ -1005,11 +1056,26 @@ input.on('line', async (line) => {
             ephemeral = true;
           }
           try {
-            result = await session.navigateTree(String(params.targetId));
+            const targetId = String(params.targetId);
+            const previous = manager.getLeafId();
+            const navigation = await session.navigateTree(targetId);
+            result = navigation;
+            if (navigation.cancelled || manager.getLeafId() === previous) break;
             const document = loadSession(sessionId);
-            document.agentMessages = session.agent.state.messages;
-            document.messages = document.agentMessages.filter(m => ['user', 'assistant', 'toolResult'].includes(m.role) && 'content' in m).map(m => ({ id: randomUUID(), role: m.role === 'toolResult' ? 'tool' : m.role as 'user' | 'assistant', text: typeof (m as any).content === 'string' ? (m as any).content : ((m as any).content ?? []).filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n'), status: 'committed', createdAt: (m as any).timestamp ?? Date.now() }));
-            persist(document, String(params.proxyToken ?? ''));
+            const branch = projectBranch(manager.getBranch());
+            // Pi puts a selected user message back into the editor. Its parent
+            // can already contain the pre-append display row, but no native ID.
+            const last = branch.messages.at(-1);
+            if (navigation.editorText !== undefined && last && !last.entryId &&
+                (last.role === 'user' || manager.getEntry(targetId)?.type === 'custom_message'))
+              branch.messages.pop();
+            document.messages = branch.messages;
+            interruptPendingMessages(document.messages);
+            document.agentMessages = branch.agentMessages;
+            document.contextUsage = branch.contextUsage;
+            document.usedSkills = branch.usedSkills;
+            document.loadedCapabilities = branch.loadedCapabilities;
+            persist(document, String(params.proxyToken ?? ''), 'checkpoint');
           } finally { if (ephemeral) session.dispose(); }
           emit('session.tree_changed', { sessionId, leafId: manager.getLeafId() }, sessionId);
         }
@@ -1123,26 +1189,36 @@ input.on('line', async (line) => {
           throw new Error('Message must contain 1–16000 characters');
         if ('apiKey' in params || 'accessToken' in params) throw new Error('Host credentials are forbidden in Runtime');
         if (!params.proxyToken) throw new Error('Host model proxy is unavailable');
-        if (params.workspace) {
-          const workspace = params.workspace as Workspace;
-          params.workspace = {
-            ...(await inspectWorkspace(workspace.root)),
-            commands: workspace.commands === true,
-          };
+        // Reserve before asynchronous workspace inspection so an immediate cancel
+        // cannot be acknowledged and then silently lost during admission.
+        active = { runId: requestId, sessionId: document.id, document, cancelled: false, queueWrites: 0 };
+        try {
+          if (params.workspace) {
+            const workspace = params.workspace as Workspace;
+            params.workspace = { ...(await inspectWorkspace(workspace.root)), commands: workspace.commands === true };
+          }
+          const cwd = (params.workspace as Workspace | undefined)?.root ?? (params.execution as { cwd?: string } | undefined)?.cwd ?? dataDir;
+          if (!managers.has(document.id)) managers.set(document.id, openSession(dataDir, document.id, cwd));
+          document.requests[requestId] = { status: 'running' };
+          persist(document, String(params.proxyToken), 'checkpoint');
+        } catch (error) {
+          active = undefined;
+          throw error;
         }
-        if (active) throw new Error('Another task is running');
-        const cwd = (params.workspace as Workspace | undefined)?.root ?? (params.execution as { cwd?: string } | undefined)?.cwd ?? dataDir;
-        if (!managers.has(document.id)) managers.set(document.id, openSession(dataDir, document.id, cwd));
-        active = { runId: requestId, sessionId: document.id, document, cancelled: false };
-        document.requests[requestId] = { status: 'running' };
-        persist(document, String(params.proxyToken));
         result = { runId: requestId, status: 'running' };
         // Respond before starting execution; subscribers see the committed user message next.
         send({ kind: 'response', id: request.id, ok: true, result });
+        if (active.cancelled) {
+          document.requests[requestId] = { status: 'cancelled' };
+          persist(document, String(params.proxyToken), 'checkpoint');
+          active = undefined;
+          emit('run.cancelled', {}, document.id, requestId);
+          return;
+        }
         void run(params, document).catch(error => {
           const message = String(error instanceof Error ? error.message : error).replaceAll(String(params.proxyToken), '[redacted]').slice(0, 500);
           document.requests[requestId] = { status: 'failed', error: message };
-          persist(document, String(params.proxyToken));
+          persist(document, String(params.proxyToken), 'checkpoint');
           emit('run.failed', { error: message }, document.id, requestId);
           cached?.bridge.cancelAll(); active = undefined;
           process.exitCode = 1;
@@ -1153,11 +1229,12 @@ input.on('line', async (line) => {
       case 'cancel': {
         if (active && active.runId === params.runId) {
           active.cancelled = true;
+          active.session?.clearQueue();
           void active.session?.abort();
           active.contextAbort?.abort();
-        }
-        cached?.bridge.cancelAll(); management?.bridge.cancelAll();
-        result = { requested: true };
+          cached?.bridge.cancelAll();
+          result = { requested: true };
+        } else result = { requested: false };
         break;
       }
       case 'shutdown': {

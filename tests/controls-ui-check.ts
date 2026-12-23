@@ -336,6 +336,10 @@ try {
       };
     });
   const send = await placement('.chat-composer-send');
+  state.run = { id: 'other-run', sessionId: 'other-session', status: 'running' };
+  service.broadcast('host-changed', {});
+  await page.getByText('A task is running in another conversation.').waitFor();
+  assert.equal(await page.locator('.chat-composer-stop').count(), 0);
   state.run = { id: 'fixture-running', sessionId: 'controls', status: 'running' };
   service.broadcast('host-changed', {});
   const stop = page.getByRole('button', { name: 'Stop agent', exact: true });
@@ -367,6 +371,8 @@ try {
   assert(narrowStop.dx < 0.5 && narrowStop.dy < 0.5);
   await stop.click();
   await stop.waitFor({ state: 'hidden' });
+  assert.deepEqual(calls.find(c => c.method === 'cancel_run')?.args,
+    { runId: 'fixture-running', sessionId: 'controls' });
   assert.equal(
     calls.filter((c) => c.method === 'cancel_run').length,
     1,

@@ -169,6 +169,7 @@ export interface Session {
   automationId?: string;
   id: string;
   isDraft?: boolean;
+  historyUnavailable?: boolean;
   title: string;
   createdAt: number;
   updatedAt: number;

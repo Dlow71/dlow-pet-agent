@@ -275,6 +275,8 @@ const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method,
   }
   if (method === 'send_message') {
     submissions.push(args);
+    if (args.message === 'Retry terminal receipt' && submissions.filter(s => s.message === args.message).length === 1)
+      return { id: args.requestId, status: 'failed', error: 'Runtime startup failed' };
     if (rejectSubmission) {
       rejectSubmission = false;
       throw new Error('Fixture submission rejected');
@@ -557,6 +559,15 @@ try {
     await new Promise(resolve => setTimeout(resolve, 10));
   await page.getByTitle('Stop agent', { exact: true }).waitFor();
   assert.equal(submissions.at(-1).message, '/compact');
+  await page.getByTitle('Stop agent', { exact: true }).click();
+  await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
+  await composer.fill('Retry terminal receipt');
+  await composer.press('Enter');
+  await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.chat-input-textarea')?.value === 'Retry terminal receipt');
+  const terminalRequest = submissions.at(-1).requestId;
+  await composer.press('Enter');
+  await page.getByTitle('Stop agent', { exact: true }).waitFor();
+  assert.notEqual(submissions.at(-1).requestId, terminalRequest);
   await page.getByTitle('Stop agent', { exact: true }).click();
   await page.getByTitle('Stop agent', { exact: true }).waitFor({ state: 'hidden' });
   await composer.fill('Draft preserved while configuring the app');

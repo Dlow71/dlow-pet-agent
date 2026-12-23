@@ -1,6 +1,6 @@
-import { projectSessionJsonl } from '../../../packages/contracts/src/session-projection';
+import { interruptPendingMessages, projectSessionJsonl } from '../../../packages/contracts/src/session-projection';
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import type {
   Reminder,
@@ -216,38 +216,81 @@ export class Store {
       this.run('DELETE FROM workspaces WHERE id=?', workspace);
     });
   }
-  document(session: string): Row | null {
+  private transcriptPath(session: string): string | undefined {
     id(session);
-    const jsonl = join(this.dataDir, 'sessions', `${session}.jsonl`);
-    const path = existsSync(jsonl) ? jsonl : join(this.dataDir, 'sessions', `${session}.json`);
-    if (!existsSync(path)) return null;
-    inside(join(this.dataDir, 'sessions'), path);
+    const root = join(this.dataDir, 'sessions');
+    for (const extension of ['jsonl', 'json']) {
+      const file = join(root, `${session}.${extension}`);
+      if (existsSync(file)) return inside(root, file);
+    }
+  }
+  private readDocument(path: string): Row {
     try {
       const bytes = readFileSync(path, 'utf8');
-      return path === jsonl ? projectSessionJsonl(bytes) : JSON.parse(bytes);
+      const data = path.endsWith('.jsonl') ? projectSessionJsonl(bytes) : JSON.parse(bytes);
+      if (!data || !Array.isArray(data.messages) || data.messages.some((m: any) =>
+        !m || typeof m.text !== 'string' || !['user', 'assistant', 'tool'].includes(m.role)))
+        throw new Error('Invalid conversation messages');
+      return data;
     } catch {
       throw new Error('A conversation file is damaged; it has been preserved for recovery');
     }
   }
-  sessions(provider: ProviderSettings): Session[] {
+  document(session: string): Row | null {
+    const path = this.transcriptPath(session);
+    return path ? this.readDocument(path) : null;
+  }
+  // Reuse display data for unchanged transcripts across frequent host refreshes.
+  // Never retain native entries (which may contain image bytes) in this cache.
+  private displayCache = new Map<string, { key: string; data: Partial<Session> }>();
+  private display(session: string, provider: ProviderSettings, live: boolean): Partial<Session> {
+    try {
+      const file = this.transcriptPath(session);
+      if (!file) {
+        this.displayCache.delete(session);
+        return {};
+      }
+      const stat = statSync(file, { bigint: true });
+      const key = [file, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, live,
+        provider.contextWindow, provider.maxTokens].join('|');
+      const cached = this.displayCache.get(session);
+      if (cached?.key === key) return cached.data;
+      const d = this.readDocument(file);
+      const messages = d.messages;
+      if (!live) interruptPendingMessages(messages);
+      const data = { title: d.title, createdAt: d.createdAt, updatedAt: d.updatedAt,
+        messages, usedSkills: d.usedSkills, contextUsage: contextUsage(d, provider) };
+      this.displayCache.set(session, { key, data });
+      return data;
+    } catch {
+      // A damaged or temporarily unreadable file must not block the entire app.
+      // Strict document() reads still fail. Never rewrite the original here.
+      this.displayCache.delete(session);
+      return { historyUnavailable: true };
+    }
+  }
+  sessions(provider: ProviderSettings, runningSessionId?: string): Session[] {
     const active = this.get('activeSessionId')!;
     const sessions = this.all(
       'SELECT id,title,created_at AS createdAt FROM sessions WHERE id NOT IN (SELECT session_id FROM archived_sessions) ORDER BY (id=?) DESC,created_at DESC LIMIT 100',
       active,
     ).map((r) => {
-      const d = this.document(r.id);
+      const d = this.display(r.id, provider, r.id === runningSessionId);
       return {
         id: r.id,
-        title: d?.title ?? r.title,
-        createdAt: d?.createdAt ?? r.createdAt,
-        updatedAt: d?.updatedAt ?? r.createdAt,
-        messages: d?.messages ?? [],
-        usedSkills: d?.usedSkills,
-        contextUsage: contextUsage(d, provider),
+        title: d.title ?? r.title,
+        createdAt: d.createdAt ?? r.createdAt,
+        updatedAt: d.updatedAt ?? r.createdAt,
+        messages: d.messages ?? [],
+        usedSkills: d.usedSkills,
+        contextUsage: d.contextUsage,
+        ...(d.historyUnavailable ? { historyUnavailable: true } : {}),
         workspace: this.workspace(r.id),
         automationId: this.one('SELECT automation_id FROM automation_sessions WHERE session_id=?', r.id)?.automation_id,
       } as Session;
     });
+    const visible = new Set(sessions.map(s => s.id));
+    for (const key of this.displayCache.keys()) if (!visible.has(key)) this.displayCache.delete(key);
     const d = this.one(
       'SELECT id,created_at AS createdAt FROM conversation_drafts WHERE id=?',
       active,

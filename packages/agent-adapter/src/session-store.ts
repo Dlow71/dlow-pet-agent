@@ -1,7 +1,8 @@
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { projectSessionJsonl } from '../../contracts/src/session-projection';
+import type { ChatMessage } from '@dlow-pet/contracts';
+import { projectSessionJsonl, type SessionProgress } from '../../contracts/src/session-projection';
 
 export function sessionFile(dataDir: string, id: string) {
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('Invalid session ID');
@@ -36,11 +37,29 @@ export function openSession(dataDir: string, id: string, cwd: string) {
   return SessionManager.open(file, join(dataDir, 'sessions'), cwd);
 }
 
+// Pi retains references to custom entry data. Serialize a detached, redacted copy
+// so later mutations cannot change a previous checkpoint or its fork.
+function snapshot(value: unknown, token: string) {
+  return JSON.parse(JSON.stringify(value, (_key, field) =>
+    typeof field === 'string' && token ? field.replaceAll(token, '[redacted]') : field));
+}
+
 export function persistSession(manager: SessionManager, document: Record<string, any>, token = '') {
   document.updatedAt = Date.now();
   const { agentMessages, ...metadata } = document;
-  const safe = JSON.parse(JSON.stringify(metadata, (_key, value) => typeof value === 'string' && token ? value.replaceAll(token, '[redacted]') : value));
-  manager.appendCustomEntry('dlow:state', safe);
+  manager.appendCustomEntry('dlow:state', snapshot(metadata, token));
+}
+
+export function persistProgress(manager: SessionManager, document: Record<string, any>, token: string, changed?: ChatMessage) {
+  document.updatedAt = Date.now();
+  const { agentMessages, messages, ...metadata } = document;
+  const progress: SessionProgress = { metadata, length: messages.length };
+  if (changed) {
+    const index = messages.lastIndexOf(changed);
+    if (index < 0) throw new Error('Message is missing from this conversation');
+    progress.row = { index, message: changed };
+  }
+  manager.appendCustomEntry('dlow:progress', snapshot(progress, token));
 }
 
 export function forkSession(dataDir: string, manager: SessionManager, entryId: string, newSessionId: string) {

@@ -94,6 +94,14 @@ try {
     server.broadcast('host-changed', {});
     await page.locator('.toolbar-title').filter({ hasText: 'Refreshed notes' }).waitFor();
     assert.match(await latest.innerText(), /Still streaming/);
+    const offset = messages[119].text.length;
+    // A delayed IPC delta can describe text already received via a snapshot.
+    for (const delta of ['\n\nStill streaming', '\n\nStill streaming after refresh']) {
+      server.broadcast('domain', { type: 'message.delta', sessionId: 'thread',
+        payload: { messageId: '119', delta, offset } });
+    }
+    await latest.getByText('Still streaming after refresh').waitFor();
+    assert.equal((await latest.innerText()).match(/Still streaming/g)?.length, 1);
     assert.equal(await list.evaluate((el) => el.scrollTop), 0);
     await jump.click();
     assert.ok(await list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop < 2));

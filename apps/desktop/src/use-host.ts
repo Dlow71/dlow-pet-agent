@@ -167,11 +167,15 @@ export function useHost() {
               if (event.type === 'message.delta')
                 return {
                   ...session,
-                  messages: session.messages.map((message) =>
-                    message.id === event.payload.messageId
-                      ? { ...message, text: message.text + String(event.payload.delta) }
-                      : message,
-                  ),
+                  messages: session.messages.map((message) => {
+                    if (message.id !== event.payload.messageId || message.status !== 'streaming') return message;
+                    // A snapshot can already contain this chunk when IPC is delayed.
+                    const delta = String(event.payload.delta);
+                    const offset = event.payload.offset;
+                    const overlap = typeof offset === 'number' ? message.text.length - offset : 0;
+                    if (overlap < 0 || overlap >= delta.length) return message;
+                    return { ...message, text: message.text + delta.slice(overlap) };
+                  }),
                 };
               const message = event.payload.message as unknown as ChatMessage;
               if (!message) return session;

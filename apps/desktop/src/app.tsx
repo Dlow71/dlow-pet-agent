@@ -834,6 +834,7 @@ function Chat({
   const [welcomeMode, setWelcomeMode] = useState<'chat' | 'code' | 'docs'>('chat');
   const state = host.state!;
   const session = state.sessions.find((item) => item.id === state.activeSessionId);
+  const otherRun = busy && state.run?.sessionId !== state.activeSessionId;
   const workspace = session?.workspace;
   const [openingLink, setOpeningLink] = useState(false);
   const linkPending = useRef(false);
@@ -1099,7 +1100,7 @@ function Chat({
     const restore = () => {
       if (submission) editor?.restoreSubmission(text, undefined, draftKey);
     };
-    if ((!text.trim() && !selectedFiles.length) || busy || sending || actionPending.current) {
+    if (session?.historyUnavailable || (!text.trim() && !selectedFiles.length) || busy || sending || actionPending.current) {
       restore();
       return false;
     }
@@ -1137,12 +1138,19 @@ function Chat({
     setSending(true);
     actionPending.current = true;
     try {
-      await host.act('send_message', {
+      const receipt = await host.act<{ status: string }>('send_message', {
         sessionId,
         message: text.trim() || t('Please review these attachments.'),
         requestId: request.current.id,
         attachmentIds: selectedFiles,
       });
+      if (receipt && ['failed', 'interrupted', 'cancelled'].includes(receipt.status)) {
+        // A terminal receipt is durable. An explicit resubmit needs a fresh ID.
+        // Transport exceptions below retain the ID to deduplicate uncertain sends.
+        request.current = undefined;
+        restore();
+        return false;
+      }
       if (currentSession.current === sessionId) clearFiles();
       request.current = undefined;
       return true;
@@ -1242,6 +1250,11 @@ function Chat({
           onEdit={editMessage}
         />
       </div>
+      {session?.historyUnavailable && (
+        <div className="run-error" role="alert">
+          {t('This conversation could not be read. Its file is preserved. You can still open another chat.')}
+        </div>
+      )}
       {state.run?.sessionId === state.activeSessionId && state.run.error && (
         <div className="run-error" role="alert">
           {state.run.error}
@@ -1262,7 +1275,8 @@ function Chat({
             .slice(0, 3)}
           onPreview={onPreview}
         />
-        {busy && (
+        {otherRun && <div className="run-status">{t('A task is running in another conversation.')}</div>}
+        {busy && !otherRun && (
           <div className="run-status">
             <svg
               className="wave-loader"
@@ -1288,7 +1302,7 @@ function Chat({
         )}
         <fieldset
           className="desktop-composer-controls"
-          disabled={modelSwitching || reasoningSaving || uploading || importing}
+          disabled={session?.historyUnavailable || modelSwitching || reasoningSaving || uploading || importing}
         >
           {!!session?.usedSkills?.length && (
             <div className="skills-used">
@@ -1343,14 +1357,15 @@ function Chat({
               draftKey={draftKey}
               cwd={workspace?.root ?? null}
               onLoadFileIndex={loadFiles}
-              isStreaming={busy || sending}
+              isStreaming={busy && !otherRun}
               onSend={(text) => {
                 void send(text);
               }}
               onSteer={text => queueMessage('steer', text)}
               onFollowUp={text => queueMessage('follow_up', text)}
               onAbort={() => {
-                void host.act('cancel_run').catch(() => {});
+                if (busy && state.run?.sessionId === state.activeSessionId)
+                  void host.act('cancel_run', { runId: state.run.id, sessionId: state.activeSessionId }).catch(() => {});
               }}
               model={{ provider: state.settings.provider.providerId ?? 'legacy', modelId: state.settings.provider.model }}
               hostModelControl={<ModelControl

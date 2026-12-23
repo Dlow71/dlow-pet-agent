@@ -290,7 +290,7 @@ export class Host extends EventEmitter {
       settings: this.settings.get(),
       skills: this.skills.catalog(),
       reminders: this.store.reminders(),
-      sessions: this.store.sessions(this.settings.get().provider),
+      sessions: this.store.sessions(this.settings.get().provider, this.mainBusy() ? this.run?.sessionId : undefined),
       archivedSessions: this.store.archived() as any,
       workspaces: this.store.workspaces(),
       activeSessionId: this.store.get('activeSessionId')!,
@@ -718,6 +718,8 @@ export class Host extends EventEmitter {
     if (name === 'dismiss_extension_notification') { this.extensionUi.notifications = this.extensionUi.notifications.filter(n => n.id !== args.id); this.changed(); return; }
     if (name === 'cancel_run') {
       assert(this.mainBusy(), 'No active task'); const run = this.run!;
+      assert((args.runId === undefined || args.runId === run.id) &&
+        (args.sessionId === undefined || args.sessionId === run.sessionId), 'No matching active session');
       this.revoked.add(run.id); this.computer.stop();
       try { return await this.runtime.request('cancel', { runId: run.id }); }
       finally { this.endPermissions(run.id); }
@@ -1006,7 +1008,7 @@ export class Host extends EventEmitter {
             );
           case 'steer':
           case 'follow_up':
-            assert(this.mainBusy() && this.run?.sessionId === args.sessionId && this.run?.id === args.runId, 'No matching active session');
+            assert(this.mainBusy() && this.run?.sessionId === args.sessionId && this.run?.id === args.runId && !this.revoked.has(args.runId), 'No matching active session');
             return this.runtime.request(name, { sessionId: args.sessionId, runId: args.runId, message: text(args.message, 16000, 'Message') });
           case 'session_tree':
           case 'session_fork':
