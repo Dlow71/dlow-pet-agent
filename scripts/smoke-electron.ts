@@ -19,12 +19,12 @@ const { version } = JSON.parse(await readFile(resolve(root, 'package.json'), 'ut
 assertSmokeBuildInfo(info, version);
 // Check actual embedded bytes with no environment override and no network. This
 // evidence is protocol-only; native IPC below uses an isolated loopback feed.
-if (!info.preview) {
+if (!info.preview && process.platform === 'darwin') {
   const evidence = await verifyEmbeddedManualUpdates(info, clearedSmokeEnvironment(process.env, 'unused-protocol-profile'));
   console.log(JSON.stringify({ passed: true, ...evidence, packaged: packaged >= 0, version: info.version }));
 }
 if (args.includes('--updates-only')) {
-  if (info.preview) throw new Error('--updates-only requires a formal manual-download build');
+  if (info.preview || process.platform !== 'darwin') throw new Error('--updates-only requires a formal Mac manual-download build');
 } else {
   await build({
     entryPoints: [resolve(root, 'tests-electron/native-smoke.ts')],

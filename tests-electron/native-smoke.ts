@@ -27,10 +27,11 @@ const buildInfo = readSmokeBuildInfo(desktop, packagedIndex >= 0 ? executable : 
 assertSmokeBuildInfo(buildInfo, JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version);
 if (!buildInfo.preview) {
   assert.equal(packagedIndex >= 0, true, 'Formal native updates require a packaged application');
-  assert.equal(process.platform, 'darwin', 'Formal manual-download native smoke targets Mac Apple Silicon');
-  assert.equal(process.arch, 'arm64');
+  assert(['darwin/arm64', 'win32/x64'].includes(process.platform + '/' + process.arch), 'Unsupported release platform');
 }
 const updateFeed = updateFixture(buildInfo.version);
+const windowsUpdates = process.platform === 'win32';
+const manifestPath = windowsUpdates ? '/updates/electron.yml' : '/updates/electron-mac.yml';
 let updateRequests = 0;
 const nativeUpdateChecks: string[] = [];
 const dataDir = mkdtempSync(join(tmpdir(), 'dlow-electron-native-'));
@@ -55,13 +56,16 @@ function chunk(res: ServerResponse, delta: unknown, finish: string | null = null
 }
 const site = createServer((req, res) => {
   if (req.url?.startsWith('/updates/')) {
-    if (new URL(req.url, 'http://localhost').pathname !== '/updates/electron-mac.yml') {
+    if (new URL(req.url, 'http://localhost').pathname !== manifestPath) {
       fixtureError = new Error('Update smoke must not request any installer bytes');
       res.writeHead(500); res.end(); return;
     }
     updateRequests++;
     res.writeHead(updateFeed.offline ? 503 : 200, { 'Content-Type': 'text/yaml', 'Cache-Control': 'no-store' });
-    res.end(updateFeed.offline ? 'Isolated offline fixture' : updateFeed.manifest());
+    const manifest = windowsUpdates
+      ? `version: ${updateFeed.version}\npath: Waven-${updateFeed.version}-win-x64.exe\nsha512: ${Buffer.alloc(64).toString('base64')}\n`
+      : updateFeed.manifest();
+    res.end(updateFeed.offline ? 'Isolated offline fixture' : manifest);
     return;
   }
   if (req.url === '/submit') { receipts++; res.end('received'); return; }
@@ -206,8 +210,7 @@ const site = createServer((req, res) => {
 await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
 const env = clearedSmokeEnvironment(process.env, dataDir);
 if (!buildInfo.preview) {
-  // Never let the native process poll the embedded production URL. The separate
-  // protocol check verifies that config with cleared env and injected transport.
+  // Check the embedded feed before overriding it. Never poll production from native smoke.
   env.DLOW_UPDATE_FEED_URL = `http://127.0.0.1:${(site.address() as any).port}/updates/`;
 }
 const args = [...(packagedIndex >= 0 ? [] : [desktop]), `--remote-debugging-port=${port}`];
@@ -619,6 +622,22 @@ try {
     assert.equal(update.currentVersion, buildInfo.version);
     assert.equal(updateRequests, 0, 'Preview must not contact any update feed');
     nativeUpdateChecks.push('manual-preview-updates');
+  } else if (windowsUpdates) {
+    // Check the installed NSIS application's real electron-updater without downloading.
+    for (const [version, phase] of [
+      [buildInfo.version, 'current'], [updateFeed.higherVersion, 'available'],
+      ['0.0.0', 'current'], [buildInfo.version, 'current'],
+    ]) {
+      updateFeed.version = version;
+      const update = await invoke('check_update');
+      assert.equal(update.mode, 'auto');
+      assert.equal(update.phase, phase, JSON.stringify(update));
+      assert.equal(update.version, phase === 'available' ? version : null);
+      assert.equal(update.downloaded, 0);
+      nativeUpdateChecks.push('windows-' + phase + '-' + version);
+    }
+    assert(updateRequests >= 4, 'Windows checks must reach the loopback feed');
+    assert.ifError(fixtureError);
   } else {
     // Native IPC checks never invoke download_update/install_update. Stale-click
     // preflight and external-open recording belong to the protocol suite.

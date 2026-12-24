@@ -38,7 +38,7 @@ export function assertSmokeBuildInfo(info: SmokeBuildInfo, expectedVersion: stri
   assert.equal(info.preview, false);
   assert.equal(info.lite, false);
   assert.equal(info.updates, true, 'Formal builds must enable embedded updates');
-  assert.equal(info.updateSigned, false, 'This smoke suite covers unsigned manual-download builds');
+  assert.equal(info.updateSigned, false, 'This smoke suite covers unsigned builds');
   assert.equal(info.updateFeedUrl, EMBEDDED_UPDATE_FEED, 'Environment must not mask missing/wrong embedded feed');
 }
 
