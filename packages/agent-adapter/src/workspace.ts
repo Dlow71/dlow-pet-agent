@@ -26,7 +26,9 @@ const skipped = new Set([
 /** Compare filesystem identities; access still requires workspacePath validation. */
 export function canonicalPath(path: string): string {
   try {
-    return realpathSync(path);
+    // Match fs.promises.realpath used by skill discovery. On Windows the
+    // JS implementation can retain 8.3 aliases such as RUNNER~1.
+    return realpathSync.native(path);
   } catch {
     return resolve(path);
   }

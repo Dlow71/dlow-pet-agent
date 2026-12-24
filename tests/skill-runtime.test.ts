@@ -282,8 +282,15 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
   await submit([]);
   expect(phase).toBe(6);
   expect(reloads).toBeGreaterThanOrEqual(3);
-  const document = projectSessionJsonl(readFileSync(join(root, 'sessions', `${sessionId}.jsonl`), 'utf8'));
-  expect(document.usedSkills[0].name).toBe('downloaded-workflow');
+  const transcript = () => projectSessionJsonl(readFileSync(join(root, 'sessions', `${sessionId}.jsonl`), 'utf8'));
+  const document = transcript();
+  // Discovery uses the native long path. The read tool deliberately receives
+  // the original path, which can include a Windows short TEMP alias.
+  expect(document.usedSkills).toEqual([
+    { id: 'discovered.fixture', name: 'downloaded-workflow', hash: expect.any(String) },
+  ]);
+  expect(document.skillHistory).toHaveLength(1);
+  expect(runtime.events.filter(e => e.type === 'skill.activated')).toHaveLength(1);
   expect(
     document.agentMessages.some(
       (item: any) =>
@@ -307,6 +314,12 @@ test('one Pi task downloads, discovers, reads and executes a script skill withou
     })),
   );
   expect(phase).toBe(8);
+  const restored = transcript();
+  expect(restored.usedSkills).toEqual(document.usedSkills);
+  expect(restored.skillHistory).toHaveLength(2);
+  expect(restored.skillHistory[0]).toEqual(document.skillHistory[0]);
+  expect(restored.skillHistory[1].runId).not.toBe(document.skillHistory[0].runId);
+  expect(runtime.events.filter(e => e.type === 'skill.activated')).toHaveLength(1);
 }, 30000);
 
 test('local tools can be disabled and project command denial remains authoritative', async () => {
