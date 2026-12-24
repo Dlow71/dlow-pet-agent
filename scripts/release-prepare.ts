@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, rmdir, readdir, readFile, readlink, realpath, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
@@ -400,11 +400,12 @@ async function validateRelease(options: PrepareReleaseOptions, attemptStatusPath
   requireCondition(free.bavail * free.bsize > bundleBytes + 1024 ** 3, `Insufficient space for isolated ZIP extraction plus 1 GiB reserve (${appSize} bundle entries)`);
   await mkdir(outputDir, { recursive: true });
   const scratch = await mkdtemp(join(outputDir, '.verify-'));
-  const mount = join(scratch, 'mount');
+  // macOS can refuse mount points on external volumes with ownership disabled.
+  // Keep extraction on the selected data volume, and mount under a private local directory.
+  const mount = await mkdtemp('/private/tmp/waven-dmg-');
   const zipRoot = join(scratch, 'zip');
   let mounted = false;
   try {
-    await mkdir(mount);
     await command('/usr/bin/hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', mount, dmgPath]);
     mounted = true;
     const dmgBundle = await inspectBundle(join(mount, 'Waven.app'), root, options.version);
@@ -415,6 +416,7 @@ async function validateRelease(options: PrepareReleaseOptions, attemptStatusPath
     requireCondition(JSON.stringify(zipBundle.files) === JSON.stringify(expanded.files), 'ZIP application bytes differ from expanded candidate');
   } finally {
     if (mounted) await command('/usr/bin/hdiutil', ['detach', mount]);
+    await rmdir(mount);
     await rm(scratch, { recursive: true, force: true });
   }
   const generatedRoot = await mkdtemp(join(outputDir, '.prepare-'));

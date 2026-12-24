@@ -137,6 +137,7 @@ bun run desktop:preview
 
 - 测试当前主线时，在 [Verify Electron desktop](https://github.com/Dlow71/dlow-pet-agent/actions/workflows/electron-verify.yml) 选择与目标提交一致的运行记录。Windows 任务成功后，下载 `electron-preview-windows-x64`，解压并运行预览安装包。流水线将测试产物保留 14 天。
 - Windows 本机也可以从干净的 `main` 执行 `git pull --ff-only origin main`、`bun install --frozen-lockfile`、`bun run desktop:preview`。可通过 `bun run test:electron:smoke --packaged "apps/desktop/release/win-unpacked/Waven Preview.exe"` 检查打包后的程序。对外发布前，还需真机验证安装、旧版覆盖升级、数据保留和卸载。
+- [Build Windows offline installer](https://github.com/Dlow71/dlow-pet-agent/actions/workflows/windows-release.yml) 用于生成 Windows x64 完整包。手动选择待发布提交所在的分支，或推送到 `codex/release-build/**`。流水线执行静默安装、启动已安装的应用、通过本地更新源检查版本并卸载，成功后保留 `waven-offline-win-x64` 产物 14 天。产物未做发布者签名，流水线不会自动上传到 CNB。
 - 源码仓库保留安装器源码和构建脚本。正式离线包、ZIP 和对应的 `.blockmap` 作为 [CNB Release](https://cnb.cool/dlowapi/waven/-/releases) 附件分发。验证公开下载及摘要后再更新服务器上的 `electron.yml`（Windows）或 `electron-mac.yml`（macOS）。推送源码不会更新线上安装包或清单。
 - [在线安装器](docs/waven-browser-pilot.md#生成在线安装器) 是可选的小型下载程序。用 `bun run setup:build <最终离线包> <HTTPS版本目录>` 构建到 `.local/setup/`，单独分发。它固定下载地址、字节数及 SHA-256。完整包有任何变化都要重新生成安装器。保留完整离线包作为备用下载和更新载荷。
 
