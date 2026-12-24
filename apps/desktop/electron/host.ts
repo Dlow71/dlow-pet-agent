@@ -664,13 +664,13 @@ export class Host extends EventEmitter {
   private forgedDirectory(value: unknown, sessionId: string) {
     const source = text(value, 4096, 'Plugin directory');
     assert(isAbsolute(source) && lstatSync(source).isDirectory() && !lstatSync(source).isSymbolicLink(), 'Use a real absolute plugin directory');
-    const directory = realpathSync(source), workspace = this.store.workspace(sessionId);
+    const directory = realpathSync.native(source), workspace = this.store.workspace(sessionId);
     const within = (root: string, path: string, allowRoot = false) => {
       const rel = relative(root, path); return (allowRoot || !!rel) && rel !== '..' && !rel.startsWith('..\\') && !rel.startsWith('../') && !isAbsolute(rel);
     };
-    const agentWorkspace = realpathSync(join(this.dataDir, 'agent-workspace'));
-    assert((workspace && within(realpathSync(workspace.root), directory) || within(agentWorkspace, directory)) && directory !== parse(directory).root, 'Plugin directory must stay inside the current workspace');
-    const privateRoot = realpathSync(this.dataDir);
+    const agentWorkspace = realpathSync.native(join(this.dataDir, 'agent-workspace'));
+    assert((workspace && within(realpathSync.native(workspace.root), directory) || within(agentWorkspace, directory)) && directory !== parse(directory).root, 'Plugin directory must stay inside the current workspace');
+    const privateRoot = realpathSync.native(this.dataDir);
     assert(!within(privateRoot, directory, true) || within(agentWorkspace, directory), 'Application private directories are forbidden');
     for (const root of [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean) as string[])
       assert(!within(resolve(root), directory, true), 'System directories are forbidden');
@@ -931,7 +931,7 @@ export class Host extends EventEmitter {
             if (!chosen?.length) return null;
             if (args.sessionId) this.store.requireSession(args.sessionId);
             const inspected = await this.runtime.request('workspace_inspect', {
-              root: realpathSync(chosen[0]),
+              root: realpathSync.native(chosen[0]),
             });
             result = this.store.registerWorkspace(inspected.root, inspected.name);
             await this.ensureProjectTrust(inspected.root);
@@ -961,7 +961,7 @@ export class Host extends EventEmitter {
           case 'send_message':
             return this.send(args);
           case 'check_project_trust': {
-            const root = realpathSync(text(args.root, 4096, 'Project path'));
+            const root = realpathSync.native(text(args.root, 4096, 'Project path'));
             return { root, decision: await this.projectTrust.decision(root), resources: this.projectTrust.resourcesAt(root), ...(await this.runtime.request('check_project_trust', { root })) };
           }
           case 'open_external_url': return this.openExternal(args.url);

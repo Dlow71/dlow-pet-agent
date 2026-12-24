@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify, parseArgs } from 'node:util';
 import { buildCnbDownloadBaseUrl, prepareUpdateFeed } from './prepare-update-feed';
@@ -61,27 +61,30 @@ export async function assertSafeTree(path: string, boundary = path): Promise<voi
 }
 
 export function validateZipEntries(entries: Array<{ name: string; link?: string }>) {
+  // ZIP paths always use slash separators. On Windows the native dirname()
+  // of a drive root is the drive root itself and can never reach '/'.
   const names = new Set<string>();
   for (const entry of entries) {
-    requireCondition(!isAbsolute(entry.name) && !entry.name.includes('\\') && !entry.name.includes('\0') && !entry.name.split('/').includes('..'), `Unsafe ZIP entry: ${entry.name}`);
+    requireCondition(!posix.isAbsolute(entry.name) && !entry.name.includes('\\') && !entry.name.includes('\0') && !entry.name.split('/').includes('..'), `Unsafe ZIP entry: ${entry.name}`);
     requireCondition(entry.name.startsWith('Waven.app/') || entry.name.startsWith('__MACOSX/'), `Unexpected ZIP entry: ${entry.name}`);
-    const normalizedName = resolve('/', entry.name);
+    const normalizedName = posix.resolve('/', entry.name);
     requireCondition(!names.has(normalizedName), `Duplicate ZIP entry: ${entry.name}`);
     names.add(normalizedName);
     if (entry.link !== undefined) {
-      requireCondition(!isAbsolute(entry.link) && !entry.link.includes('\\') && !entry.link.includes('\0'), `Unsafe ZIP link: ${entry.name}`);
-      assertContained('/Waven.app', resolve('/', dirname(entry.name), entry.link));
+      requireCondition(!posix.isAbsolute(entry.link) && !/^[a-z]:/i.test(entry.link) && !entry.link.includes('\\') && !entry.link.includes('\0'), `Unsafe ZIP link: ${entry.name}`);
+      const destination = posix.resolve('/', posix.dirname(entry.name), entry.link);
+      requireCondition(destination === '/Waven.app' || destination.startsWith('/Waven.app/'), `ZIP link escapes candidate: ${entry.name}`);
     }
   }
   // Check normalized names in a second pass: archive ordering and ./ aliases
   // must not allow extraction to traverse an earlier (or later) symlink.
-  const links = new Set(entries.filter(entry => entry.link !== undefined).map(entry => resolve('/', entry.name)));
+  const links = new Set(entries.filter(entry => entry.link !== undefined).map(entry => posix.resolve('/', entry.name)));
   for (const entry of entries) {
-    const path = resolve('/', entry.name);
-    let parent = dirname(path);
+    const path = posix.resolve('/', entry.name);
+    let parent = posix.dirname(path);
     while (parent !== '/') {
       requireCondition(!links.has(parent), `ZIP entry has symlink parent: ${entry.name}`);
-      parent = dirname(parent);
+      parent = posix.dirname(parent);
     }
     requireCondition(entry.link !== undefined || !links.has(path), `ZIP entry aliases symlink: ${entry.name}`);
   }

@@ -131,11 +131,16 @@ bun run dev         # 离线 UI 预览，不连接账户或模型
 bun run desktop:preview
 ```
 
-产物位于 `apps/desktop/release/`：Windows 为 `Waven Preview-0.4.0-win-x64.exe`，macOS 生成 DMG / ZIP。打包临时 staging 目录在成功或失败后自动删除；Mac 预览包使用 ad-hoc 临时签名，构建结束验证整个应用签名。预览数据位于系统应用数据目录的 `com.dlow.pet-agent.electron-preview`，不会读取或修改旧版的对话、提醒和凭据。开发预览也默认使用此隔离标识。
+产物在 `apps/desktop/release/`。Windows x64 的预览安装包为 `Waven Preview-<版本>-win-x64.exe`，macOS 生成 DMG 和 ZIP。预览版使用独立的 `com.dlow.pet-agent.electron-preview` 数据目录。Windows 预览包无 Authenticode 签名，Mac 预览包使用 ad-hoc 临时签名。
 
-`bun run desktop:build` 默认同样构建隔离预览版；只有显式 `bun run desktop:build --release` 且提供签名凭据时才使用正式名称和旧版数据目录。首次打开已有正式数据库前自动创建包含 WAL 的 SQLite 备份。真实旧用户数据与凭据尚未在本轮读取验收，不应仅为试界面使用正式构建。
+### Windows 测试与安装包分发
 
-Windows 预览安装包没有 Authenticode 签名。macOS 正式构建还要求 Apple 签名及公证凭据。`.github/workflows/electron-verify.yml` 分别构建两个平台并运行测试、上传预览包；当前未发布发行版，未启用正式自动发布或自动升级。`src-tauri/` 保留历史实现和共用图标，不参与 Electron 生产构建。
+- 测试当前主线时，在 [Verify Electron desktop](https://github.com/Dlow71/dlow-pet-agent/actions/workflows/electron-verify.yml) 选择与目标提交一致的运行记录。Windows 任务成功后，下载 `electron-preview-windows-x64`，解压并运行预览安装包。流水线将测试产物保留 14 天。
+- Windows 本机也可以从干净的 `main` 执行 `git pull --ff-only origin main`、`bun install --frozen-lockfile`、`bun run desktop:preview`。可通过 `bun run test:electron:smoke --packaged "apps/desktop/release/win-unpacked/Waven Preview.exe"` 检查打包后的程序。对外发布前，还需真机验证安装、旧版覆盖升级、数据保留和卸载。
+- 源码仓库保留安装器源码和构建脚本。正式离线包、ZIP 和对应的 `.blockmap` 作为 [CNB Release](https://cnb.cool/dlowapi/waven/-/releases) 附件分发。验证公开下载及摘要后再更新服务器上的 `electron.yml`（Windows）或 `electron-mac.yml`（macOS）。推送源码不会更新线上安装包或清单。
+- [在线安装器](docs/waven-browser-pilot.md#生成在线安装器) 是可选的小型下载程序。用 `bun run setup:build <最终离线包> <HTTPS版本目录>` 构建到 `.local/setup/`，单独分发。它固定下载地址、字节数及 SHA-256。完整包有任何变化都要重新生成安装器。保留完整离线包作为备用下载和更新载荷。
+
+`bun run desktop:build` 默认构建隔离预览版。使用 `--release` 时会使用正式名称和数据目录，包括 `desktop:release:unsigned`。签名、公证、清单准备和线上验收见 [发布手册](docs/waven-release-runbook.md) 与 [0.6.0 本地发布检查](docs/waven-release-060.md)。
 
 ## 数据与权限
 

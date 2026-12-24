@@ -12,9 +12,10 @@ export class ProjectTrust {
     const { ProjectTrustStore } = await this.sdk;
     return new ProjectTrustStore(join(this.store.dataDir, 'pi-agent')) as { get(root: string): boolean | null; set(root: string, decision: boolean): void };
   }
-  async decision(root: string) { return (await this.nativeStore()).get(realpathSync(root)); }
+  // Match the Runtime's fs.promises.realpath, including Windows 8.3 aliases.
+  async decision(root: string) { return (await this.nativeStore()).get(realpathSync.native(root)); }
   async set(root: string, decision: boolean) {
-    root = realpathSync(root);
+    root = realpathSync.native(root);
     (await this.nativeStore()).set(root, decision);
     this.store.run('INSERT INTO project_trust VALUES(?,?,?) ON CONFLICT(root) DO UPDATE SET decision=excluded.decision,updated_at=excluded.updated_at', root, Number(decision), Date.now());
   }

@@ -161,6 +161,8 @@ describe('strict local Mac release validation', () => {
     }
     expect(() => validateZipEntries([{ name: 'Waven.app/link', link: '../../outside' }])).toThrow();
     expect(() => validateZipEntries([{ name: 'Waven.app/link', link: '/Applications' }])).toThrow();
+    expect(() => validateZipEntries([{ name: 'Waven.app/link', link: 'C:/outside' }])).toThrow();
+    expect(() => validateZipEntries([{ name: 'Waven.app/Contents/MacOS/Waven' }])).not.toThrow();
     expect(() => validateZipEntries([{ name: 'Waven.app/file' }, { name: 'Waven.app/file' }])).toThrow('Duplicate');
     expect(() => validateZipEntries([{ name: 'Waven.app/Contents/Framework/Versions/Current', link: 'A' }])).not.toThrow();
     expect(() => assertContained('/candidate', '/candidate-other/file')).toThrow();

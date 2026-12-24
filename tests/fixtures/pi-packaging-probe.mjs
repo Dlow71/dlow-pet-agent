@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import {
@@ -16,12 +16,16 @@ const cwd = process.argv[2];
 const agentDir = join(cwd, 'pi-agent');
 assert.equal(process.versions.node, '22.22.0');
 assert.equal(process.env.PI_OFFLINE, '1');
+const installed = join(await realpath(resources), 'node_modules');
 for (const name of [
   '@earendil-works/pi-coding-agent', '@earendil-works/pi-agent-core', '@earendil-works/pi-ai',
   '@earendil-works/pi-tui', '@earendil-works/pi-mcp', '@earendil-works/pi-codemode',
   'playwright-core', 'jiti', 'typebox', 'typebox/value', '@earendil-works/pi-ai/models',
 ]) {
-  assert.ok(fileURLToPath(import.meta.resolve(name)).startsWith(join(await realpath(resources), 'node_modules') + sep));
+  // Resolve both sides with the native API (Windows TEMP may be an 8.3 path).
+  const file = await realpath(fileURLToPath(import.meta.resolve(name)));
+  const local = relative(installed, file);
+  assert.ok(local && local !== '..' && !local.startsWith('..' + sep) && !isAbsolute(local), name);
   await import(name);
 }
 assert.equal(typeof createRequire(import.meta.url)('node-pty').spawn, 'function');
@@ -69,7 +73,7 @@ for (const name of ['rg', 'fd']) {
   const binary = join(resources, 'code-tools', name + (process.platform === 'win32' ? '.exe' : ''));
   if (process.platform === 'win32') {
     const matches = execFileSync(join(process.env.SystemRoot, 'System32/where.exe'), [name], { encoding: 'utf8' });
-    assert.equal(resolve(matches.trim().split(/\r?\n/)[0]).toLowerCase(), binary.toLowerCase());
+    assert.equal(await realpath(matches.trim().split(/\r?\n/)[0]), await realpath(binary));
   }
   assert.match(execFileSync(name, ['--version'], { encoding: 'utf8' }), name === 'rg' ? /ripgrep 14\.1\.1/ : /fd 10\.3\.0/);
   toolPaths[name] = binary;
