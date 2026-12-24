@@ -511,35 +511,6 @@ try {
     assert.equal(browserCalls, 3);
     assert.equal(approvals > 0, mode !== 'full', 'Returning to default must restore the browser approval');
   }
-  const terminalId = randomUUID();
-  await page.evaluate(() => {
-    (window as any).__terminalText = '';
-    (window as any).dlowDesktop.on('terminal-event', (event: any) => {
-      if (event.type === 'output')
-        (window as any).__terminalText += new TextDecoder().decode(new Uint8Array(event.data));
-    });
-  });
-  await invoke('terminal_open', {
-    sessionId: snapshot.activeSessionId,
-    terminalId,
-    cols: 80,
-    rows: 24,
-  });
-  await invoke('terminal_write', {
-    id: terminalId,
-    data:
-      process.platform === 'win32'
-        ? "Write-Output ('DLOW_' + 'PTY_READY')\r"
-        : "printf 'DLOW_''PTY_READY\\n'\r",
-  });
-  await page.waitForFunction(
-    () => (window as any).__terminalText.includes('DLOW_PTY_READY'),
-    null,
-    {
-      timeout: 15000,
-    },
-  );
-  await invoke('terminal_close', { id: terminalId });
   const computer = await invoke('inspect_computer_use');
   assert.equal(typeof computer.available, 'boolean');
   assert.equal(typeof computer.supported, 'boolean');
@@ -565,6 +536,28 @@ try {
   const start = sidePanel.getByRole('region', { name: 'New tab', exact: true });
   await start.getByRole('button', { name: /Terminal Run/ }).click();
   await sidePanel.locator('.terminal-toolbar [role="status"]').getByText('Connected', { exact: true }).waitFor();
+  // A successful PTY spawn does not mean PowerShell is ready to accept input.
+  // Exercise the actual xterm panel, including its terminal protocol responses,
+  // and check the rendered output rather than raw ConPTY control sequences.
+  const terminal = sidePanel.locator('.terminal-surface');
+  const windows = process.platform === 'win32';
+  await page.waitForFunction((win) => {
+    const text = document.querySelector('.terminal-surface .xterm-rows')?.textContent ?? '';
+    return win ? /PS\s[\s\S]*>/.test(text) : /\S/.test(text);
+  }, windows, { timeout: 20000 }).catch(() => {
+    throw new Error('The interactive shell did not render its initial prompt');
+  });
+  const input = terminal.locator('.xterm-helper-textarea');
+  await input.focus();
+  // The expected marker never occurs in the input, so echo alone cannot pass.
+  await input.pressSequentially(windows ? "'DLOW_'+'PTY_READY'" : "echo DLOW_''PTY_READY", { delay: 15 });
+  await input.press('Enter');
+  await page.waitForFunction(() =>
+    document.querySelector('.terminal-surface .xterm-rows')?.textContent?.includes('DLOW_PTY_READY'),
+    null, { timeout: 15000 },
+  ).catch(() => {
+    throw new Error('Terminal prompt appeared but the interactive command did not return its result');
+  });
   await page.evaluate(() => { (window as any).__terminalSurface = document.querySelector('.terminal-surface'); });
   await page.locator('.side-panel-launcher').click();
   const startAddress = start.getByRole('textbox', { name: 'Website or document address', exact: true });
