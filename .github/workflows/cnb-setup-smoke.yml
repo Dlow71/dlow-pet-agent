@@ -27,7 +27,7 @@ jobs:
   mac-download:
     if: github.ref_name != 'codex/cnb-online-smoke-060-windows'
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 75
     permissions: {}
     steps:
       - name: Run the public Mac bootstrapper against CNB and check all remaining files
@@ -37,6 +37,20 @@ jobs:
           test "$(uname -m)" = arm64
           cd "$RUNNER_TEMP"
           base=https://cnb.cool/dlowapi/waven/-/releases/download/v0.6.0
+          wait_for_asset() {
+            local code
+            for attempt in {1..60}; do
+              code=$(curl --proto '=https' -LsS --connect-timeout 10 --max-time 20 --range 0-1023 -w '%{http_code}' -o "$RUNNER_TEMP/check.bin" "$base/$1") || code=000
+              if [ "$code" = 206 ] && [ "$(stat -f%z "$RUNNER_TEMP/check.bin")" = 1024 ]; then
+                echo "Range verification passed for $1"
+                return
+              fi
+              echo "Waiting for $1 ($code)"
+              sleep 30
+            done
+            echo "No public download for $1"
+            return 1
+          }
           get_file() {
             curl --proto '=https' --location --fail --silent --show-error --retry 3 --connect-timeout 30 --max-time 600 -o "$1" "$base/$1"
             printf '%s  %s\n' "$2" "$1" | shasum -a 256 -c -
@@ -45,7 +59,9 @@ jobs:
           ditto -x -k Waven-Setup-0.6.0-mac-arm64.zip "$RUNNER_TEMP/setup"
           app="$RUNNER_TEMP/setup/Waven-Setup-0.6.0-mac-arm64.app"
           codesign --verify --deep --strict "$app"
+          wait_for_asset Waven-0.6.0-mac-arm64.dmg
           "$app/Contents/MacOS/WavenSetup" --verify-only
+          wait_for_asset Waven-0.6.0-mac-arm64.zip
           get_file SHA256SUMS.txt 0065ebf3fa9e8829b69b7e9e6723b92b7843de4f74580dc31385230e6053b795
           while read -r sha name; do
             case "$name" in
