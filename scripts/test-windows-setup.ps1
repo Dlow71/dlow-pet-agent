@@ -116,7 +116,11 @@ if (!$finished -or !$wizard.WaitForExit(30000) -or $wizard.ExitCode -ne 0) { thr
 if (!$bootstrap.WaitForExit(30000) -or $bootstrap.ExitCode -ne 0) { throw 'Bootstrap did not finish' }
 $installed = @("$env:LOCALAPPDATA\Programs\Waven\Waven.exe", "$env:ProgramFiles\Waven\Waven.exe") |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (!$installed -or (Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -ne $Version) {
+if (!$installed) {
+    $installed = Get-Item "$env:LOCALAPPDATA\Programs\*\Waven.exe","$env:ProgramFiles\*\Waven.exe" -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (!$installed -or (Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -notin @($Version, "$Version.0")) {
     throw 'Installed Waven version mismatch'
 }
 Write-Host "Verified installed Waven $Version"

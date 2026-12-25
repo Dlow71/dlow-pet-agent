@@ -1,12 +1,13 @@
-name: Verify published Windows setup
+name: Verify published Waven installers
 on:
   push:
-    branches: ['codex/cnb-online-smoke-060']
+    branches: ['codex/cnb-online-smoke-060', 'codex/cnb-online-smoke-060-windows', 'codex/cnb-online-smoke-060-mac']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   install:
+    if: github.ref_name != 'codex/cnb-online-smoke-060-mac'
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
@@ -16,12 +17,15 @@ jobs:
           sparse-checkout: |
             scripts
       - name: Download from CNB, run the pinned setup program and complete the install wizard
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         shell: pwsh
         run: |
           ./scripts/test-windows-setup.ps1 -Version '0.6.0' `
             -SetupHash 'abed043c88fe9b20934015cc5f050282dcda46fd329c9fde49d6d35f631ec2c7' `
             -PackageHash '6bdb155246a5a5d0beaff3ac8b1a9995645c8abb2b553ff1875b127a68b1c376'
   mac-download:
+    if: github.ref_name != 'codex/cnb-online-smoke-060-windows'
     runs-on: macos-15
     timeout-minutes: 40
     permissions: {}
