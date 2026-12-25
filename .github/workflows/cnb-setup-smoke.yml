@@ -1,0 +1,51 @@
+name: Verify published Windows setup
+on:
+  push:
+    branches: ['codex/cnb-online-smoke-060']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+      - name: Download from CNB, run the pinned setup program and complete the install wizard
+        shell: pwsh
+        run: |
+          ./scripts/test-windows-setup.ps1 -Version '0.6.0' `
+            -SetupHash 'abed043c88fe9b20934015cc5f050282dcda46fd329c9fde49d6d35f631ec2c7' `
+            -PackageHash '6bdb155246a5a5d0beaff3ac8b1a9995645c8abb2b553ff1875b127a68b1c376'
+  mac-download:
+    runs-on: macos-15
+    timeout-minutes: 40
+    permissions: {}
+    steps:
+      - name: Run the public Mac bootstrapper against CNB and check all remaining files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          base=https://cnb.cool/dlowapi/waven/-/releases/download/v0.6.0
+          get_file() {
+            curl --proto '=https' --location --fail --silent --show-error --retry 3 --connect-timeout 30 --max-time 600 -o "$1" "$base/$1"
+            printf '%s  %s\n' "$2" "$1" | shasum -a 256 -c -
+          }
+          get_file Waven-Setup-0.6.0-mac-arm64.zip 1740dee81b992c91fb9e859a869c30e18c3aca94fe8db8fd5bf09e597f27edc1
+          ditto -x -k Waven-Setup-0.6.0-mac-arm64.zip "$RUNNER_TEMP/setup"
+          app="$RUNNER_TEMP/setup/Waven-Setup-0.6.0-mac-arm64.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/WavenSetup" --verify-only
+          get_file SHA256SUMS.txt 0065ebf3fa9e8829b69b7e9e6723b92b7843de4f74580dc31385230e6053b795
+          while read -r sha name; do
+            case "$name" in
+              Waven-*.blockmap|Waven-0.6.0-mac-arm64.zip) get_file "$name" "$sha" ;;
+            esac
+          done < SHA256SUMS.txt
+          unzip -tq Waven-0.6.0-mac-arm64.zip
