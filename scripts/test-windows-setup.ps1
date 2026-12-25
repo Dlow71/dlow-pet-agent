@@ -92,6 +92,9 @@ do {
         Where-Object { $_.Path -like '*\WavenSetup-*\WavenSetup.exe' } | Select-Object -First 1
 } until ($wizard -or [DateTime]::UtcNow -gt $deadline)
 if (!$wizard) { throw 'Installer launch timed out' }
+# Retain the process handle before it exits. A late Get-Process lookup loses the exit code.
+$handle = $wizard.Handle
+$wizard.EnableRaisingEvents = $true
 $child = Get-CimInstance Win32_Process -Filter "ProcessId=$($wizard.Id)"
 if ($child.ParentProcessId -ne $bootstrap.Id -or (Get-FileHash -LiteralPath $wizard.Path).Hash -ne $PackageHash) {
     throw 'Unexpected NSIS process or file hash'
@@ -112,15 +115,29 @@ do {
     $previous = $label
     if ($label -in 'Finish','Close') { $finished = $true; break }
 } while ([DateTime]::UtcNow -lt $deadline)
-if (!$finished -or !$wizard.WaitForExit(30000) -or $wizard.ExitCode -ne 0) { throw 'Wizard did not finish' }
-if (!$bootstrap.WaitForExit(30000) -or $bootstrap.ExitCode -ne 0) { throw 'Bootstrap did not finish' }
+if (!$finished -or !($wizard.WaitForExit(60000))) { throw 'No Finish click or wizard timed out' }
+Write-Host "Wizard exited with code [$($wizard.ExitCode)]"
+if ($wizard.ExitCode -ne 0) { throw 'Wizard exit code was not zero' }
+if (!($bootstrap.WaitForExit(60000))) { throw 'Bootstrap timed out after Finish' }
+Write-Host "Bootstrap exited with code [$($bootstrap.ExitCode)]"
+if ($bootstrap.ExitCode -ne 0) { throw 'Bootstrap exit code was not zero' }
 $installed = @("$env:LOCALAPPDATA\Programs\Waven\Waven.exe", "$env:ProgramFiles\Waven\Waven.exe") |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (!$installed) {
     $installed = Get-Item "$env:LOCALAPPDATA\Programs\*\Waven.exe","$env:ProgramFiles\*\Waven.exe" -ErrorAction SilentlyContinue |
         Select-Object -First 1 -ExpandProperty FullName
 }
-if (!$installed -or (Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -notin @($Version, "$Version.0")) {
+if (!$installed) { throw 'Missing installed Waven.exe' }
+Write-Host "Installed Waven.exe file version $((Get-Item -LiteralPath $installed).VersionInfo.ProductVersion)"
+if ((Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -notin @($Version, "$Version.0")) {
     throw 'Installed Waven version mismatch'
 }
 Write-Host "Verified installed Waven $Version"
+$deadline = [DateTime]::UtcNow.AddSeconds(60)
+do {
+    Start-Sleep -Seconds 1
+    $started = Get-Process -Name Waven -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $installed -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+} until ($started -or [DateTime]::UtcNow -gt $deadline)
+if (!$started) { throw 'Waven did not open a window after Finish' }
+Write-Host 'Installed Waven opened its main window'
