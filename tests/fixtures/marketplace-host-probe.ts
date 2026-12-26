@@ -23,6 +23,7 @@ const files = () => new Map([
 ]);
 let archive = createPackageArchive(files()); let registry = '', offline = false; const requests: string[] = [];
 const messages: any[][] = [];
+let action = { name: 'market_tool', arguments: '{}' };
 const server = createServer(async (req, res) => {
   requests.push(req.url!);
   if (offline) { res.writeHead(503); res.end('offline'); return; }
@@ -33,7 +34,7 @@ const server = createServer(async (req, res) => {
   else {
     let bytes = ''; for await (const chunk of req) bytes += chunk; const body = JSON.parse(bytes), done = body.messages.some((m: any) => m.role === 'tool');
     messages.push(body.messages);
-    const delta = done ? { role: 'assistant', content: 'Tool verified.' } : { role: 'assistant', tool_calls: [{ index: 0, id: 'market1', type: 'function', function: { name: 'market_tool', arguments: '{}' } }] };
+    const delta = done ? { role: 'assistant', content: 'Tool verified.' } : { role: 'assistant', tool_calls: [{ index: 0, id: 'market1', type: 'function', function: action }] };
     res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: done ? 'stop' : 'tool_calls' }] })}\n\ndata: [DONE]\n\n`);
   }
 });
@@ -63,9 +64,24 @@ try {
   assert.equal(host.run?.status, 'completed', host.run?.error);
   assert(JSON.stringify(messages.at(-1)).includes('Read the supplied code.'), 'Pi did not expand the selected package skill');
   assert(host.snapshot().extensionUi?.notifications.some(n => n.message === 'market-command-ran')); assert.equal(readFileSync(marker, 'utf8'), 'actual');
+  const ask = async (name: string, args = {}) => {
+    await host.command('create_session');
+    action = { name, arguments: JSON.stringify(args) };
+    await host.command('send_message', { sessionId: host.snapshot().activeSessionId, requestId: randomUUID(), message: '哪些插件和技能已可用？' });
+    await until(() => !host.mainBusy());
+    assert.equal(host.run?.status, 'completed', host.run?.error);
+    return JSON.stringify(messages.at(-1)?.filter(m => m.role === 'tool'));
+  };
+  const inventory = await ask('reload_skills');
+  assert(inventory.includes('market-review') && inventory.includes('/market-command'));
+  const skillFile = join(installed.path, 'skills/review/SKILL.md');
+  assert((await ask('read', { path: skillFile })).includes('Read the supplied code.'));
+  assert(!(await ask('read', { path: join(installed.path, 'index.js') })).includes('plugin stdout'));
   await host.command('marketplace', { action: 'resource', id: installed.id, resource: 'second.js', value: false }); assert(!(await view()).commands.some((c: any) => c.name === 'second-command')); assert((await view()).commands.some((c: any) => c.name === 'market-command'));
   await host.command('marketplace', { action: 'resource', id: installed.id, resource: 'skills/review', value: false }); assert(!(await view()).commands.some((c: any) => c.name === 'skill:market-review'));
-  await assert.rejects(host.command('send_message', { sessionId: newSession, requestId: randomUUID(), message: '/skill:market-review disabled' }), /Skill is unavailable/);
+  const afterDisable = await ask('reload_skills');
+  assert(!afterDisable.includes('market-review') && !afterDisable.includes('/second-command'));
+  await assert.rejects(host.command('send_message', { sessionId: host.snapshot().activeSessionId, requestId: randomUUID(), message: '/skill:market-review disabled' }), /Skill is unavailable/);
   await host.command('marketplace', { action: 'resource', id: installed.id, resource: 'prompts/market-prompt.md', value: false }); assert(!(await view()).commands.some((c: any) => c.name === 'market-prompt'));
   await host.command('marketplace', { action: 'toggle', id: installed.id, value: false }); assert(!(await view()).commands.some((c: any) => c.name === 'market-command'));
   await host.command('marketplace', { action: 'toggle', id: installed.id, value: true }); assert((await view()).commands.some((c: any) => c.name === 'market-command'));

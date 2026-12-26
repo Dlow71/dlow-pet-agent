@@ -681,12 +681,17 @@ try {
   await page.getByText('Codex Computer Use is not ready.', { exact: false }).waitFor();
   await page.getByRole('button', { name: 'Check installation', exact: true }).click();
   await page.getByText('Codex Computer Use installation detected.', { exact: false }).waitFor();
+  state.settings.provider.vision = false;
+  service.broadcast('host-changed', {});
   await page.getByRole('checkbox', { name: 'Codex Computer Use', exact: true }).check();
+  const enableImages = page.getByRole('checkbox', { name: 'Enable image input for the current model', exact: true });
+  await enableImages.check();
   await page.getByText('Computer Use grants a task broad access', { exact: false }).waitFor();
   await page.getByRole('checkbox', { name: 'Office files', exact: true }).uncheck();
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   assert.equal(state.settings.capabilities.office, false);
   assert.equal(state.settings.capabilities.computer, true);
+  assert.equal(state.settings.provider.vision, true);
   assert.equal(
     state.settings.provider.model,
     'gpt-6-astra',

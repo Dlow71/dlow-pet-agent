@@ -184,6 +184,9 @@ try {
     await page.getByRole('textbox', { name: 'Group name', exact: true }).isDisabled(),
     'Account group identities stay server managed',
   );
+  const enableImages = page.getByRole('button', { name: 'Enable image input for all models in this group', exact: true });
+  await enableImages.click();
+  await enableImages.waitFor({ state: 'hidden' });
   await page.getByRole('textbox', { name: 'Provider name', exact: true }).fill('My gateway');
   await page.getByRole('button', { name: 'Add group', exact: true }).click();
   await page.getByRole('textbox', { name: 'Group name', exact: true }).fill('Spare key');
@@ -199,6 +202,9 @@ try {
   await page.getByText('All changes saved', { exact: true }).waitFor();
   const added = state.settings.modelProviders.find((group: any) => group.name === 'Spare key');
   assert(added && added.id !== primary.id && added.id !== backup.id);
+  assert.equal(state.settings.provider.vision, true);
+  assert(state.settings.modelProviders.find((p: any) => p.id === backup.id).models.every((m: any) => m.vision));
+  assert(state.settings.modelProviders.find((p: any) => p.id === primary.id).models.every((m: any) => !m.vision));
   assert.equal(
     state.settings.modelProviders.filter((group: any) => group.service.id === identity.id).length,
     3,
