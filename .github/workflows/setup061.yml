@@ -1,0 +1,28 @@
+name: Verify public Windows mini installer
+on:
+  push:
+    branches: [codex/verify-061]
+    paths: ['.github/workflows/setup061.yml', 'probe/online.ps1']
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'Waven-Setup-0.6.1-win-x64.exe'
+          curl.exe -fsSL --retry 3 --proto '=https' -o "$setup" https://cnb.cool/dlowapi/waven/-/releases/download/v0.6.1/Waven-Setup-0.6.1-win-x64.exe
+          if ((Get-FileHash $setup).Hash -ne 'b0ba6fa76136926cb3532dd3d50a983a549cb757187543683e760ee68926a5f5') { throw 'setup mismatch' }
+          ./probe/online.ps1 -Version '0.6.1' -PackageHash 'eeb3347227cf49ffe1e686ebdcacfa9d73ccb61fe6b5246a20f9e453382b04c8'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: progress
+          path: progress-*.png
