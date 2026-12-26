@@ -151,7 +151,15 @@ export async function checkFeedback(
   await twins.first().waitFor();
   const filter = pane.locator('.os-feedback-picker input');
   await filter.fill(twin.name);
-  await filter.press('ArrowDown');
+  // The first Word page may finish loading after the user starts searching.
+  // Use the keyboard directly so a locator cannot accidentally restore focus.
+  await page.locator('.os-word .os-fit:enabled').waitFor({ state: 'attached' });
+  assert(await filter.evaluate((item) => item === document.activeElement));
+  await page.keyboard.press('End');
+  await page.keyboard.press('Space');
+  assert.equal(await filter.inputValue(), twin.name + ' ');
+  assert.equal(await page.locator('.os-top [data-dirty]').getAttribute('data-dirty'), 'false');
+  await page.keyboard.press('ArrowDown');
   assert(await twins.first().evaluate((item) => item === document.activeElement));
   await page.keyboard.press('ArrowDown');
   assert(await twins.nth(1).evaluate((item) => item === document.activeElement));

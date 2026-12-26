@@ -45,6 +45,24 @@ export default function WordView({
   };
   useLayoutEffect(() => () => cancelAnimationFrame(intent.current), []);
   const [editor, setEditor] = useState<DocxEditorRef>();
+  useLayoutEffect(() => {
+    const host = frame.current;
+    if (editor || !host) return;
+    // The first page mounts an auto-focused input. A reader can already
+    // be typing in the review rail at this point. Block the automatic focus
+    // before it blurs that field (and possibly commits an IME composition).
+    const owner = host.ownerDocument;
+    const protectFocus = () => {
+      const active = owner.activeElement;
+      host.inert = !!active && !active.contains(host) && !host.contains(active);
+    };
+    protectFocus();
+    owner.addEventListener('focusin', protectFocus, true);
+    return () => {
+      owner.removeEventListener('focusin', protectFocus, true);
+      host.inert = false;
+    };
+  }, [editor]);
   const [outline, setOutline] = useState(false);
   const fitWidth = useRef<() => void>(() => {});
   useLayoutEffect(() => {
