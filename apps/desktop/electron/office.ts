@@ -44,7 +44,12 @@ const mainPart = {
   pptx: 'ppt/presentation.xml',
 };
 
-export async function validatePackage(name: string, bytes: Uint8Array, allowReadOnly = false) {
+export async function validatePackage(
+  name: string,
+  bytes: Uint8Array,
+  allowReadOnly = false,
+  footprint?: { expanded: number },
+) {
   const format = officeFormat(name);
   assert(format, 'Unsupported file type');
   const archive = await readOfficeArchive(bytes, true);
@@ -54,6 +59,7 @@ export async function validatePackage(name: string, bytes: Uint8Array, allowRead
   let embeddedSize = 0,
     pixels = 0;
   for (const [part, data] of archive) {
+    if (footprint) footprint.expanded += data.byteLength;
     if (/\/media\/.*\.(?:png|gif|jpe?g|bmp|webp)$/i.test(part)) {
       let dimension;
       try {
@@ -74,7 +80,7 @@ export async function validatePackage(name: string, bytes: Uint8Array, allowRead
     if (format === 'pptx' && /^ppt\/embeddings\/[^/]+\.xlsx$/i.test(part)) {
       embeddedSize += data.byteLength;
       assert(embeddedSize <= 8 * 1024 * 1024, 'Unsupported active content');
-      await validatePackage(part, data);
+      await validatePackage(part, data, false, footprint);
       continue;
     }
     assert(
@@ -484,9 +490,11 @@ export class OfficeDesk {
         if (pdf) assert(bytes.subarray(0, 1024).includes('%PDF-'), 'Invalid PDF');
         const checkOwner = project && a.action === 'open' && !pdf;
         const issue = checkOwner ? diskIssue(location) : undefined;
+        const footprint =
+          a.action === 'reference' && officeFormat(name) ? { expanded: 0 } : undefined;
         const [inUse, restricted] = await Promise.all([
           checkOwner && !issue && openInMacOffice(location.file),
-          officeFormat(name) && validatePackage(name, bytes, true),
+          officeFormat(name) && validatePackage(name, bytes, true, footprint),
         ]);
         recheck();
         return {
@@ -494,6 +502,7 @@ export class OfficeDesk {
           bytes,
           base,
           ...(restricted ? { reviewOnly: true } : {}),
+          ...footprint,
           ...(!project &&
           a.action === 'open' &&
           this.store.one('SELECT 1 FROM office_origins WHERE output_id=?', key)

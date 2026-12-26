@@ -1291,6 +1291,8 @@ test('Office projects isolate assets, preserve originals and history, and refuse
     writeFileSync(file, revision.bytes);
     const updatedSource = await call('reference', { base });
     assert.equal(updatedSource.base, revision.base);
+    assert(Number.isSafeInteger(updatedSource.expanded) && updatedSource.expanded > 0);
+    assert.equal(original.expanded, undefined);
     assert.deepEqual(updatedSource.bytes, revision.bytes);
     writeFileSync(file, original.bytes);
     const before = await call('note', { workspaceId: workspace.id });

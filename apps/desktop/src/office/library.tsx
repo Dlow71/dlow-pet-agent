@@ -12,16 +12,11 @@ import {
   Folder,
 } from 'lucide-react';
 import type { HostSnapshot, Workspace } from '@dlow-pet/contracts';
-import {
-  sourceLimit,
-  type OfficeFile,
-  type OfficeSource,
-} from '../../../../packages/contracts/src/office';
+import { sourceLimit, type OfficeSource } from '../../../../packages/contracts/src/office';
 import { command } from '../host';
 import { select, type Slice, type Piece } from './document';
 import { processFile } from './jobs';
-import { feedbackLocation, feedbackThreads } from '../../../../packages/contracts/src/feedback';
-import { feedbackText } from './feedback';
+import { searchSources, type ReferenceFile } from './source-search';
 import { SourceCache } from './source-cache';
 import { matchQuery, notebookTopics } from './research';
 import { ResearchNotebook } from './research-notebook';
@@ -53,9 +48,9 @@ export function Library({
   report,
   onDirty,
 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const workspaceId = workspace?.id;
-  const cache = useMemo(() => new SourceCache(), [sessionId, workspaceId]);
+  const cache = useMemo(() => new SourceCache(), [sessionId, workspaceId, i18n.language]);
   const [draft, setDraft] = useState<string>();
   const [clipSelection, setClipSelection] = useState<{ start: number; length: number }>();
   const [topic, setTopic] = useState('');
@@ -92,9 +87,22 @@ export function Library({
   } = useSources({ state, source, sessionId, workspaceId, report, reset });
   const pinned = useMemo(() => sourceSelection(files), [files]);
   const abort = useRef<AbortController | null>(null);
-  const request = <T,>(action: string, data = {}) =>
-    command<T>('office_action', { sessionId, workspaceId, action, ...data });
-  useEffect(() => () => abort.current?.abort(), []);
+  function stop() {
+    abort.current?.abort();
+    abort.current = null;
+    setProgress('');
+  }
+  // The attachment catalog can refresh from another window, even while
+  // this pane is hidden. Discard any earlier query for a different set.
+  const scope = JSON.stringify([sessionId, workspaceId, i18n.language, selected]);
+  useEffect(() => {
+    reset();
+    setProgress('');
+    return () => {
+      abort.current?.abort();
+      abort.current = null;
+    };
+  }, [scope]);
   const choices = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return Array.from(files.values()).filter(
@@ -105,99 +113,39 @@ export function Library({
     if (abort.current || loading || saving || !selected.length) return;
     const controller = new AbortController();
     abort.current = controller;
-    const failed: string[] = [];
-    const updated: string[] = [];
-    const found: Slice[] = [];
-    const match = matchQuery(term);
     reset();
     try {
-      for (const [j, i] of selected.entries()) {
-        if (controller.signal.aborted) return;
-        const source = files.get(i);
-        if (!source) continue;
-        setProgress(j + 1 + ' / ' + selected.length + ' · ' + source.name);
-        try {
-          const key = JSON.stringify(source.source);
-          const prior = cache.get(key);
-          const file = await request<OfficeFile | { base: string; unchanged: true }>('reference', {
-            source: source.source,
-            base: prior?.base,
-          });
-          if (controller.signal.aborted) return;
-          let pieces: Piece[];
-          if ('unchanged' in file) {
-            if (!prior || prior.base !== file.base) throw new Error('File changed on disk');
-            pieces = prior.pieces;
-          } else {
-            const indexed = await processFile(
-              { ...file, preferQuickReview: true },
-              controller.signal,
-            );
-            pieces = indexed.pieces;
-            if (indexed.feedback) {
-              const entries = feedbackThreads(indexed.feedback.entries);
-              pieces = [
-                ...entries.map((thread): Piece => ({
-                  at: { kind: 'reference' },
-                  label: t('Feedback') + ' · ' + feedbackLocation(thread.entry),
-                  text: feedbackText(thread, t).slice(0, 12000),
-                  readOnly: true,
-                  key: 'feedback-' + thread.entry.id,
-                })),
-                ...pieces,
-              ];
-              if (!pieces.length) throw new Error('No readable text');
-            }
-            if (prior && prior.base !== file.base) updated.push(source.name);
-            cache.put(key, file.base, pieces);
-          }
-          let count = 0;
-          for (const p of pieces) {
-            if (p.at.kind === 'speakerNote' || !p.text.trim() || !match(p)) continue;
-            if (++count > 30) {
-              failed.push(
-                source.name +
-                  ' · ' +
-                  t('Showing the first 30 matches. Narrow the search to see more.'),
-              );
-              break;
-            }
-            found.push({
-              key: i + '-' + file.base + '-' + p.key,
-              offset: 0,
-              label: sourceInfo(source, t).shortName.slice(-210) + ' · ' + p.label,
-              text: p.text,
-              display: p.display,
-              editable: false,
-              external: file.base,
-              ...(p.key.startsWith('feedback-') && current.some((item) => item.at.kind === 'docx')
-                ? {
-                    feedback: true,
-                    feedbackId: p.key.slice('feedback-'.length),
-                    feedbackOrigin: {
-                      name: source.name,
-                      source: source.source,
-                      imported: source.imported,
-                    },
-                  }
-                : {}),
-            });
-          }
-        } catch (e) {
-          if (!controller.signal.aborted)
-            failed.push(
-              source.name + ' · ' + t(e instanceof Error ? e.message : 'File unavailable'),
-            );
-        }
+      const result = await searchSources({
+        files: selected.flatMap((id) => files.get(id) ?? []),
+        cache,
+        term,
+        t,
+        signal: controller.signal,
+        linkFeedback: current.some((p) => p.at.kind === 'docx'),
+        parallel: navigator.hardwareConcurrency >= 4,
+        progress: setProgress,
+        read: (source, base) =>
+          command<ReferenceFile>('office_action', {
+            sessionId,
+            workspaceId,
+            action: 'reference',
+            source,
+            base,
+          }),
+        index: (file, signal) => processFile({ ...file, preferQuickReview: true }, signal),
+      });
+      if (result && abort.current === controller) {
+        setChanges(result.updated);
+        setResults(result.found);
+        setSkipped(result.failed);
       }
-      if (!controller.signal.aborted) {
-        setChanges(updated);
-        setResults(found);
-        setSkipped(failed);
-      }
+    } catch (e) {
+      if (!controller.signal.aborted) report(e);
     } finally {
-      setProgress('');
-      abort.current = null;
+      if (abort.current === controller) {
+        setProgress('');
+        abort.current = null;
+      }
     }
   }
   return (
@@ -402,8 +350,8 @@ export function Library({
               }}
             />
             <button
-              disabled={!selected.length || loading || !!saving}
-              onClick={() => (progress ? abort.current?.abort() : void search())}
+              disabled={!progress && (!selected.length || loading || !!saving)}
+              onClick={() => (progress ? stop() : void search())}
             >
               {t(progress ? 'Stop' : 'Search')}
             </button>
