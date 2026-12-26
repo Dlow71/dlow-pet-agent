@@ -4,7 +4,27 @@ export function deskFormat(name: string): DeskFormat | undefined {
   return /\.pdf$/i.test(name) ? 'pdf' : officeFormat(name);
 }
 export type OfficeSource = { assetId: string } | { workspaceId: string; path: string };
-export type ResearchSource = { name: string; source: OfficeSource };
+export type ResearchSource = {
+  name: string;
+  source: OfficeSource;
+  // Numbered only among same-name imports in this conversation. Originals,
+  // pins and checklist state always use the actual source identifier.
+  imported?: {
+    at: number;
+    size: number;
+    artifact: boolean;
+    variant: number;
+    variants: number;
+    copy: number;
+    copies: number;
+  };
+};
+export type SourceCatalog = {
+  assets: ResearchSource[];
+  truncated: boolean;
+  pins: ResearchSource[];
+};
+export const sourceCatalogLimit = 2000;
 export const sourceLimit = 12;
 /** Link from a tool result, pinned to the source seen during the read. */
 export type OfficeLink = {

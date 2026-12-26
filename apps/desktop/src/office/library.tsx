@@ -27,7 +27,7 @@ import { matchQuery, notebookTopics } from './research';
 import { ResearchNotebook } from './research-notebook';
 import { clipText } from './note-merge';
 import { useSources } from './use-sources';
-import { sourceSelection } from './source-list';
+import { sourceSelection, sourceInfo } from './source-list';
 import './library.css';
 
 type Props = {
@@ -86,6 +86,7 @@ export function Library({
     pin,
     saving,
     limited,
+    attachmentsLimited,
     loading,
     rescan,
   } = useSources({ state, source, sessionId, workspaceId, report, reset });
@@ -164,7 +165,7 @@ export function Library({
             found.push({
               key: i + '-' + file.base + '-' + p.key,
               offset: 0,
-              label: source.name.slice(-210) + ' · ' + p.label,
+              label: sourceInfo(source, t).shortName.slice(-210) + ' · ' + p.label,
               text: p.text,
               display: p.display,
               editable: false,
@@ -173,7 +174,11 @@ export function Library({
                 ? {
                     feedback: true,
                     feedbackId: p.key.slice('feedback-'.length),
-                    feedbackOrigin: { name: source.name, source: source.source },
+                    feedbackOrigin: {
+                      name: source.name,
+                      source: source.source,
+                      imported: source.imported,
+                    },
                   }
                 : {}),
             });
@@ -283,6 +288,11 @@ export function Library({
           'Pinned project files follow this project. Attachments stay in this chat. Search reads up to 12 files.',
         )}
       </small>
+      {attachmentsLimited && (
+        <p className="os-warning">
+          {t('Only the latest 2,000 documents in this chat are listed.')}
+        </p>
+      )}
       {limited && <p className="os-warning">{t('Folder list truncated')}</p>}
       {files.size > 0 ? (
         <>
@@ -298,11 +308,11 @@ export function Library({
           <div className="os-scroll os-sources" aria-busy={loading}>
             {choices.slice(0, fileCount).map((item) => {
               const { name, source, id, pinned } = item;
-              const label = 'assetId' in source ? t('Conversation attachment') : t('Project file');
-              const title = t(pinned ? 'Unpin {{name}}' : 'Pin {{name}}', { name });
+              const { origin: label, shortName, byline, identity } = sourceInfo(item, t);
+              const title = t(pinned ? 'Unpin {{name}}' : 'Pin {{name}}', { name: shortName });
               return (
                 <div className="os-source-row" key={id} data-pinned={pinned}>
-                  <label title={label + ' · ' + name}>
+                  <label title={name + ' · ' + byline}>
                     <input
                       type="checkbox"
                       disabled={
@@ -325,7 +335,10 @@ export function Library({
                     ) : (
                       <Folder size={13} aria-label={label} />
                     )}
-                    <span>{name}</span>
+                    <span>
+                      {name}
+                      {identity && <small>{identity}</small>}
+                    </span>
                   </label>
                   <button
                     type="button"

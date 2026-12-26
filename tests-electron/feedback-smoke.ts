@@ -26,6 +26,8 @@ export async function checkFeedback(
     });
   const paper = await upload('marked-draft.docx', original);
   const pdf = await upload('review-notes.pdf', reviewedPdf());
+  const twin = await upload('re-imported.pdf', reviewedPdf());
+  await upload(twin.name, reviewedPdf());
   const restricted = await upload('restricted.docx', await reviewedWord('protected'));
   const pane = page.locator('.os-pane:visible');
   const open = async (name: string) => {
@@ -130,7 +132,20 @@ export async function checkFeedback(
   await page.waitForFunction(() => document.querySelector('[data-entry="c-7"] input:checked'));
   assert((await mark.innerText()).includes(marked));
   await pane.locator('.os-feedback-source button').first().click();
-  await pane.locator('.os-feedback-picker button').filter({ hasText: pdf.name }).click();
+  const twins = pane.locator('.os-feedback-picker .os-link').filter({ hasText: twin.name });
+  await twins.first().waitFor();
+  const filter = pane.locator('.os-feedback-picker input');
+  await filter.fill(twin.name);
+  await filter.press('ArrowDown');
+  assert(await twins.first().evaluate((item) => item === document.activeElement));
+  await twins.first().press('Escape');
+  await pane.locator('.os-feedback-picker').waitFor({ state: 'hidden' });
+  await pane.locator('.os-feedback-source button').first().click();
+  await twins.first().waitFor();
+  assert.equal(await twins.count(), 2);
+  assert.match(await twins.nth(0).innerText(), /(相同内容|Identical copy) 2\/2/);
+  assert.match(await twins.nth(1).innerText(), /(相同内容|Identical copy) 1\/2/);
+  await twins.nth(1).click();
   const pdfMark = pane.locator('[data-entry="7R"]');
   await pdfMark.getByRole('button', { name: /连同原句审阅|Review with text/ }).waitFor();
   await pdfMark.locator('.os-link').first().click();
@@ -139,8 +154,17 @@ export async function checkFeedback(
   await page.locator('.os-pdf-overlay').waitFor({ state: 'hidden' });
   await pdfMark.getByRole('button', { name: /连同原句审阅|Review with text/ }).click();
   assert((await pane.locator('.os-scope').innerText()).includes(noteText));
+  // Two byte-identical imports have separate progress. A link in an
+  // excerpt should return to the selected copy, even with the same digest.
+  const nav = page.locator('.os-rail nav button');
+  await nav.filter({ hasText: /批注|Feedback/ }).click();
+  await pane.locator('.os-feedback-source button').first().click();
+  await twins.nth(0).click();
+  await pane.locator('.os-feedback-version').filter({ hasText: '2/2' }).waitFor();
+  await nav.filter({ hasText: /审阅|Review/ }).click();
   await pane.locator('.os-scope article').last().locator('.os-link').first().click();
   await pane.locator('[data-entry="7R"][data-chosen=true]').waitFor();
+  await pane.locator('.os-feedback-version').filter({ hasText: '1/2' }).waitFor();
   await close();
   console.log(
     'Verified Word review threads, original revisions, exact reattachment, progress and comparison with a marked PDF.',

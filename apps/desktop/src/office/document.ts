@@ -1,7 +1,11 @@
 import { validateCell } from '../../../../packages/contracts/src/workbook';
 export { validateCell, coordinate, cellName } from '../../../../packages/contracts/src/workbook';
 import type { DocumentFeedback } from '../../../../packages/contracts/src/feedback';
-import type { DeskFormat, Passage, OfficeSource } from '../../../../packages/contracts/src/office';
+import type {
+  DeskFormat,
+  Passage,
+  ResearchSource,
+} from '../../../../packages/contracts/src/office';
 
 export type Address =
   | { kind: 'docx'; paragraph: string; story: string; level?: number }
@@ -37,7 +41,7 @@ export interface Slice extends Passage {
   feedbackId?: string;
   /** Local link from a reviewer note to its editable Word excerpt. */
   reviewAnchor?: string;
-  feedbackOrigin?: { name: string; source: OfficeSource };
+  feedbackOrigin?: ResearchSource;
   pdfPage?: number;
 }
 export type Patch = { selection: Slice; replacement: string };

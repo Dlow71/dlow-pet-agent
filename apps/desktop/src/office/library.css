@@ -38,6 +38,11 @@
 .os-source-row label span {
   overflow-wrap: anywhere;
 }
+.os-source-row label span small {
+  display: block;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
 .office-studio .os-source-row[data-pinned='true'] button {
   color: var(--accent-text);
   background: var(--accent-soft);

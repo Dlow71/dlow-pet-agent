@@ -13,6 +13,51 @@ export function sourceId(source: OfficeSource) {
     : source.workspaceId + ':' + source.path;
 }
 
+// A label is for the UI and quoted excerpt only. Never derive a file path,
+// an edit target or an import identifier from its display name.
+export function sourceInfo(item: ResearchSource, t: (key: string) => string) {
+  const data = item.imported;
+  const origin =
+    'path' in item.source
+      ? t('Project file')
+      : data?.artifact
+        ? t('Generated file')
+        : t('Conversation attachment');
+  const identity = [
+    data && data.variants > 1 && t('Content version') + ' ' + data.variant + '/' + data.variants,
+    data && data.copies > 1 && t('Identical copy') + ' ' + data.copy + '/' + data.copies,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  let details = '';
+  if (data) {
+    const d = new Date(data.at);
+    const fields = [
+      d.getMonth() + 1,
+      d.getDate(),
+      d.getHours(),
+      d.getMinutes(),
+      d.getSeconds(),
+    ].map((n) => String(n).padStart(2, '0'));
+    const time =
+      d.getFullYear() + '-' + fields.slice(0, 2).join('-') + ' ' + fields.slice(2).join(':');
+    const size =
+      data.size < 1024
+        ? data.size + ' B'
+        : data.size < 1048576
+          ? (data.size / 1024).toFixed(1) + ' KB'
+          : (data.size / 1048576).toFixed(1) + ' MB';
+    details = time + ' · ' + size;
+  }
+  return {
+    origin,
+    identity,
+    details,
+    shortName: identity ? item.name + ' · ' + identity : item.name,
+    byline: [identity, origin, details].filter(Boolean).join(' · '),
+  };
+}
+
 // Stable identifiers keep the selected files attached to the same sources
 // across rescans, pin sorting, and duplicate names in different places.
 export function sourceList(
@@ -29,7 +74,8 @@ export function sourceList(
     if ('path' in item.source && /(^|\/)(\.|~\$)|[\\:\x00-\x1f]/.test(item.source.path)) return;
     items.set(id, { ...item, id, pinned });
   };
-  for (const item of pins) add(item, true);
+  const imported = new Map(assets.map((item) => [sourceId(item.source), item]));
+  for (const item of pins) add(imported.get(sourceId(item.source)) ?? item, true);
   for (const item of assets) add(item);
   for (const item of folder) add(item);
   return items;

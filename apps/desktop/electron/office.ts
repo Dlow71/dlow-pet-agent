@@ -1,3 +1,4 @@
+import { sessionSources } from './office-sources';
 import { excerptFiles } from './office-excerpts';
 import { feedbackFile } from '../../../packages/contracts/src/feedback';
 import { imageSize } from 'image-size';
@@ -328,8 +329,10 @@ export class OfficeDesk {
       return this.store.workspace(session);
     };
     const workspace = active();
-    if (a.action === 'source_pins' || a.action === 'pin_source') {
+    if (a.action === 'source_pins' || a.action === 'pin_source' || a.action === 'source_files') {
       assert((workspace?.id ?? undefined) === a.workspaceId, 'Workspace changed');
+      if (a.action === 'source_files')
+        return { ...sessionSources(this.store, session), pins: this.pins(session, workspace?.id) };
       if (a.action === 'source_pins') return this.pins(session, workspace?.id);
       const { source, pinned } = a;
       assert(

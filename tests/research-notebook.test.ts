@@ -1,5 +1,10 @@
 import { test, expect } from 'bun:test';
-import { sourceList, sourceSelection, sourceId } from '../apps/desktop/src/office/source-list';
+import {
+  sourceList,
+  sourceSelection,
+  sourceId,
+  sourceInfo,
+} from '../apps/desktop/src/office/source-list';
 import { clipText, mergeNotes } from '../apps/desktop/src/office/note-merge';
 
 const attachment = (assetId: string, name = 'sample.pdf') => ({ name, source: { assetId } });
@@ -34,6 +39,29 @@ test('a source list distinguishes same-name files, reorders pins, filters workin
   const second = sourceList(old.source, [data, old], [old], [data, paper]);
   expect(sourceSelection(second)).toEqual(['research:sample.pdf']);
   expect(sourceSelection(second, sourceSelection(items))).toEqual(['research:sample.pdf']);
+});
+
+test('pinned imports keep their distinct content and copy labels without renaming the source', () => {
+  const old = attachment('old'),
+    next = attachment('new');
+  const imported = {
+    at: Date.now(),
+    size: 2048,
+    artifact: false,
+    variant: 1,
+    variants: 2,
+    copy: 2,
+    copies: 2,
+  };
+  const list = sourceList(project('thesis.docx').source, [old], [{ ...old, imported }, next], []);
+  const first = list.get(sourceId(old.source))!;
+  expect(first.name).toBe('sample.pdf');
+  const identity = sourceInfo(first, (key) => key);
+  expect(identity.shortName).toBe('sample.pdf · Content version 1/2 · Identical copy 2/2');
+  expect(identity.byline).toContain('Conversation attachment');
+  expect(identity.byline).toContain('2.0 KB');
+  expect(sourceInfo(next, (key) => key).shortName).toBe('sample.pdf');
+  expect(sourceInfo(project('folder/sample.pdf'), (key) => key).origin).toBe('Project file');
 });
 
 test('initial selection has at most twelve pins and includes a pinned older attachment outside recent assets', () => {

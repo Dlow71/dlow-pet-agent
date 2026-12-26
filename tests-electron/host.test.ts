@@ -1779,6 +1779,37 @@ test('Office output comparisons are bound to the exact project revision or same-
   }
 });
 
+test('a full source catalog retains older pinned imports without opening the documents', async () => {
+  const root = directory();
+  const host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    const sessionId = host.store.get('activeSessionId')!;
+    host.store.materialize(sessionId);
+    const asset = host.vault.create(sessionId, 'pinned.txt', 'attachment', Buffer.from('old'));
+    const source = { assetId: asset.id };
+    await host.command('office_action', { sessionId, action: 'pin_source', source, pinned: true });
+    // Recent metadata without corresponding bytes. Browsing must not read it.
+    host.store.run(
+      `WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n<2001)
+       INSERT INTO assets(id,session_id,name,kind,extension,path,size,sha256,created_at)
+       SELECT 'entry-'||n,?,n||'.txt','attachment','txt',n||'.txt',1,'test',?+n FROM seq`,
+      sessionId,
+      asset.createdAt,
+    );
+    const result = await host.command('office_action', { sessionId, action: 'source_files' });
+    assert.equal(result.truncated, true);
+    assert.equal(result.assets.length, 2001);
+    assert.equal(result.assets[0].name, '2001.txt');
+    assert.equal(result.assets[1999].name, '2.txt');
+    assert.deepEqual(result.assets[2000].source, source);
+    assert.equal(result.assets[2000].imported.at, asset.createdAt);
+    assert.deepEqual(result.pins, [{ name: asset.name, source }]);
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
 test('pinned sources share only project paths, recheck reads and cascade on owner deletion', async () => {
   const root = directory(),
     folder = join(root, 'reading');
@@ -1803,12 +1834,36 @@ test('pinned sources share only project paths, recheck reads and cascade on owne
       { name: file.path, source: attachment },
       { name: file.path, source: file },
     ]);
+    const copy = host.vault.create(first, 'thesis.txt', 'attachment', Buffer.from('private'));
+    const revised = host.vault.create(first, 'thesis.txt', 'artifact', Buffer.from('revised'));
+    const catalog = await call('source_files');
+    assert.equal(catalog.truncated, false);
+    assert.deepEqual(catalog.pins, await call('source_pins'));
+    assert.deepEqual(
+      catalog.assets,
+      [revised, copy, asset].map((item, i) => ({
+        name: item.name,
+        source: { assetId: item.id },
+        imported: {
+          at: item.createdAt,
+          size: item.size,
+          artifact: i === 0,
+          variant: i === 0 ? 2 : 1,
+          variants: 2,
+          copy: i === 1 ? 2 : 1,
+          copies: i === 0 ? 1 : 2,
+        },
+      })),
+    );
+    await assert.rejects(call('source_files', { workspaceId: uuid() }), /Workspace changed/);
     await assert.rejects(pin({ workspaceId, path: '../thesis.txt' }), /Unsupported project/);
     await assert.rejects(pin({ workspaceId: uuid(), path: file.path }), /Workspace changed/);
     await assert.rejects(call('source_pins', { workspaceId: uuid() }), /Workspace changed/);
     sessionId = host.store.beginDraft(workspaceId);
     await assert.rejects(call('source_pins', { sessionId: first }), /Conversation changed/);
     assert.deepEqual(await call('source_pins'), [{ name: file.path, source: file }]);
+    assert.deepEqual((await call('source_files')).assets, []);
+    await assert.rejects(call('source_files', { sessionId: first }), /Conversation changed/);
     await assert.rejects(pin(attachment, false), /File unavailable/);
     const fromDisk = async () => Buffer.from((await call('reference', { source: file })).bytes);
     assert.equal((await fromDisk()).toString(), 'project only');

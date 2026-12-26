@@ -52,7 +52,31 @@
   padding: 10px;
 }
 .office-studio .os-rail .os-feedback-picker .os-link {
-  justify-content: flex-start;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  align-items: flex-start;
+  text-align: start;
+  line-height: 1.45;
+  gap: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 6px;
+}
+.os-feedback-picker .os-link small strong {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.os-feedback-picker .os-link small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 9px;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.office-studio .os-rail .os-feedback-picker .os-link:hover {
+  background: var(--accent-soft);
 }
 .os-feedback-source button:first-child {
   min-width: 0;

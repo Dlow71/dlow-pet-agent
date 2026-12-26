@@ -51,6 +51,11 @@ export const officeChinese: Record<string, string> = {
     '固定的项目资料可跨对话使用，附件仅限本对话。每次最多检索 12 份文件的正文和批注。',
   'Project pin limit reached': '项目中已固定 12 份资料，请先取消固定一份。',
   'Attachment pin limit reached': '本对话已固定 12 个附件，请先取消固定一个。',
+  'Generated file': '生成文件',
+  'Content version': '内容版本',
+  'Identical copy': '相同内容',
+  'Only the latest 2,000 documents in this chat are listed.':
+    '本对话仅列出最近 2,000 份文档，已固定的资料会保留。',
   'Conversation attachment': '对话附件',
   'Project file': '项目文件',
   'Refresh sources': '刷新资料列表',

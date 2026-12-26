@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
@@ -21,7 +21,11 @@ import {
   type FeedbackEntry,
   type FeedbackThread,
 } from '../../../../packages/contracts/src/feedback';
-import type { OfficeSource, OfficeFile } from '../../../../packages/contracts/src/office';
+import type {
+  ResearchSource as Source,
+  SourceCatalog,
+  OfficeFile,
+} from '../../../../packages/contracts/src/office';
 import { command } from '../host';
 import {
   feedbackFingerprint,
@@ -36,7 +40,9 @@ import { processFile } from './jobs';
 import type { PdfReference } from './pdf-view';
 import type { Piece, Slice } from './document';
 
-type Source = { name: string; source: OfficeSource };
+import { sourceId, sourceInfo } from './source-list';
+import { useSourceCatalog } from './use-sources';
+
 const pageLength = 16;
 export type FeedbackJump = { id?: string; external?: string; origin?: Source; pdfPage?: number };
 type ReviewFile = Source & {
@@ -90,7 +96,20 @@ export function FeedbackPanel({
   const [external, setExternal] = useState<ReviewFile>();
   const file = external ?? current;
   const { feedback } = file;
-  const [choices, setChoices] = useState<Source[]>();
+  const [browsing, setBrowsing] = useState(false);
+  const pickerToggle = useRef<HTMLButtonElement>(null);
+  const pickerResults = useRef<HTMLDivElement>(null);
+
+  const [choiceCount, setChoiceCount] = useState(80);
+  const { files, loading, limited, attachmentsLimited } = useSourceCatalog(
+    { sessionId, workspaceId, state, source: current.source, report },
+    browsing,
+  );
+  const choices = useMemo(
+    () =>
+      browsing ? [...files.values()].filter((item) => feedbackFile.test(item.name)) : undefined,
+    [browsing, files],
+  );
   const [filter, setFilter] = useState('');
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState('All');
@@ -202,13 +221,17 @@ export function FeedbackPanel({
   }, [active, selectionKey, !!threads.length]);
   useEffect(() => {
     if (!jump || jump === lastJump.current || busy || pending) return;
-    setChoices(undefined);
+    setBrowsing(false);
     if (!jump.external && external) {
       preview(undefined);
       setExternal(undefined);
       return;
     }
-    if (jump.external && jump.external !== external?.base) {
+    if (
+      jump.external &&
+      (jump.external !== external?.base ||
+        (jump.origin && external && sourceId(jump.origin.source) !== sourceId(external.source)))
+    ) {
       lastJump.current = jump;
       if (jump.origin) void open(jump.origin, jump);
       else report(new Error('Review scope changed'));
@@ -266,47 +289,20 @@ export function FeedbackPanel({
     abort.current = new AbortController();
     return abort.current;
   }
-  async function browse() {
-    if (choices) {
-      setChoices(undefined);
-      return;
-    }
-    const control = controller();
+  useEffect(() => {
+    if (!active && !busy) setBrowsing(false);
+  }, [active, busy]);
+  function dismissPicker(e: KeyboardEvent) {
+    if (!browsing || e.key !== 'Escape' || e.nativeEvent.isComposing || busy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setBrowsing(false);
+    pickerToggle.current?.focus({ preventScroll: true });
+  }
+  function browse() {
     setFilter('');
-    const files = state.assets
-      .filter(
-        (a) =>
-          a.sessionId === sessionId &&
-          feedbackFile.test(a.name) &&
-          (!('assetId' in current.source) || a.id !== current.source.assetId),
-      )
-      .map((a) => ({ source: { assetId: a.id }, name: a.name }));
-    setChoices(files);
-    if (!workspaceId) return;
-    try {
-      const result = await command<{ files: string[] }>('workspace_action', {
-        sessionId,
-        action: 'workspace_index',
-        args: {},
-      });
-      if (control.signal.aborted) return;
-      setChoices(
-        (prev) =>
-          prev && [
-            ...files,
-            ...result.files
-              .filter(
-                (path) =>
-                  feedbackFile.test(path) &&
-                  !/(^|\/)(\.|~\$)/.test(path) &&
-                  (!('path' in current.source) || current.source.path !== path),
-              )
-              .map((path) => ({ name: path, source: { workspaceId, path } })),
-          ],
-      );
-    } catch (e) {
-      if (!control.signal.aborted) report(e);
-    }
+    setChoiceCount(80);
+    setBrowsing((prev) => !prev);
   }
   async function open(input?: Source, restore?: FeedbackJump) {
     if (busy) return;
@@ -316,7 +312,15 @@ export function FeedbackPanel({
       if (!input) {
         const [asset] = await command<Asset[]>('choose_files', { sessionId, kind: 'feedback' });
         if (!asset || control.signal.aborted) return;
-        input = { name: asset.name, source: { assetId: asset.id } };
+        const catalog = await command<SourceCatalog>('office_action', {
+          sessionId,
+          workspaceId,
+          action: 'source_files',
+        });
+        if (control.signal.aborted) return;
+        input = catalog.assets.find(
+          (item) => 'assetId' in item.source && item.source.assetId === asset.id,
+        ) ?? { name: asset.name, source: { assetId: asset.id } };
       }
       if (!feedbackFile.test(input.name)) throw new Error('Select a DOCX or PDF for review');
       const loaded = await request<OfficeFile>('reference', { source: input.source });
@@ -340,11 +344,11 @@ export function FeedbackPanel({
                 ...loaded,
                 pieces: result.pieces,
                 feedback: result.feedback,
-                origin: { name: input.name, source: input.source },
+                origin: { name: input.name, source: input.source, imported: input.imported },
               }
             : undefined,
       });
-      setChoices(undefined);
+      setBrowsing(false);
     } catch (e) {
       if (!control.signal.aborted) report(e);
     } finally {
@@ -392,9 +396,10 @@ export function FeedbackPanel({
     for (const thread of items) {
       const target = withText ? thread.selection : undefined;
       if (target) scope.push(target);
-      const ref = feedbackSlice(thread, file.name, file.base, t);
+      const ref = feedbackSlice(thread, fileInfo.shortName, file.base, t);
       if (external) {
-        ref.feedbackOrigin = { name: file.name, source: file.source };
+        ref.key = sourceId(external.source) + '-' + ref.key;
+        ref.feedbackOrigin = { name: file.name, source: file.source, imported: file.imported };
         if (target) ref.label += ' → Word ' + target.label;
       }
       ref.reviewAnchor = target?.key;
@@ -405,6 +410,7 @@ export function FeedbackPanel({
   const sources = choices?.filter((c) =>
     c.name.toLowerCase().includes(filter.trim().toLowerCase()),
   );
+  const fileInfo = sourceInfo(file, t);
   const canChoose = current.feedback.format === 'docx' && !current.reviewOnly;
   return (
     <>
@@ -419,12 +425,13 @@ export function FeedbackPanel({
       </div>
       {canChoose && (
         <>
-          <div className="os-line os-feedback-source">
+          <div className="os-line os-feedback-source" onKeyDown={dismissPicker}>
             <button
               disabled={busy || pending}
+              ref={pickerToggle}
               aria-expanded={!!choices}
               onClick={() => void browse()}
-              title={file.name}
+              title={external ? file.name + ' · ' + fileInfo.byline : file.name}
             >
               <span>{external ? external.name : t('Comments from this document')}</span>
               <ChevronDown size={13} />
@@ -433,6 +440,7 @@ export function FeedbackPanel({
               <button
                 onClick={() => {
                   preview(undefined);
+                  setBrowsing(false);
                   setExternal(undefined);
                 }}
                 disabled={busy || pending}
@@ -443,6 +451,9 @@ export function FeedbackPanel({
               </button>
             )}
           </div>
+          {external && fileInfo.identity && (
+            <small className="os-feedback-version">{fileInfo.byline}</small>
+          )}
           {external?.pdf && (
             <button
               className="os-link"
@@ -453,11 +464,16 @@ export function FeedbackPanel({
             </button>
           )}
           {choices && (
-            <div className="os-feedback-picker">
+            <div className="os-feedback-picker" onKeyDown={dismissPicker}>
               <button disabled={busy} onClick={() => void open()}>
                 <FilePlus2 size={14} />
                 {t('Import annotated Word or PDF')}
               </button>
+              {loading && <small role="status">{t('Loading…')}</small>}
+              {attachmentsLimited && (
+                <small>{t('Only the latest 2,000 documents in this chat are listed.')}</small>
+              )}
+              {limited && <small>{t('Folder list truncated')}</small>}
               {!!choices.length && (
                 <>
                   <div className="os-search">
@@ -466,23 +482,49 @@ export function FeedbackPanel({
                       value={filter}
                       placeholder={t('Find a file')}
                       aria-label={t('Find a file')}
-                      onChange={(e) => setFilter(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (busy || e.nativeEvent.isComposing) return;
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          pickerResults.current
+                            ?.querySelector<HTMLButtonElement>('.os-link')
+                            ?.focus();
+                        } else if (e.key === 'Enter' && sources?.length === 1 && !loading) {
+                          e.preventDefault();
+                          void open(sources[0]);
+                        }
+                      }}
+                      onChange={(e) => {
+                        pickerResults.current?.scrollTo(0, 0);
+                        setFilter(e.target.value);
+                        setChoiceCount(80);
+                      }}
                     />
                   </div>
-                  <div className="os-scroll">
-                    {sources?.slice(0, 80).map((f) => (
-                      <button
-                        className="os-link"
-                        disabled={busy}
-                        key={JSON.stringify(f.source)}
-                        onClick={() => void open(f)}
-                      >
-                        {f.name}
-                      </button>
-                    ))}
+                  <div className="os-scroll" ref={pickerResults}>
+                    {sources?.slice(0, choiceCount).map((f) => {
+                      const { origin, identity, details } = sourceInfo(f, t);
+                      return (
+                        <button
+                          className="os-link"
+                          disabled={busy}
+                          key={sourceId(f.source)}
+                          onClick={() => void open(f)}
+                        >
+                          <span>{f.name}</span>
+                          <small>
+                            {identity && <strong>{identity}</strong>}
+                            <span>{origin}</span>
+                            {details && <span>{details}</span>}
+                          </small>
+                        </button>
+                      );
+                    })}
                     {!sources?.length && <small>{t('No matches')}</small>}
-                    {!!sources && sources.length > 80 && (
-                      <small>{t('Narrow the search to see more files.')}</small>
+                    {!!sources && sources.length > choiceCount && (
+                      <button onClick={() => setChoiceCount((n) => n + 80)}>
+                        {t('Show more')}
+                      </button>
                     )}
                   </div>
                 </>

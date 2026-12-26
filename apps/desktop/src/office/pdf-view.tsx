@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { sourceId, sourceInfo } from './source-list';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronLeft,
@@ -122,8 +123,12 @@ export default function PdfView({
       add(
         [
           {
-            key: 'crop-' + (annotation ? base + '-' + annotation.id : crypto.randomUUID()),
-            label: name.slice(-160) + ' · p. ' + page,
+            key:
+              'crop-' +
+              (annotation
+                ? (origin ? sourceId(origin.source) + '-' : '') + base + '-' + annotation.id
+                : crypto.randomUUID()),
+            label: (origin ? sourceInfo(origin, t).shortName : name).slice(-160) + ' · p. ' + page,
             offset: 0,
             text:
               (annotation ? feedbackKind(annotation, t) + ' · ' : '') + t('Selected PDF region'),
