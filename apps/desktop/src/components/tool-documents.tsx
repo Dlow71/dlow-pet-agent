@@ -1,5 +1,5 @@
 import './tool-documents.css';
-import { ArrowUpRight, MessageSquareText } from 'lucide-react';
+import { ArrowUpRight, MessageSquareText, FileCheck2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { ChatMessage } from '@dlow-pet/contracts';
@@ -9,6 +9,7 @@ import { feedbackKind, feedbackStatus } from '../office/feedback';
 
 export type OpenDocument = (link: OfficeLink, attach?: boolean, layoutOnly?: boolean) => void;
 type Recorded = {
+  checks?: import('../../../../packages/capabilities/src/word-checks').SubmissionSummary;
   feedback?: { total?: number; items?: FeedbackEntry[]; partial?: boolean };
   items?: FeedbackEntry[];
   total?: number;
@@ -41,10 +42,18 @@ export function toolDocument(message: ChatMessage, t: TFunction) {
     }
   }
   const feedback = tool.name === 'read_feedback';
+  const checks =
+    tool.name === 'read_file' &&
+    /\.docx$/i.test(link.name) &&
+    typeof result.checks?.review?.comments === 'number' &&
+    typeof result.checks?.review?.revisions === 'number'
+      ? result.checks
+      : undefined;
   const total = feedback ? result.total : result.totalBlocks;
   const source = feedback ? result.sourceEntries : result.sourceBlocks;
-  const summary =
-    typeof result.changes === 'number'
+  const summary = checks
+    ? t('Before submission')
+    : typeof result.changes === 'number'
       ? t('Saved a copy with {{count}} edits', { count: result.changes })
       : result.outline && typeof total === 'number'
         ? t('Outline entries · {{count}}', { count: total })
@@ -60,6 +69,13 @@ export function toolDocument(message: ChatMessage, t: TFunction) {
     ? items.filter((e) => e && typeof e.id === 'string' && typeof e.kind === 'string')
     : [];
   const details = [
+    checks && t('Comments incl. replies') + ' ' + checks.review.comments,
+    checks && t('Revisions') + ' ' + checks.review.revisions,
+    checks?.fieldChecks?.missingBookmarks &&
+      t('Missing bookmark targets') + ' ' + checks.fieldChecks.missingBookmarks,
+    checks?.fieldChecks?.errorText &&
+      t('Possible field errors') + ' ' + checks.fieldChecks.errorText,
+    checks?.metadata && Object.values(checks.metadata).some(Boolean) && t('Check identity details'),
     result.replyCount && t('Replies · {{count}}', { count: result.replyCount }),
     result.revisionCount && t('Tracked changes · {{count}}', { count: result.revisionCount }),
     result.resolvedCount && t('Resolved in file · {{count}}', { count: result.resolvedCount }),
@@ -69,11 +85,11 @@ export function toolDocument(message: ChatMessage, t: TFunction) {
     .filter(Boolean)
     .join('　');
   return {
-    link: { ...link, feedback },
+    link: { ...link, feedback, submission: !!checks || link.submission },
     summary,
     details,
     marks,
-    partial: result.partial || result.feedback?.partial,
+    partial: result.partial || result.feedback?.partial || checks?.partial,
     chartReview: result.chartReview,
   };
 }
@@ -89,7 +105,8 @@ export function ReviewShortcut({
   let source: OfficeLink | undefined;
   for (const { tool } of messages) {
     if (
-      tool?.name !== 'read_feedback' ||
+      (tool?.name !== 'read_feedback' &&
+        !(tool?.name === 'read_file' && tool.document?.submission)) ||
       tool.category !== 'office' ||
       tool.status !== 'completed' ||
       !tool.document
@@ -97,7 +114,7 @@ export function ReviewShortcut({
       continue;
     if (source && JSON.stringify(source.source) !== JSON.stringify(tool.document.source))
       return <span className="tool-group-status">{t('Review sources')}</span>;
-    source = tool.document;
+    if (!source || tool.name === 'read_feedback' || source.submission) source = tool.document;
   }
   if (!source) return null;
   const link = source;
@@ -109,11 +126,11 @@ export function ReviewShortcut({
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        open({ ...link, feedback: true });
+        open(link.submission ? link : { ...link, feedback: true });
       }}
     >
-      <MessageSquareText size={13} />
-      {t('Open feedback')}
+      {link.submission ? <FileCheck2 size={13} /> : <MessageSquareText size={13} />}
+      {t(link.submission ? 'Open checks' : 'Open feedback')}
       <ArrowUpRight size={12} />
     </button>
   );
@@ -139,7 +156,13 @@ export function ToolDocument({
         title={link.name}
       >
         <bdi>{link.name}</bdi>
-        <span>{link.feedback ? t('Open feedback') : t('Open document')}</span>
+        <span>
+          {link.submission
+            ? t('Open checks')
+            : link.feedback
+              ? t('Open feedback')
+              : t('Open document')}
+        </span>
         <ArrowUpRight size={14} />
       </button>
       <p>

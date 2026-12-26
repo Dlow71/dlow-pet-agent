@@ -23,7 +23,7 @@ import {
 } from '../apps/desktop/src/office/feedback';
 import { rotateBounds, markStacks, visualCrop } from '../apps/desktop/src/office/pdf-regions';
 import { processFile } from '../apps/desktop/src/office/engine';
-import { select, plan, type Piece } from '../apps/desktop/src/office/document';
+import { wordParagraph, select, plan, type Piece } from '../apps/desktop/src/office/document';
 import {
   marked,
   replacement,
@@ -119,6 +119,43 @@ test('DOCX reads alternate namespace prefixes, custom comment parts, orphan and 
   expect(result.find((e) => e.id === 'c-70')?.word).toBeUndefined();
   parts.set('word/notes/reviews.xml', Buffer.from('<!DOCTYPE comments>' + xml));
   expect(() => inspectWord(parts)).toThrow('External entities');
+});
+
+test('table cells and body stories with identical text stay in XML order and only the commented body range is updated', async () => {
+  const bytes = await reviewedWord('table');
+  const view = await processFile({ name, bytes });
+  const comment = feedbackThreads(view.feedback!.entries).find((t) => t.entry.id === 'c-7')!.entry;
+  expect(comment.word?.paragraph).toBe(3);
+  const table = wordParagraph(view.pieces, 2)!;
+  expect(table.text).toBe('Count monthly visits only.');
+  expect(table.at).toMatchObject({ kind: 'docx', story: expect.stringContaining(':t0:') });
+  const { piece, selection } = matchFeedback(view.pieces, comment, false);
+  expect(piece).toBe(view.pieces[2]);
+  expect(piece?.label).toBe('¶ 3');
+  expect(selection?.text).toBe(marked);
+  for (const tracked of [true, false]) {
+    const updated = await processFile({
+      name,
+      bytes,
+      edits: [{ selection: selection!, replacement }],
+      tracked,
+    });
+    const parts = await readOfficeArchive(updated.bytes!);
+    const lines = inspectWord(parts).stories.get('word/document.xml')!;
+    expect(lines[1].text).toBe('Count monthly visits only.');
+    expect(lines[2].text).toBe('Count monthly recorded visits only.');
+    expect(updated.feedback?.entries.find((e) => e.id === 'c-7')?.word?.paragraph).toBe(3);
+  }
+  const gap = view.pieces.filter((p) => p.sourceParagraph !== 2);
+  expect(wordParagraph(gap, 2)).toBeUndefined();
+  expect(wordParagraph(gap, 3)).toBe(piece);
+  expect(
+    matchFeedback(
+      view.pieces.filter((p) => p.sourceParagraph !== 3),
+      comment,
+      false,
+    ),
+  ).toEqual({});
 });
 
 test('exact marked rewrites reattach the source range and keep old reviewers for applied and tracked copies', async () => {

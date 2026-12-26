@@ -24,6 +24,8 @@ export type Address =
 
 export interface Piece {
   at: Address;
+  /** One-based source w:p ordinal. Null when the editor has no unique XML anchor. */
+  sourceParagraph?: number | null;
   key: string;
   label: string;
   text: string;
@@ -32,6 +34,28 @@ export interface Piece {
   commentRanges?: { offset: number; length: number; ids: string[] }[];
   display?: string;
 }
+// The editor groups table cells into separate stories. Its iteration order
+// is not the source paragraph order. An absent source anchor must never
+// redirect a mark to the following paragraph.
+export function wordParagraph(pieces: Piece[], n: number) {
+  if (!Number.isSafeInteger(n) || n < 1) return;
+  const direct = pieces[n - 1];
+  if (
+    direct?.at.kind === 'docx' &&
+    (direct.sourceParagraph === undefined || direct.sourceParagraph === n)
+  )
+    return direct;
+  let lo = 0,
+    hi = pieces.length;
+  while (lo < hi) {
+    const m = (lo + hi) >>> 1;
+    const at = pieces[m].sourceParagraph ?? Infinity;
+    if (at === n) return pieces[m];
+    if (at < n) lo = m + 1;
+    else hi = m;
+  }
+}
+
 export interface Slice extends Passage {
   key: string;
   offset: number;
@@ -53,10 +77,12 @@ export type Task = {
   previous?: Uint8Array;
   compareWith?: Uint8Array;
   feedbackOnly?: boolean;
+  submission?: boolean;
   reviewOnly?: boolean;
   preferQuickReview?: boolean;
 };
 export type Indexed = {
+  submission?: import('./submission').Submission;
   comparison?: import('./comparison').Comparison;
   quickReview?: boolean;
   pieces: Piece[];

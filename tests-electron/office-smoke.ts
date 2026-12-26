@@ -400,6 +400,7 @@ try {
       );
       await pane.getByRole('button', { name: /^(Citations|引文关联)$/ }).click();
       await pane.locator('details summary').first().click();
+      await pane.locator('details[open] p').filter({ hasText: 'Study visits' }).first().waitFor();
       assert.match(await pane.innerText(), /Study visits/);
       await nav.nth(2).click();
       await pane.locator('textarea').fill('[[Study]]');
@@ -613,6 +614,7 @@ try {
   exchange = {
     completion: 'End of copy protocol test.',
     actions: [
+      { name: 'read_file', args: { assetId: wordId, checks:true } },
       { name: 'read_file', args: { assetId: wordId } },
       {
         name: 'edit_office',
@@ -637,6 +639,10 @@ try {
     .locator('.message-assistant')
     .filter({ hasText: 'End of copy protocol test.' })
     .waitFor();
+  await page.locator('.tool-review-shortcut').filter({hasText:/查看交稿检查|Open checks/}).last().click();
+  await page.locator('.os-submission').waitFor();
+  await page.locator('.os-top button').first().click();
+  await page.locator('.office-studio').waitFor({state:'hidden'});
   const copyCard = page.locator('.file-card').filter({ hasText: 'reviewed-copy.docx' });
   await copyCard.locator('button').first().click();
   const toggle = page.locator('.os-top [aria-expanded]');
@@ -681,7 +687,11 @@ try {
     action: 'origin',
   });
   assert.deepEqual(Buffer.from(openOriginal.bytes), Buffer.from(attachments[0].bytes));
-  assert.equal(requests.length, count + 5);
+  assert.equal(requests.length, count + 6);
+  const checksReply=JSON.parse(requests[count+3]).messages.at(-1);
+  assert.equal(checksReply.role,'tool');
+  assert(JSON.stringify(checksReply.content).includes('missingBookmarks'));
+  assert(!JSON.stringify(checksReply.content).includes('Study visits'));
   await page.locator('.os-top button').first().click();
   await page.locator('.office-studio').waitFor({ state: 'hidden' });
   console.log(

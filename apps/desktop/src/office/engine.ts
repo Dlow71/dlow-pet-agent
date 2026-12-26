@@ -16,7 +16,7 @@ async function word({
   reviewOnly,
   preferQuickReview,
 }: Task): Promise<Indexed> {
-  const { allowCommentEdits, reviewParts, saveSimpleReview, verifyReview } =
+  const { allowCommentEdits, reviewParts, saveSimpleReview, verifyReview, reattachEdits } =
     await import('./word-review');
   if (reviewOnly && edits) throw new Error('This Word document is restricted to read-only review');
   const review = reviewParts(bytes, !reviewOnly || !!feedbackOnly);
@@ -34,6 +34,7 @@ async function word({
     const pieces: Piece[] = (review.stories.get('word/document.xml') ?? []).map((line, i) => ({
       at: { kind: 'docx', story: 'body', paragraph: String(i + 1) },
       key: 'readonly-' + i,
+      sourceParagraph: i + 1,
       label: '¶ ' + (i + 1),
       text: line.text,
       readOnly: true,
@@ -46,6 +47,18 @@ async function word({
     doc.seedFromDocx(bytes);
     const result = doc.readStories({ view: 'accepted', stories: ['body'], byRoot: true });
     if (!result.ok || result.truncated) throw incomplete();
+    const { sessionId, paragraphs } = doc.paragraphIdentities();
+    const order = new Map<string, number>();
+    const interleaved = new Set<string>();
+    const reserved = new Set<number>();
+    const ambiguous = new Set<number>();
+    for (const { session, source } of paragraphs) {
+      if (!session || source?.partUri !== '/word/document.xml') continue;
+      const n = source.paragraphOrdinal + 1;
+      if (reserved.has(n)) ambiguous.add(n);
+      reserved.add(n);
+      order.set(session.story + '/' + session.paraId, n);
+    }
     const pieces: Piece[] = [];
     for (const section of result.stories) {
       if (!section.ok) throw incomplete();
@@ -56,19 +69,25 @@ async function word({
           story: p.story,
           level: p.outlineLevel ?? undefined,
         };
+        const key = p.story + '/' + p.paraId;
+        const n = order.get(key);
+        const sourceParagraph = n && !ambiguous.has(n) ? n : null;
+        if (sourceParagraph && sourceParagraph !== pieces.length + 1 && p.story === 'body')
+          interleaved.add(key);
         pieces.push({
           at,
-          key: p.story + '/' + p.paraId,
-          label: '¶ ' + (pieces.length + 1),
+          key,
+          sourceParagraph,
+          label: sourceParagraph ? '¶ ' + sourceParagraph : '¶ —',
           text: p.text,
           readOnly: !!p.atoms.length || !p.text.trim(),
         });
       }
     }
+    pieces.sort((a, b) => (a.sourceParagraph ?? Infinity) - (b.sourceParagraph ?? Infinity));
     allowCommentEdits(review, pieces);
     if (!edits) return { pieces, feedback };
     const batch = plan(pieces, edits);
-    const sessionId = doc.paragraphIdentities().sessionId;
     const proposals = batch.operations.map(({ part, offset, before, after }, i) => {
       if (part.at.kind !== 'docx') throw conflict();
       return {
@@ -105,6 +124,7 @@ async function word({
         throw conflict();
     }
     const edited = new Map<string, string>();
+    const restore = new Set<string>();
     for (const { part, offset, before, after } of batch.operations) {
       if (part.at.kind !== 'docx') throw conflict();
       const range = part.commentRanges?.find(
@@ -114,6 +134,11 @@ async function word({
       const { story, paragraph: paraId } = part.at;
       // Yrs uses markup offsets: a tracked replacement includes both old and new runs.
       for (const id of range.ids) {
+        edited.set('c-' + id, after);
+        if (interleaved.has(part.key)) {
+          restore.add(id);
+          continue;
+        }
         doc.setCommentRanges(id, [
           {
             story,
@@ -121,7 +146,6 @@ async function word({
             end: { paraId, offset: offset + after.length + (tracked ? before.length : 0) },
           },
         ]);
-        edited.set('c-' + id, after);
       }
     }
     const simple =
@@ -132,7 +156,8 @@ async function word({
         part.commentRanges?.some((r) => r.offset === offset && r.ids.length === 1),
       );
     const output =
-      (simple ? saveSimpleReview(bytes, edited) : undefined) ?? (await saveYrsDocx(doc)).bytes;
+      (simple ? saveSimpleReview(bytes, edited) : undefined) ??
+      reattachEdits((await saveYrsDocx(doc)).bytes, review, restore, edited);
     const opened = await word({ bytes: output, name: 'review.docx' });
     batch.verify(opened.pieces);
     verifyReview(feedback, opened.feedback!, edited);
@@ -365,6 +390,11 @@ function verifyParts(source: Uint8Array, output: Uint8Array, scoped: boolean, pi
 
 export async function processFile(task: Task): Promise<Indexed> {
   const format = officeFormat(task.name);
+  if (task.submission) {
+    if (format !== 'docx') throw new Error('File verification failed');
+    const { checkSubmission } = await import('./submission');
+    return { pieces: [], submission: checkSubmission(task.bytes) };
+  }
   if (!format) return reference(task);
   if (task.compareWith) {
     const { compareFiles } = await import('./comparison');

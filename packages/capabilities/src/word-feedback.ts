@@ -11,7 +11,7 @@ const isWord = (e: Element) => e.namespaceURI === word || e.namespaceURI === str
 const attr = (e: Element, name: string) => e.getAttributeNS(e.namespaceURI, name) ?? '';
 const yes = (v: string) => /^(1|true|on)$/i.test(v);
 const invalid = () => new Error('Invalid Word feedback data');
-function parse(xml: string) {
+export function parseWordXml(xml: string) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml))
     throw new Error('External entities and document types are not supported');
   if (xml.includes('\x00')) throw invalid();
@@ -105,7 +105,7 @@ function readStory(
   index: FeedbackIndex,
   onStory?: OnStory,
 ) {
-  const paragraphs = descendants(parse(xml), 'p');
+  const paragraphs = descendants(parseWordXml(xml), 'p');
   if (paragraphs.length > 50000) throw invalid();
   const lines: WordLine[] = [];
   for (const [i, p] of paragraphs.entries()) {
@@ -230,7 +230,7 @@ function commentParts(parts: Map<string, Uint8Array>) {
   const rels = parts.get('word/_rels/document.xml.rels');
   if (rels) {
     for (const rel of Array.from(
-      parse(decoder.decode(rels)).getElementsByTagNameNS('*', 'Relationship'),
+      parseWordXml(decoder.decode(rels)).getElementsByTagNameNS('*', 'Relationship'),
     )) {
       const kind = rel.getAttribute('Type')?.split('/').pop();
       if (!kind || !targets.has(kind)) continue;
@@ -283,7 +283,7 @@ export function inspectWord(
   const paraIds = new Map<string, FeedbackEntry>();
   const accounted = new Set<string>();
   if (main) {
-    for (const e of descendants(parse(decoder.decode(main)), 'comment')) {
+    for (const e of descendants(parseWordXml(decoder.decode(main)), 'comment')) {
       if (comments.length >= 2000) {
         index.data.partial = true;
         break;
@@ -315,7 +315,7 @@ export function inspectWord(
   }
   if (extended) {
     for (const item of Array.from(
-      parse(decoder.decode(extended)).getElementsByTagNameNS(w15, 'commentEx'),
+      parseWordXml(decoder.decode(extended)).getElementsByTagNameNS(w15, 'commentEx'),
     )) {
       const entry = paraIds.get(attr(item, 'paraId').toUpperCase());
       if (!entry) continue;
@@ -355,7 +355,7 @@ export function inspectWord(
 export function patchMarkedText(bytes: Uint8Array, changes: Map<string, string>) {
   if (!changes.size || bytes[0] === 0xef) return;
   const xml = decoder.decode(bytes);
-  const source = parse(xml);
+  const source = parseWordXml(xml);
   const lines = [0];
   for (const hit of xml.matchAll(/\r\n?|\n/g)) lines.push(hit.index + hit[0].length);
   const patches: { start: number; end: number; text: string }[] = [];
@@ -439,7 +439,7 @@ export function patchMarkedText(bytes: Uint8Array, changes: Map<string, string>)
 /** Repair the editor's misplaced range end only at a proven, existing reference.
  * Never duplicate a reference, rewrite text or create an anchor for a point note. */
 export function moveEndsToReferences(xml: Uint8Array, ids: Set<string>) {
-  const document = parse(decoder.decode(xml));
+  const document = parseWordXml(decoder.decode(xml));
   const remaining = new Set(ids);
   for (const p of descendants(document, 'p')) {
     const ends = new Map<string, Element>();

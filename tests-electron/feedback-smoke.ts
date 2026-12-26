@@ -55,6 +55,21 @@ export async function checkFeedback(
   await close();
   await open(paper.name);
   await page.locator('.os-word canvas').first().waitFor({ state: 'attached' });
+  const beforeChecks = requests.length;
+  const nav = page.locator('.os-rail nav button');
+  await nav.filter({ hasText: /导航|Navigate/ }).click();
+  await pane.getByRole('button', { name: /论文检查|Checks/ }).click();
+  const report = pane.locator('.os-submission');
+  await report.waitFor();
+  assert.match(
+    await report.innerText(),
+    /(批注含回复|Comments incl. replies) 3.*(修订|Revisions) 2/,
+  );
+  await report.locator('details summary').first().click();
+  assert.match(await report.innerText(), /审阅者信息|Reviewer information/);
+  assert(!(await report.innerText()).includes('Reviewer B'));
+  await report.locator('button.os-link').first().click();
+  assert.equal(requests.length, beforeChecks);
   const batch = pane.locator('.os-batch-feedback .os-primary');
   await batch.waitFor();
   assert((await batch.innerText()).includes('2'));
@@ -138,9 +153,20 @@ export async function checkFeedback(
   await filter.fill(twin.name);
   await filter.press('ArrowDown');
   assert(await twins.first().evaluate((item) => item === document.activeElement));
-  await twins.first().press('Escape');
+  await page.keyboard.press('ArrowDown');
+  assert(await twins.nth(1).evaluate((item) => item === document.activeElement));
+  await page.keyboard.press('Home');
+  assert(await twins.first().evaluate((item) => item === document.activeElement));
+  await page.keyboard.press('ArrowUp');
+  assert(await filter.evaluate((item) => item === document.activeElement));
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  assert(await twins.nth(1).evaluate((item) => item === document.activeElement));
+  await page.keyboard.press('Escape');
   await pane.locator('.os-feedback-picker').waitFor({ state: 'hidden' });
-  await pane.locator('.os-feedback-source button').first().click();
+  const choose = pane.locator('.os-feedback-source button').first();
+  assert(await choose.evaluate((button) => button === document.activeElement));
+  await choose.click();
   await twins.first().waitFor();
   assert.equal(await twins.count(), 2);
   assert.match(await twins.nth(0).innerText(), /(相同内容|Identical copy) 2\/2/);
@@ -156,7 +182,6 @@ export async function checkFeedback(
   assert((await pane.locator('.os-scope').innerText()).includes(noteText));
   // Two byte-identical imports have separate progress. A link in an
   // excerpt should return to the selected copy, even with the same digest.
-  const nav = page.locator('.os-rail nav button');
   await nav.filter({ hasText: /批注|Feedback/ }).click();
   await pane.locator('.os-feedback-source button').first().click();
   await twins.nth(0).click();
@@ -170,6 +195,32 @@ export async function checkFeedback(
     'Verified Word review threads, original revisions, exact reattachment, progress and comparison with a marked PDF.',
   );
   const before = requests.length;
+  const sources = await upload('numbered-sources.docx', await reviewedWord('sources'));
+  await open(sources.name);
+  await nav.filter({ hasText: /导航|Navigate/ }).click();
+  await pane.getByRole('button', { name: /引文关联|Citations/ }).click();
+  const block = pane
+    .locator('article')
+    .filter({ hasText: /文献编号重复|Duplicate reference number/ });
+  await block.locator('summary').click();
+  const review = block.getByRole('button', { name: /连同文献条目一起审阅|Review with citation/ });
+  await review.waitFor();
+  assert(await review.isDisabled());
+  await block
+    .locator('.os-citation-choice')
+    .filter({ hasText: '到访统计说明' })
+    .locator('[aria-pressed]')
+    .click();
+  await review.click();
+  await pane.locator('.os-scope article').last().waitFor();
+  const scopeText = await pane.locator('.os-scope').innerText();
+  assert(
+    scopeText.includes('月度到访口径') &&
+      scopeText.includes('到访统计说明') &&
+      !scopeText.includes('馆藏报告'),
+  );
+  assert.equal(requests.length, before);
+  await close();
   await open(pdf.name);
   await page.locator('.os-pdf-sheet canvas').waitFor();
   const text = await pane.innerText();

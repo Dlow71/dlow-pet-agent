@@ -217,6 +217,52 @@ test('thesis checks identify missing and unused numbered references and isolate 
   ]);
 });
 
+test('citation links recognize full-width punctuation, section numbers and Chinese material indexes without pairing ambiguous entries', () => {
+  const pieces: Piece[] = [
+    '结果见［ １，２－４；６ ］，补充资料【２】。',
+    '请另查[25–2]',
+    '第 6 章 参 考 文 献：',
+    '〔1〕甲',
+    '［２］乙',
+    '[2] 同号另一篇',
+    '3． 丙',
+    '4、 丁',
+    '6. 其他',
+  ].map((text, i) => ({
+    key: String(i),
+    text,
+    label: '¶ ' + (i + 1),
+    at: { kind: 'docx', paragraph: String(i + 1), story: 'body' },
+  }));
+  const result = inspectThesis(pieces);
+  expect([...result.citations.keys()]).toEqual([1, 2, 3, 4, 6]);
+  expect(result.links[1].entry).toBeUndefined();
+  expect(result.links[1].candidates).toEqual([pieces[4], pieces[5]]);
+  expect(result.links[1].uses).toEqual([pieces[0]]);
+  expect(result.findings.map((f) => f.message)).toEqual([
+    'Check citation range',
+    'Duplicate reference number',
+  ]);
+  expect(result.partial).toBe(false);
+  const materials = inspectThesis([{ ...pieces[2], text: '材料索引' }, pieces[3], pieces[4]]);
+  expect(materials.citations.size).toBe(0);
+  expect(materials.bibliography.size).toBe(2);
+  expect(materials.findings.map((f) => f.message)).toEqual([
+    'No matching citation',
+    'No matching citation',
+  ]);
+});
+test('a truncated citation index never infers that later references are unused', () => {
+  const pieces: Piece[] = ['[1-99]'.repeat(1020), 'Works Cited', '[120] Entry'].map((text, i) => ({
+    key: String(i),
+    text,
+    label: String(i),
+    at: { kind: 'docx', story: 'body', paragraph: String(i) },
+  }));
+  const report = inspectThesis(pieces);
+  expect(report.partial).toBe(true);
+  expect(report.findings.some((f) => f.message === 'No matching citation')).toBe(false);
+});
 test('defense slides keep source positions in speaker notes, reject unknown citations and reopen as text', async () => {
   const slide = {
     title: '研究结果',

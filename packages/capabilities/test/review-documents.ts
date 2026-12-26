@@ -19,6 +19,8 @@ export async function reviewedWord(
   mode:
     | 'normal'
     | 'collapsed'
+    | 'table'
+    | 'sources'
     | 'removed'
     | 'cross'
     | 'fullReply'
@@ -38,6 +40,13 @@ export async function reviewedWord(
   const full = mode === 'fullReply' || mode === 'sameRange';
   const content = [
     p(1, run('Study draft')),
+    ...(mode === 'table'
+      ? [
+          '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="3120"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:type="dxa" w:w="3120"/></w:tcPr><w:p>' +
+            run('Count monthly visits only.') +
+            '</w:p></w:tc></w:tr></w:tbl>',
+        ]
+      : []),
     p(
       2,
       run('Count ') +
@@ -80,6 +89,14 @@ export async function reviewedWord(
       ? [
           p(6, start(20) + run('目标原句') + end(20) + ref(20) + run('目标原句')),
           p(7, start(21) + run('A &amp; B') + end(21) + ref(21)),
+        ]
+      : []),
+    ...(mode === 'sources'
+      ? [
+          p(6, run('本研究采用月度到访口径［２］。')),
+          p(7, run('材料索引')),
+          p(8, run('[2] 第一份 · 馆藏报告')),
+          p(9, run('［２］ 第二份 · 到访统计说明')),
         ]
       : []),
     ...(mode === 'cross'

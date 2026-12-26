@@ -1,9 +1,31 @@
+import { possibleFieldError } from '../../../../packages/contracts/src/office';
 import type { Piece } from './document';
 
 export type Finding = { piece: Piece; message: string; detail?: string };
+export function citationNumbers(value: string) {
+  // Fold only numerals and punctuation. General normalization would also
+  // convert superscripts or other symbols in a formula into citation numbers.
+  return value
+    .replace(/[０-９]/g, (x) => String(x.charCodeAt(0) - 0xff10))
+    .replace(/[［【〔]/g, '[')
+    .replace(/[］】〕]/g, ']')
+    .replace(/[，、;；]/g, ',')
+    .replace(/[–—－]/g, '-');
+}
+function referencesHeading(value: string) {
+  if (value.length > 96) return false;
+  const title = value
+    .replace(/\s+/g, '')
+    .replace(/^(?:第[一二三四五六七八九十百\d]+章|\d+(?:\.\d+)*[.、]?)/, '')
+    .replace(/[:：]$/, '');
+  return /^(?:参考文献(?:references)?|參考文獻|参考资料|参考书目|材料索引|资料来源|文献目录|references|bibliography|workscited)$/i.test(
+    title,
+  );
+}
 export const heading = (p: Piece) =>
   p.at.kind === 'docx' &&
   (p.at.level != null ||
+    referencesHeading(p.text) ||
     /^(?:第[一二三四五六七八九十百\d]+[章节]|(?:\d+\.){1,3}\d+[\s、]|摘\s*要$|Abstract$|参考文献$|References$|致谢$|结论$)/i.test(
       p.text.trim(),
     ));
@@ -24,6 +46,9 @@ export function inspectThesis(pieces: Piece[]) {
   const bibliography = new Map<number, Piece>(),
     citations = new Map<number, Piece>();
   const occurrences = new Map<number, Piece[]>();
+  const duplicates = new Map<number, Piece[]>();
+  let remaining = 100000;
+  let partial = false;
   const repeated = new Map<string, string>();
   let references = false,
     numbered = false,
@@ -31,19 +56,23 @@ export function inspectThesis(pieces: Piece[]) {
   for (const p of pieces) {
     const s = p.text.trim();
     if (!s) continue;
-    if (/^(?:参\s*考\s*文\s*献|references|bibliography)\s*[:：]?$/i.test(s)) {
+    if (referencesHeading(s)) {
       references = true;
       continue;
     }
-    if (references && /^(?:附录|致谢|appendix|acknowledg)/i.test(s)) break;
+    if (references && /^(?:附\s*录|致\s*谢|appendix|acknowledg|后记)/i.test(s)) references = false;
     if (references) {
-      const entry = /^(?:[\[［](\d+)[\]］]|(\d+)[.、]\s)/.exec(s);
+      const entry = /^(?:\[\s*(\d{1,4})\s*\]|(\d{1,4})[.．,]\s)/.exec(citationNumbers(s));
       if (entry) {
         numbered = true;
         const n = Number(entry[1] || entry[2]);
-        if (bibliography.has(n))
+        const old = bibliography.get(n);
+        if (old) {
+          const options = duplicates.get(n) ?? [old];
+          options.push(p);
+          duplicates.set(n, options);
           findings.push({ piece: p, message: 'Duplicate reference number', detail: '[' + n + ']' });
-        bibliography.set(n, p);
+        } else bibliography.set(n, p);
       }
       continue;
     }
@@ -52,21 +81,28 @@ export function inspectThesis(pieces: Piece[]) {
         findings.push({ piece: p, message: 'Skipped heading level' });
       previousLevel = p.at.level;
     }
-    if (
-      /(?:待补充|待完善|待核实|此处插入|TODO\b|TBD\b|未找到引用源|reference source not found|bookmark not defined)/i.test(
-        s,
-      )
-    )
+    if (possibleFieldError(s) || /(?:待补充|待完善|待核实|此处插入|TODO\b|TBD\b)/i.test(s))
       findings.push({ piece: p, message: 'Unresolved placeholder' });
     const normalized = s.replace(/\s/g, '');
     if (normalized.length >= 36 && repeated.has(normalized))
       findings.push({ piece: p, message: 'Repeated paragraph', detail: repeated.get(normalized) });
     else repeated.set(normalized, p.label);
-    for (const hit of s.matchAll(/[\[［](\d{1,4}(?:\s*[,，、\-–—]\s*\d{1,4})*)[\]］]/g)) {
-      for (const item of hit[1].split(/[,，、]/)) {
-        const [from, to] = item.split(/[\-–—]/).map(Number);
-        if (to && (to < from || to - from > 100)) continue;
-        for (let n = from; n <= (to || from); n++) {
+    if (partial || !/[\[［【〔]/.test(s)) continue;
+    scan: for (const hit of citationNumbers(s).matchAll(
+      /\[\s*(\d{1,4}(?:\s*[,-]\s*\d{1,4})*)\s*\]/g,
+    )) {
+      for (const item of hit[1].split(',')) {
+        if (!/^\s*\d+\s*(?:-\s*\d+\s*)?$/.test(item)) continue;
+        const [from, to] = item.split('-').map(Number);
+        if (to !== undefined && (to < from || to - from > 100)) {
+          findings.push({ piece: p, message: 'Check citation range', detail: hit[0].slice(0, 60) });
+          continue;
+        }
+        for (let n = from; n <= (to ?? from); n++) {
+          if (--remaining < 0) {
+            partial = true;
+            break scan;
+          }
           if (!citations.has(n)) citations.set(n, p);
           const uses = occurrences.get(n) ?? [];
           if (uses.at(-1) !== p) uses.push(p);
@@ -80,17 +116,18 @@ export function inspectThesis(pieces: Piece[]) {
       if (!bibliography.has(n))
         findings.push({ piece, message: 'Reference number missing', detail: '[' + n + ']' });
     for (const [n, piece] of bibliography)
-      if (!citations.has(n))
+      if (!partial && !citations.has(n))
         findings.push({ piece, message: 'No matching citation', detail: '[' + n + ']' });
   }
   const links = [...new Set([...citations.keys(), ...bibliography.keys()])]
     .sort((a, b) => a - b)
     .map((number) => ({
       number,
-      entry: bibliography.get(number),
+      entry: duplicates.has(number) ? undefined : bibliography.get(number),
+      ...(duplicates.has(number) ? { candidates: duplicates.get(number) } : {}),
       uses: occurrences.get(number) ?? [],
     }));
-  return { findings, citations, bibliography, links };
+  return { findings, citations, bibliography, links, partial };
 }
 
 export function matchQuery(query: string) {

@@ -1,11 +1,16 @@
+import { CitationLink } from './citation-link';
+import { SubmissionCheck } from './submission-check';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LocateFixed, Search, BookOpen, PencilLine, Plus } from 'lucide-react';
 import { select, type Piece, type Slice } from './document';
-import { heading, inspectThesis, matchQuery, section } from './research';
+import { heading, inspectThesis, matchQuery, section, citationNumbers } from './research';
 import type { DeskFormat } from '../../../../packages/contracts/src/office';
 
 type NavigatorProps = {
+  checks?: boolean;
+  file: { name: string; bytes: Uint8Array };
+  feedback: () => void;
   pieces: Piece[];
   format: DeskFormat;
   add: (s: Slice[], focus?: boolean) => void;
@@ -13,31 +18,42 @@ type NavigatorProps = {
   selected: Slice[];
 };
 
-export function Navigator({ pieces, format, add, locate, selected }: NavigatorProps) {
+export function Navigator({
+  checks,
+  file,
+  feedback,
+  pieces,
+  format,
+  add,
+  locate,
+  selected,
+}: NavigatorProps) {
   const { t } = useTranslation();
   const word = format === 'docx';
   const hasNotes = useMemo(
     () => format === 'pptx' && pieces.some((p) => p.at.kind === 'speakerNote'),
     [format, pieces],
   );
-  const [mode, setMode] = useState('All');
+  const [mode, setMode] = useState(checks && word ? 'Checks' : 'All');
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(45);
   const data = useMemo(() => inspectThesis(word ? pieces : []), [pieces, word]);
   const match = useMemo(() => matchQuery(query), [query]);
   const citations = mode === 'Citations';
+  const needle = citationNumbers(query.trim());
   const links = useMemo(
     () =>
       citations
         ? data.links.filter(
-            ({ number, entry, uses }) =>
+            ({ number, entry, candidates, uses }) =>
               !query.trim() ||
-              ('[' + number + ']').includes(query.trim()) ||
+              ('[' + number + ']').includes(needle) ||
+              candidates?.some(match) ||
               (entry && match(entry)) ||
               uses.some((p) => match(p)),
           )
         : [],
-    [data, query, citations],
+    [data, match, query, citations, needle],
   );
   const items = useMemo(() => {
     if (mode === 'Citations') return [];
@@ -98,11 +114,18 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
             }}
           >
             {t(x)}
-            {x === 'Checks' ? ' ' + data.findings.length : ''}
+            {x === 'Checks' && data.findings.length > 0 ? ' ' + data.findings.length : ''}
           </button>
         ))}
-        <small>{citations ? links.length : items.length}</small>
+        {(mode !== 'Checks' || !!query.trim()) && (
+          <small>{citations ? links.length : items.length}</small>
+        )}
       </div>
+      {data.partial && (citations || mode === 'Checks') && (
+        <p className="os-warning">
+          {t('The citation index is partial. Check the remaining entries in the document.')}
+        </p>
+      )}
       {citations && (
         <>
           <p className="os-info">
@@ -110,55 +133,24 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
               'Match bracketed numbers to bibliography entries. Check the original source before accepting a claim.',
             )}
           </p>
-          {links.slice(0, limit).map(({ number, entry, uses }) => (
-            <article className="os-block" key={number}>
-              <div className="os-line">
-                <strong>[{number}]</strong>
-                {entry ? (
-                  <button className="os-link" onClick={() => locate(entry)}>
-                    <LocateFixed size={13} />
-                    {entry.label}
-                  </button>
-                ) : (
-                  <span className="os-warning">{t('No numbered entry found')}</span>
-                )}
-                <small>
-                  {uses.length} {t('Citing paragraphs')}
-                </small>
-              </div>
-              {entry && <p>{entry.text}</p>}
-              {!uses.length && <strong className="os-warning">{t('No matching citation')}</strong>}
-              {uses.length > 0 && (
-                <details>
-                  <summary>{t('See in context')}</summary>
-                  {uses.map((use) => (
-                    <div key={use.key}>
-                      <button className="os-link" onClick={() => locate(use)}>
-                        <LocateFixed size={13} />
-                        {use.label}
-                      </button>
-                      <p>{use.text}</p>
-                      <button
-                        onClick={() =>
-                          add(
-                            [
-                              ...(entry ? [{ ...select(entry), editable: false }] : []),
-                              select(use),
-                            ],
-                            true,
-                          )
-                        }
-                      >
-                        <BookOpen size={13} />
-                        {t('Review with citation')}
-                      </button>
-                    </div>
-                  ))}
-                </details>
-              )}
-            </article>
+          {links.slice(0, limit).map((link) => (
+            <CitationLink
+              link={link}
+              key={link.number}
+              locate={locate}
+              add={add}
+              partial={data.partial}
+            />
           ))}
         </>
+      )}
+      {mode === 'Checks' && query.trim() && (
+        <button className="os-link" type="button" onClick={() => setQuery('')}>
+          {t('Clear search to see file checks')}
+        </button>
+      )}
+      {mode === 'Checks' && !query.trim() && (
+        <SubmissionCheck file={file} pieces={pieces} locate={locate} feedback={feedback} />
       )}
       {mode === 'Checks' && (
         <div className="os-info">
@@ -245,7 +237,9 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
           </article>
         );
       })}
-      {!items.length && !links.length && <p className="os-info">{t('No matches in this view')}</p>}
+      {mode !== 'Checks' && !query.trim() && !items.length && !links.length && (
+        <p className="os-info">{t('No matches in this view')}</p>
+      )}
       {(items.length > limit || links.length > limit) && (
         <button className="os-link" onClick={() => setLimit(limit + 45)}>
           {t('Read more')}

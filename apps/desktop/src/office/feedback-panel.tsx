@@ -99,6 +99,7 @@ export function FeedbackPanel({
   const [browsing, setBrowsing] = useState(false);
   const pickerToggle = useRef<HTMLButtonElement>(null);
   const pickerResults = useRef<HTMLDivElement>(null);
+  const pickerSearch = useRef<HTMLInputElement>(null);
 
   const [choiceCount, setChoiceCount] = useState(80);
   const { files, loading, limited, attachmentsLimited } = useSourceCatalog(
@@ -297,7 +298,26 @@ export function FeedbackPanel({
     e.preventDefault();
     e.stopPropagation();
     setBrowsing(false);
-    pickerToggle.current?.focus({ preventScroll: true });
+    pickerToggle.current?.focus();
+  }
+  function moveInPicker(e: KeyboardEvent<HTMLDivElement>) {
+    if (busy || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)
+      return;
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const buttons = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'),
+    );
+    const i = buttons.findIndex((b) => b === e.target);
+    if (i < 0) return;
+    e.preventDefault();
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? buttons.length - 1
+          : i + (e.key === 'ArrowDown' ? 1 : -1);
+    if (next < 0) pickerSearch.current?.focus();
+    else buttons[next]?.focus();
   }
   function browse() {
     setFilter('');
@@ -479,6 +499,7 @@ export function FeedbackPanel({
                   <div className="os-search">
                     <Search size={14} />
                     <input
+                      ref={pickerSearch}
                       value={filter}
                       placeholder={t('Find a file')}
                       aria-label={t('Find a file')}
@@ -501,7 +522,7 @@ export function FeedbackPanel({
                       }}
                     />
                   </div>
-                  <div className="os-scroll" ref={pickerResults}>
+                  <div className="os-scroll" ref={pickerResults} onKeyDown={moveInPicker}>
                     {sources?.slice(0, choiceCount).map((f) => {
                       const { origin, identity, details } = sourceInfo(f, t);
                       return (

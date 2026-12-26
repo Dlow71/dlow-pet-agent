@@ -55,7 +55,15 @@ import {
   type DiskIssue,
 } from '../../../../packages/contracts/src/office';
 import { command } from '../host';
-import { select, type Editor, type Piece, type Indexed, type Slice, warnings } from './document';
+import {
+  wordParagraph,
+  select,
+  type Editor,
+  type Piece,
+  type Indexed,
+  type Slice,
+  warnings,
+} from './document';
 import { processFile } from './jobs';
 import { Library } from './library';
 import { Review, type Proposal } from './review';
@@ -161,6 +169,7 @@ export default function Studio({
   const zh = i18n.language.startsWith('zh');
   const [doc, setDoc] = useState<Snapshot>();
   const [tab, setTab] = useState<Tab>('Review');
+  const [openChecks, setOpenChecks] = useState(false);
   const compact = useMemo(() => window.matchMedia('(max-width: 899px)'), []);
   const [narrow, setNarrow] = useState(compact.matches);
   const [docked, setDocked] = useState(true);
@@ -291,7 +300,8 @@ export default function Studio({
       probeSequence.current++;
     };
   }, [doc?.base, paused]);
-  function go(next: Tab) {
+  function go(next: Tab, checks = false) {
+    setOpenChecks(checks);
     if (next === 'Versions' || next === 'Navigate') setCompanion(undefined);
     if (next === 'Versions') void checkDisk();
     setTab(next);
@@ -362,7 +372,7 @@ export default function Studio({
         const rebind = (key: string) => {
           const index = map.get(key);
           if (index === undefined) return;
-          const part = full.pieces[index];
+          const part = wordParagraph(full.pieces, index + 1);
           if (part?.text.replaceAll('\ufffc', '') === before[index].text) return part.key;
         };
         setTextTarget((old) => {
@@ -428,6 +438,8 @@ export default function Studio({
               'The file changed after this result. Check the latest document before relying on a location.',
             ),
           );
+        } else if (link?.submission && indexed.feedback?.format === 'docx') {
+          go('Navigate', true);
         } else if (link?.feedback && indexed.feedback) {
           const entry = indexed.feedback.entries.find((e) => e.id === link.feedbackId);
           const parent = entry?.parentId
@@ -439,7 +451,7 @@ export default function Studio({
             setError(t('This mark is unavailable. Check the original file.'));
           else if (target?.pdf) setPageTarget({ ...target.pdf, id: target.id });
           else if (target?.word?.part === 'word/document.xml') {
-            const piece = indexed.pieces[target.word.paragraph - 1];
+            const piece = wordParagraph(indexed.pieces, target.word.paragraph);
             if (piece && (indexed.quickReview || file.reviewOnly))
               setTextTarget({ key: piece.key, comment: target.id });
             else if (piece && !compact.matches)
@@ -682,7 +694,9 @@ export default function Studio({
   function enterEditor(entry?: FeedbackEntry) {
     if (!doc?.quickReview || !doc.indexed || busy || reviewing || doc.reviewOnly) return;
     const target = entry?.word
-      ? doc.pieces[entry.word.paragraph - 1]
+      ? entry.word.part === 'word/document.xml'
+        ? wordParagraph(doc.pieces, entry.word.paragraph)
+        : undefined
       : doc.pieces.find((p) => p.key === textTarget?.key);
     if (target)
       pendingLocation.current = { piece: target, comment: entry?.id ?? textTarget?.comment };
@@ -1438,6 +1452,12 @@ export default function Studio({
               {!dirty && tab === 'Navigate' && (
                 <div className="os-pane">
                   <Navigator
+                    checks={openChecks}
+                    file={doc}
+                    feedback={() => {
+                      setJump({});
+                      go('Feedback');
+                    }}
                     pieces={doc.pieces}
                     format={format}
                     add={add}

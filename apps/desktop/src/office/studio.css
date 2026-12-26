@@ -366,6 +366,14 @@
   color: var(--accent-text);
   font-weight: 550;
 }
+.os-citation-choice {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 8px;
+  margin-block: 6px;
+}
+.os-citation-choice:has([aria-pressed='true']) {
+  border-inline-start-color: var(--accent-text);
+}
 .os-block[data-chosen='true'] {
   border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
 }

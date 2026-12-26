@@ -9,7 +9,7 @@ import {
   type DocumentFeedback,
   type FeedbackEntry,
 } from '../../../../packages/contracts/src/feedback';
-import type { Piece } from './document';
+import { wordParagraph, type Piece } from './document';
 
 const body = 'word/document.xml';
 const unsafe = () => new Error('Could not preserve review marks');
@@ -61,7 +61,7 @@ export function allowCommentEdits(review: WordReview, pieces: Piece[]) {
   }
   for (const [n, entries] of groups) {
     const line = lines[n - 1],
-      p = pieces[n - 1];
+      p = wordParagraph(pieces, n);
     if (
       blocked.has(n) ||
       !p ||
@@ -140,6 +140,62 @@ export function verifyReview(
       throw unsafe();
     if (edited.has(item.id) && found.word?.offset !== item.word?.offset) throw unsafe();
   }
+}
+
+// When the editor enumerates a table separately, manually setting a range
+// in the body after it can shift both ends. Keep the source start, and move
+// only the original end marker to its own reference if the new text, original
+// range and both references prove this is the requested replacement.
+export function reattachEdits(
+  bytes: Uint8Array,
+  original: WordReview,
+  ids: Set<string>,
+  edited: Map<string, string>,
+) {
+  if (!ids.size) return bytes;
+  const archive = unzipSync(bytes);
+  const next = inspectWord(new Map(Object.entries(archive)), true);
+  const oldEntries = new Map(original.feedback.entries.map((e) => [e.id, e]));
+  const newEntries = new Map(next.feedback.entries.map((e) => [e.id, e]));
+  const moved = new Set<string>();
+  for (const id of ids) {
+    const key = 'c-' + id,
+      before = oldEntries.get(key),
+      after = newEntries.get(key);
+    const w = before?.word,
+      v = after?.word;
+    const old = original.markers.get(id)?.point,
+      ref = next.markers.get(id)?.point;
+    if (
+      !before ||
+      !after ||
+      !w ||
+      !v ||
+      !old ||
+      !ref ||
+      !sameNote(before, after) ||
+      w.part !== body ||
+      v.part !== body ||
+      w.paragraph !== v.paragraph ||
+      w.offset !== v.offset ||
+      w.endParagraph !== w.paragraph ||
+      v.endParagraph !== v.paragraph ||
+      old.part !== body ||
+      old.paragraph !== w.paragraph ||
+      old.offset !== w.endOffset ||
+      ref.part !== body ||
+      ref.paragraph !== v.paragraph ||
+      ref.offset < v.endOffset ||
+      next.stories.get(body)?.[v.paragraph - 1]?.text.slice(v.offset, ref.offset) !==
+        edited.get(key)
+    )
+      throw unsafe();
+    if (ref.offset > v.endOffset) moved.add(id);
+  }
+  if (!moved.size) return bytes;
+  archive[body] = moveEndsToReferences(archive[body], moved);
+  // Callers always reload this package and verify all stories and reviews.
+  return zipSync(archive, { level: 1 });
 }
 
 /** Free typing in Word can leave the end of a comment before the new run.

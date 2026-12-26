@@ -75,6 +75,10 @@
   color: var(--text-muted);
   font-weight: 400;
 }
+.os-feedback-picker .os-scroll button:focus-visible {
+  outline-offset: -2px;
+}
+.office-studio .os-rail .os-feedback-picker .os-link:focus-visible,
 .office-studio .os-rail .os-feedback-picker .os-link:hover {
   background: var(--accent-soft);
 }

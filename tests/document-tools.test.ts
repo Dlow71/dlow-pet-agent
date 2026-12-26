@@ -199,6 +199,26 @@ test('long text pages and query snippets preserve locations, literal punctuation
   for (const invalid of [-1, Infinity, NaN, 1.2]) expect(() => documentPage([], invalid)).toThrow();
 });
 
+test('read_file checks return a compact versioned DOCX summary without names or source text', async () => {
+  const { base, call } = await localProject();
+  const path = 'anonymous.docx';
+  await writeFile(join(base, path), await reviewedWord());
+  const data = await call('read_file', { path, checks: true });
+  expect(data.type).toBe('docx');
+  expect(data.version).toHaveLength(24);
+  expect(data.blocks).toBeUndefined();
+  expect(data.checks.review).toMatchObject({ comments: 3, revisions: 2, replies: 1 });
+  expect(data.checks.metadata.reviewAuthors).toBe(true);
+  expect(JSON.stringify(data)).not.toMatch(/Reviewer B|monthly|Study draft/);
+  await expect(call('read_file', { path, checks: true, query: 'word' })).rejects.toThrow(
+    'checks alone',
+  );
+  await writeFile(join(base, path), await reviewedWord('cross'));
+  await expect(call('read_file', { path, checks: true, version: data.version })).rejects.toThrow(
+    'changed',
+  );
+});
+
 test('a project source changed by another app cannot mix data across pages or silently change an edit', async () => {
   const { base, call, saved, clear, allow } = await localProject();
   const path = 'draft.docx';

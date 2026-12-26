@@ -47,6 +47,7 @@ type Query = Source & {
   recalculate?: boolean;
   includeNotes?: boolean;
   outline?: boolean;
+  checks?: boolean;
 };
 
 function receipt(value: object, link?: OfficeLink) {
@@ -56,7 +57,12 @@ function receipt(value: object, link?: OfficeLink) {
   return {
     content: [{ type: 'text' as const, text: json }],
     structuredContent: JSON.parse(json),
-    details: { size: json.length, ...(link && deskFormat(link.name) ? { document: link } : {}) },
+    details: {
+      size: json.length,
+      ...(link && deskFormat(link.name)
+        ? { document: 'checks' in value ? { ...link, submission: true } : link }
+        : {}),
+    },
   };
 }
 
@@ -116,12 +122,13 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
       name: 'read_file',
       label: 'Read a file / 读取文档',
       description:
-        'Read an attachment (assetId) or selected project file (relative path). Use a literal query to narrow results before paging with nextCursor. Office and PDF return blocks with part, zero-based paragraph, page, slide, sheet, cell, value or formula. With a query, PDF and text files return matching lines. Long paragraphs return excerpts. Fragment offsets are UTF-16. Reuse version to avoid mixed revisions. Use read_feedback for annotations. XLSX formulas show stored results by default. Set recalculate=true to check them locally and compare savedValue. DOCX outline=true returns styled headings only. Tables include 1-based table, row and column. Set includeNotes=true to include Word footnotes and endnotes or PPTX speaker notes. Read image descriptions as text only. Chart series contain plotted cache values, not live workbook values. Check warnings and hidden flags.',
+        'Read an attachment (assetId) or selected project file (relative path). Use a literal query to narrow results before paging with nextCursor. Office and PDF return blocks with part, zero-based paragraph, page, slide, sheet, cell, value or formula. With a query, PDF and text files return matching lines. Long paragraphs return excerpts. Fragment offsets are UTF-16. Reuse version to avoid mixed revisions. Use read_feedback for annotations. XLSX formulas show stored results by default. Set recalculate=true to check them locally and compare savedValue. DOCX outline=true returns styled headings only. For submission review, DOCX checks=true alone returns counts and locations of field risks, comments, revisions and identity metadata flags without names or text. It cannot certify anonymity or layout. Tables include 1-based table, row and column. Set includeNotes=true to include Word footnotes and endnotes or PPTX speaker notes. Read image descriptions as text only. Chart series contain plotted cache values, not live workbook values. Check warnings and hidden flags.',
       parameters: object({
         ...reader.properties,
         recalculate: { type: 'boolean' },
         includeNotes: { type: 'boolean' },
         outline: { type: 'boolean' },
+        checks: { type: 'boolean' },
       }),
       outputSchema: result({
         type: string,
@@ -130,6 +137,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
         blocks: { type: 'array', items: { type: 'object' } },
         text: string,
         feedback: { type: 'object' },
+        checks: { type: 'object' },
         nextCursor,
       }),
       execute: async (_id, args, signal) => {
@@ -143,6 +151,16 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
           throw new Error('Notes require DOCX or PPTX');
         if (input.outline && extension !== 'docx')
           throw new Error('An outline requires a DOCX file');
+        if (input.checks) {
+          if (extension !== 'docx' || cursor || input.query || input.outline || input.includeNotes)
+            throw new Error('Use checks alone with a DOCX source');
+          const { readOfficeArchive } = await import('./office-archive');
+          const { inspectSubmission } = await import('./word-checks');
+          const parts = await readOfficeArchive(bytes, project);
+          signal?.throwIfAborted();
+          const { summary } = inspectSubmission(parts);
+          return result({ type: 'docx', checks: summary });
+        }
         const options = {
           query: input.query,
           project,

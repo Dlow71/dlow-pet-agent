@@ -3,6 +3,13 @@ export type DeskFormat = OfficeFormat | 'pdf';
 export function deskFormat(name: string): DeskFormat | undefined {
   return /\.pdf$/i.test(name) ? 'pdf' : officeFormat(name);
 }
+// A cached, visible field error is a hint, not proof of a missing target.
+export function possibleFieldError(text: string) {
+  return /(?:未找到引用源|未定义书签|未定義書籤|找不到參照來源|未找到目录项|reference source not found|bookmark not defined|no table of contents entries found)/i.test(
+    text,
+  );
+}
+
 export type OfficeSource = { assetId: string } | { workspaceId: string; path: string };
 export type ResearchSource = {
   name: string;
@@ -33,6 +40,7 @@ export type OfficeLink = {
   version?: string;
   feedbackId?: string;
   feedback?: boolean;
+  submission?: boolean;
 };
 export type OfficeVersion = {
   id: string;

@@ -5,7 +5,7 @@ import {
   type FeedbackKind,
   type FeedbackThread,
 } from '../../../../packages/contracts/src/feedback';
-import { select, type Piece, type Slice } from './document';
+import { wordParagraph, select, type Piece, type Slice } from './document';
 
 const names: Record<FeedbackKind, string> = {
   comment: 'Comment',
@@ -96,7 +96,7 @@ function findMatch(
   const { word, quote } = e;
   if (!external) {
     if (!word || word.part !== 'word/document.xml') return {};
-    const piece = pieces[word.paragraph - 1];
+    const piece = wordParagraph(pieces, word.paragraph);
     if (!piece || piece.at.kind !== 'docx') return {};
     const exact = piece.commentRanges?.find((r) => r.ids.includes(e.id.slice(2)));
     if (
