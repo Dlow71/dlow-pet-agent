@@ -26,7 +26,18 @@ var translate = user32.NewProc("TranslateMessage")
 var setText = user32.NewProc("SetWindowTextW")
 var exists = user32.NewProc("IsWindow")
 var metrics = user32.NewProc("GetSystemMetrics")
+var initControls = syscall.NewLazyDLL("comctl32.dll").NewProc("InitCommonControlsEx")
+var clientRect = user32.NewProc("GetClientRect")
+var send = user32.NewProc("SendMessageW")
 var chinese bool
+
+const (
+	progressClass = 0x20  // ICC_PROGRESS_CLASS
+	setRange      = 0x406 // PBM_SETRANGE32
+	setPosition   = 0x402 // PBM_SETPOS
+)
+
+type downloadWindow struct{ parent, bar uintptr }
 
 func tr(en, zh string) string {
 	if chinese {
@@ -39,17 +50,52 @@ func message(s string, flags uintptr) uintptr {
 	result, _, _ := box.Call(0, uintptr(unsafe.Pointer(wide(s))), uintptr(unsafe.Pointer(wide("Waven "+version))), flags)
 	return result
 }
-func fetch(path string, size int64) error {
+func newDownloadWindow() (downloadWindow, error) {
+	// Register the Win32 progress class on the same thread that pumps messages.
+	controls := [2]uint32{8, progressClass}
+	if ok, _, _ := initControls.Call(uintptr(unsafe.Pointer(&controls))); ok == 0 {
+		return downloadWindow{}, invalid
+	}
 	x, _, _ := metrics.Call(0)
 	y, _, _ := metrics.Call(1)
 	// A standard captioned, closable window. Pump messages on the UI thread
 	// while Go downloads from the pinned release in the background.
 	w, _, _ := create.Call(0, uintptr(unsafe.Pointer(wide("STATIC"))), uintptr(unsafe.Pointer(wide("Waven"))),
-		0x10CA0001, (x-460)/2, (y-110)/2, 460, 110, 0, 0, 0, 0)
+		0x12CA0001, (x-460)/2, (y-120)/2, 460, 120, 0, 0, 0, 0)
 	if w == 0 {
-		return invalid
+		return downloadWindow{}, invalid
 	}
-	defer destroy.Call(w)
+	var rect [4]int32
+	if ok, _, _ := clientRect.Call(w, uintptr(unsafe.Pointer(&rect))); ok == 0 || rect[2] < 80 {
+		destroy.Call(w)
+		return downloadWindow{}, invalid
+	}
+	// WS_CHILD | WS_VISIBLE. WS_CLIPCHILDREN on the parent keeps text
+	// repaints from erasing the native bar.
+	bar, _, _ := create.Call(0, uintptr(unsafe.Pointer(wide("msctls_progress32"))), 0,
+		0x50000000, 20, 34, uintptr(rect[2]-40), 18, w, 0, 0, 0)
+	if bar == 0 {
+		destroy.Call(w)
+		return downloadWindow{}, invalid
+	}
+	send.Call(bar, setRange, 0, 100)
+	return downloadWindow{w, bar}, nil
+}
+func (w downloadWindow) update(n, size int64) {
+	percent := n * 100 / size
+	label := fmt.Sprintf(tr("Downloading Waven   %d%%   ·   %.1f / %.1f MB", "正在下载 Waven   %d%%   ·   %.1f / %.1f MB"), percent, float64(n)/1e6, float64(size)/1e6)
+	if n == size {
+		label = tr("Verifying Waven…", "正在校验 Waven…")
+	}
+	setText.Call(w.parent, uintptr(unsafe.Pointer(wide(label))))
+	send.Call(w.bar, setPosition, uintptr(percent), 0)
+}
+func fetch(path string, size int64) error {
+	w, err := newDownloadWindow()
+	if err != nil {
+		return err
+	}
+	defer destroy.Call(w.parent)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var bytes atomic.Int64
@@ -65,17 +111,12 @@ func fetch(path string, size int64) error {
 			translate.Call(uintptr(unsafe.Pointer(&msg)))
 			dispatch.Call(uintptr(unsafe.Pointer(&msg)))
 		}
-		if ok, _, _ := exists.Call(w); ok == 0 {
+		if ok, _, _ := exists.Call(w.parent); ok == 0 {
 			cancel()
 			<-done
 			return context.Canceled
 		}
-		n := bytes.Load()
-		label := fmt.Sprintf(tr("Downloading Waven   %d%%   ·   %.1f / %.1f MB", "正在下载 Waven   %d%%   ·   %.1f / %.1f MB"), n*100/size, float64(n)/1e6, float64(size)/1e6)
-		if n == size {
-			label = tr("Verifying Waven…", "正在校验 Waven…")
-		}
-		setText.Call(w, uintptr(unsafe.Pointer(wide(label))))
+		w.update(bytes.Load(), size)
 		select {
 		case err := <-done:
 			return err
@@ -92,7 +133,7 @@ func main() {
 		message(tr("This build has no release attached. Use the full offline installer.", "此构建未绑定发行包，请使用完整离线安装包。"), 16)
 		return
 	}
-	if message(fmt.Sprintf(tr("Download %.1f MB and verify SHA-256? The setup wizard will let you choose a folder. Close the download window to cancel.", "下载 %.1f MB 并校验 SHA-256？随后可在安装向导中选择目录。关闭下载窗口可取消。"), float64(size)/1e6), 65) != 1 {
+	if message(fmt.Sprintf(tr("Download %.1f MB and verify SHA-256? Allow about 4 GB of free space for temporary files and installation. Choose a folder in the wizard. Close the download window to cancel.", "下载 %.1f MB 并校验 SHA-256？建议为临时文件和安装预留约 4 GB 可用空间，可在向导中选择安装目录。关闭下载窗口可取消。"), float64(size)/1e6), 65) != 1 {
 		return
 	}
 	for {
