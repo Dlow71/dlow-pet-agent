@@ -1,7 +1,7 @@
 {
   "name": "@dlow-pet/desktop",
   "productName": "Waven",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "type": "module",
   "main": "electron-dist/main.mjs",

@@ -1,0 +1,59 @@
+name: Validate Windows in-app updates without wizard interaction
+on:
+  push:
+    branches: [codex/verify-windows-relaunch]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  upgrade:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - run: bun install --frozen-lockfile
+      - name: Build disposable next version from the same code for a second update
+        run: bun run desktop:release:unsigned --feed-url https://updates.dlowapi.me/dlowapi/
+      - name: Install verified public 0.6.1 as current user
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 --proto '=https' -o old.exe https://cnb.cool/dlowapi/waven/-/releases/download/v0.6.1/Waven-0.6.1-win-x64.exe
+          if ((Get-FileHash old.exe).Hash -ne 'eeb3347227cf49ffe1e686ebdcacfa9d73ccb61fe6b5246a20f9e453382b04c8') { throw 'old package mismatch' }
+          $dest = "$env:LOCALAPPDATA\Programs\Custom install\Waven"
+          $proc = Start-Process .\old.exe -ArgumentList "/S /currentuser /D=$dest" -Wait -PassThru
+          if ($proc.ExitCode -or !(Test-Path "$dest\Waven.exe")) { throw 'Install failed' }
+      - name: Wait for release checks
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..80}; do
+            status=$(gh run view 51963800852 --json conclusion --jq .conclusion)
+            if [ "$status" = success ]; then exit 0; fi
+            if [ -n "$status" ]; then exit 1; fi
+            sleep 12
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: waven-offline-win-x64
+          path: staged
+          run-id: 51963800852
+          github-token: ${{ github.token }}
+      - run: node probe/update.cjs
+        timeout-minutes: 16
+        env:
+          DISPOSABLE_RUNNER: ${{ runner.environment }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: status
+          path: status-*.png
