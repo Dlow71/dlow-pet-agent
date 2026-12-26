@@ -1,4 +1,5 @@
 import { DocxEditor, type DocxEditorRef } from '@betteroffice/docx-react';
+import { preloadDocxEngine, retainPreloadedResidentEngineWorker } from '@betteroffice/docx/yrs';
 import '@betteroffice/docx-react/styles.css';
 import chinese from '@betteroffice/docx-i18n/zh-CN';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -6,6 +7,18 @@ import { useTranslation } from 'react-i18next';
 import { BookOpenText, MoveHorizontal } from 'lucide-react';
 import { visibleParagraph } from './reader-selection';
 import { select, type EditorProps } from './document';
+
+// The pinned SDK keeps a spare worker for a minute by default. Release
+// it on navigation or a slow/failed open. Once DocxEditor has claimed
+// the worker, the SDK's release function no longer affects that editor.
+export function prepareLayout(signal: AbortSignal) {
+  if (signal.aborted) return;
+  const lifetime = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
+  const pending = preloadDocxEngine();
+  const release = retainPreloadedResidentEngineWorker();
+  lifetime.addEventListener('abort', release, { once: true });
+  void pending.catch(release);
+}
 
 export default function WordView({
   bytes,

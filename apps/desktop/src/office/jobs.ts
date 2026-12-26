@@ -1,7 +1,7 @@
 import type { Indexed, Task } from './document';
 
 // One disposable worker per file. Never transfer the live editor's buffer.
-export function processFile(task: Task, signal?: AbortSignal) {
+export function processFile(task: Task, signal?: AbortSignal, onWordLayout?: () => void) {
   return new Promise<Indexed>((resolve, reject) => {
     const worker = new Worker(new URL('./office.worker.ts', import.meta.url), { type: 'module' });
     const cancel = () => finish('Cancelled');
@@ -15,6 +15,7 @@ export function processFile(task: Task, signal?: AbortSignal) {
     }
     // PDF.js also sends worker lifecycle notifications to its parent.
     worker.onmessage = ({ data }) => {
+      if (data?.kind === 'word-layout' && !signal?.aborted) onWordLayout?.();
       if (data?.kind === 'office-result') finish(data.error, data.result);
     };
     worker.onerror = () => finish('Cannot load Office engine');

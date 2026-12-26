@@ -272,18 +272,23 @@ test('undated feedback keeps local progress across a revision but new notes and 
 
 test('dense annotations open in a light preview and the full index retains every note and paragraph', async () => {
   const bytes = await reviewedWord('dense');
-  const initial = await processFile({ name, bytes, preferQuickReview: true });
+  let opens = 0;
+  const layout = () => opens++;
+  const initial = await processFile({ name, bytes, preferQuickReview: true }, layout);
   expect(initial.quickReview).toBe(true);
   expect(initial.pieces.every((p) => p.readOnly)).toBe(true);
-  const full = await processFile({ name, bytes });
+  const full = await processFile({ name, bytes }, layout);
   expect(full.quickReview).toBeUndefined();
   expect(initial.feedback).toEqual(full.feedback);
   expect(full.pieces.map((p) => p.text.replaceAll('\ufffc', ''))).toEqual(
     initial.pieces.map((p) => p.text),
   );
-  expect(
-    (await processFile({ name, bytes: await reviewedWord(), preferQuickReview: true })).quickReview,
-  ).toBeUndefined();
+  const normal = { name, bytes: await reviewedWord(), preferQuickReview: true };
+  await processFile({ ...normal, reviewOnly: true }, layout);
+  await processFile({ ...normal, feedbackOnly: true }, layout);
+  expect(opens).toBe(0);
+  expect((await processFile(normal, layout)).quickReview).toBeUndefined();
+  expect(opens).toBe(1);
 });
 
 test('the fast save changes just the chosen text nodes and reopens the exact reviewed ranges', async () => {

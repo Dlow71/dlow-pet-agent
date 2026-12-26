@@ -8,14 +8,10 @@ const incomplete = () => new Error('Incomplete document index');
 const conflict = () => new Error('Review scope changed');
 const verification = () => new Error('File verification failed');
 
-async function word({
-  bytes,
-  edits,
-  tracked,
-  feedbackOnly,
-  reviewOnly,
-  preferQuickReview,
-}: Task): Promise<Indexed> {
+async function word(
+  { bytes, edits, tracked, feedbackOnly, reviewOnly, preferQuickReview }: Task,
+  onWordLayout?: () => void,
+): Promise<Indexed> {
   const { allowCommentEdits, reviewParts, saveSimpleReview, verifyReview, reattachEdits } =
     await import('./word-review');
   if (reviewOnly && edits) throw new Error('This Word document is restricted to read-only review');
@@ -41,6 +37,7 @@ async function word({
     }));
     return { pieces, feedback, ...(quickReview ? { quickReview: true } : {}) };
   }
+  if (preferQuickReview && !edits) onWordLayout?.();
   const { createYrsSession, saveYrsDocx } = await import('@betteroffice/docx/yrs');
   const doc = await createYrsSession();
   try {
@@ -388,7 +385,7 @@ function verifyParts(source: Uint8Array, output: Uint8Array, scoped: boolean, pi
   }
 }
 
-export async function processFile(task: Task): Promise<Indexed> {
+export async function processFile(task: Task, onWordLayout?: () => void): Promise<Indexed> {
   const format = officeFormat(task.name);
   if (task.submission) {
     if (format !== 'docx') throw new Error('File verification failed');
@@ -410,7 +407,10 @@ export async function processFile(task: Task): Promise<Indexed> {
     format === 'docx' && task.previous
       ? (await import('./word-review')).protectManualComments(task.previous, task.bytes)
       : task.bytes;
-  const result = await { xlsx: workbook, pptx: slides, docx: word }[format]({ ...task, bytes });
+  const result = await { xlsx: workbook, pptx: slides, docx: word }[format](
+    { ...task, bytes },
+    onWordLayout,
+  );
   if (result.pieces.length > 50000) throw incomplete();
   if (result.bytes) verifyParts(task.bytes, result.bytes, true, result.pieces);
   else if (task.previous) {

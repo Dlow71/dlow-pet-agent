@@ -83,6 +83,15 @@ const editors = {
   xlsx: lazy(loadEditor.xlsx),
   pptx: lazy(loadEditor.pptx),
 };
+
+function prepareWordLayout(size: number, signal: AbortSignal) {
+  if (navigator.hardwareConcurrency < 4 || size > 4 * 1024 * 1024 || signal.aborted) return;
+  void loadEditor
+    .docx()
+    .then((view) => view.prepareLayout(signal))
+    .catch(() => {}); // The editor can still start its own worker on mount.
+}
+
 class CanvasBoundary extends Component<
   { children: ReactNode; fail: () => void },
   { failed: boolean }
@@ -416,7 +425,13 @@ export default function Studio({
         if (controller.signal.aborted) return;
         const kind = officeFormat(file.name);
         if (kind && kind !== expected) void loadEditor[kind]().catch(() => {});
-        const indexed = await processFile({ ...file, preferQuickReview: true }, controller.signal);
+        // Start one empty layout worker while the separate indexer reads
+        // the body. Only a document opening in layout mode needs one.
+        const indexed = await processFile(
+          { ...file, preferQuickReview: true },
+          controller.signal,
+          () => prepareWordLayout(file.bytes.byteLength, controller.signal),
+        );
         if (controller.signal.aborted) return;
         setIssue(file.issue);
         load(file, indexed);
