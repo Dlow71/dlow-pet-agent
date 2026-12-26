@@ -49,18 +49,31 @@ public static class SetupWindow {
     }
 }
 '@
+
+do {
+  Start-Sleep -Milliseconds 400
+  $proc=Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\dlowapi-desktop-updater\pending\*.exe" } | Select-Object -First 1
+} until ($proc)
+$handle=$proc.Handle
+if ((Get-FileHash $proc.Path).Hash -ne $env:WAVEN_VERIFY_SHA) {throw 'Unknown package'}
 $last=''
-while ($true) {
-  Start-Sleep -Milliseconds 800
-  foreach ($proc in Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\dlowapi-desktop-updater\pending\*.exe" }) {
-    $win=[SetupWindow]::Dialog($proc.Id)
-    $label=[SetupWindow]::Label($win,1)
-    if (!$label -or $label -eq $last) {continue}
-    Write-Host "Update wizard: $label"
-    if ($label -notmatch '^(Next\s*>?|Install|Finish|Close)$') {throw 'Unknown button'}
-    if ((Get-FileHash $proc.Path).Hash -ne $env:WAVEN_VERIFY_SHA) {throw 'Unknown package'}
-    [SetupWindow]::Click($win,1)
-    $last=$label
-    if ($label -in 'Finish','Close') {exit 0}
+for ($i=0;$i -lt 110;$i++) {
+  Start-Sleep -Milliseconds 500
+  if ($proc.HasExited) {
+    Write-Host "Wizard exited $($proc.ExitCode)"
+    exit $proc.ExitCode
   }
+  $win=[SetupWindow]::Dialog($proc.Id)
+  $label=[SetupWindow]::Label($win,1)
+  if (($i % 10) -eq 0) {
+    $proc.Refresh()
+    Write-Host "Dialog $win $($proc.MainWindowTitle) [$label] Waven $((Get-Process Waven -ErrorAction SilentlyContinue).Count)"
+  }
+  if (!$label -or ($label -eq $last -and $i-$prev -lt 8)) {continue}
+  Write-Host "Update wizard: $label"
+  if ($label -notmatch '^(Next\s*>?|Install|Finish|Close)$') {throw 'Unknown button'}
+  [SetupWindow]::Click($win,1)
+  $last=$label
+  $prev=$i
 }
+throw 'Installer still running'
