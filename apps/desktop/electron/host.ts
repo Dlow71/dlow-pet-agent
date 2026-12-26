@@ -213,9 +213,14 @@ export class Host extends EventEmitter {
   async prepareUpdateInstall() {
     await this.serial.run(() => {
       assert(!this.closed, 'The application is closing');
-      this.idle();
-      assert(this.pendingChanges === 0, 'Save your settings and finish or stop the current task before updating.');
-      this.store.backup(join(this.dataDir, `before-update-${Date.now()}-${uuid()}.sqlite`));
+      assert(!this.updating, 'The application is restarting to install an update.');
+      assert(!this.busy() && this.pendingChanges === 0,
+        'Save your settings and finish or stop the current task before updating.');
+      try {
+        this.store.backup(join(this.dataDir, `before-update-${Date.now()}-${uuid()}.sqlite`));
+      } catch {
+        throw new Error('Cannot create the update backup. The update was not installed.');
+      }
       this.updating = true;
     });
   }

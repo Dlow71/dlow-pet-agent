@@ -203,6 +203,7 @@ if (mode === 'dev') {
         verifyUpdateCodeSignature: signed,
       },
       nsis: {
+        include: join(root, 'installers/windows/update.nsh'),
         oneClick: false,
         perMachine: false,
         allowToChangeInstallationDirectory: true,

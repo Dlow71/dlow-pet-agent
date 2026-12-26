@@ -194,7 +194,7 @@ export function UpdateBadge({ busy }: { busy: boolean }) {
 
           {status.phase === 'ready' && (
             <p className="update-popover-hint" role="status">
-              {t('Update downloaded and verified.')}
+              {t('Update verified. Waven will back up your chats and reopen automatically. This may take a few minutes.')}
             </p>
           )}
 
@@ -328,7 +328,7 @@ export function UpdatePanel({ busy, unsaved }: { busy: boolean; unsaved: boolean
       )}
       {status?.phase === 'ready' && (
         <div>
-          <p role="status">{t('Update downloaded and verified.')}</p>
+          <p role="status">{t('Update verified. Waven will back up your chats and reopen automatically. This may take a few minutes.')}</p>
           <button
             className="button primary"
             disabled={active || busy || unsaved}

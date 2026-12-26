@@ -191,7 +191,8 @@ const zh: Record<string, string> = {
   'Downloading update…': '正在下载更新…',
   'Update download progress': '更新下载进度',
   'Download update': '下载更新',
-  'Update downloaded and verified.': '更新已下载并校验完成。',
+  'Update verified. Waven will back up your chats and reopen automatically. This may take a few minutes.':
+    '更新已校验。重启时会先备份聊天记录，安装完成后 Waven 会自动打开，可能需要几分钟。',
   'Restart and update': '重启并更新',
   'Save your settings and finish or stop the current task before updating.':
     '请先保存设置，并等待当前任务结束或停止任务后更新。',

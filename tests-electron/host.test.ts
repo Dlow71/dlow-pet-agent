@@ -386,6 +386,11 @@ test('update network requests leave host commands usable and installation admiss
     host.run = { id: uuid(), sessionId: host.store.get('activeSessionId')!, status: 'running' };
     await assert.rejects(host.prepareUpdateInstall(), /current task/);
     host.run = null;
+    const backupMethod = host.store.backup;
+    host.store.backup = () => { throw new Error('disk full'); };
+    await assert.rejects(host.prepareUpdateInstall(), /Cannot create the update backup/);
+    assert.equal(host.updating, false);
+    host.store.backup = backupMethod;
     await host.prepareUpdateInstall();
     assert.equal(host.updating, true);
     const backups = readdirSync(root).filter((file) => file.startsWith('before-update-'));

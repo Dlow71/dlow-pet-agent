@@ -46,7 +46,9 @@ class MockAutoUpdater extends EventEmitter implements AutoUpdaterLike {
     if (this.nextDownload) await this.nextDownload();
   }
 
-  quitAndInstall() {
+  installArgs: [boolean, boolean] | null = null;
+  quitAndInstall(silent = false, forceRun = false) {
+    this.installArgs = [silent, forceRun];
     this.installCalls++;
     this.nextInstall?.();
   }
@@ -153,6 +155,7 @@ test('auto updater checks silently without auto-downloading and only downloads/i
   await updates.action('install_update');
   expect(beforeInstallCount).toBe(1);
   expect(mock.installCalls).toBe(1);
+  expect(mock.installArgs).toEqual([true, true]);
   expect(updates.status.phase).toBe('installing');
   expect(events.some((item) => item.phase === 'downloading')).toBe(true);
 });
@@ -170,7 +173,7 @@ test('disabled updater keeps preview manual upgrade error contract', async () =>
   expect(result.error).toContain('手动升级');
 });
 
-function autoFixture() {
+function autoFixture(platform: NodeJS.Platform = 'win32', prepare?: () => Promise<void>) {
   const mock = new MockAutoUpdater();
   let version = '0.5.0';
   let checksum = 'first-payload';
@@ -186,10 +189,46 @@ function autoFixture() {
   mock.nextDownload = async () => { downloadedUrl = selectedUrl; mock.emit('update-downloaded'); };
   const updates = new Updates({ version: '0.4.0', enabled: true, mode: 'auto',
     feedUrl: 'https://updates.example.test/', updater: mock, changed() {},
-    beforeInstall() { locked = true; }, installFailed() { locked = false; } });
+    platform, async beforeInstall() { await prepare?.(); locked = true; }, installFailed() { locked = false; } });
   return { mock, updates, locked: () => locked, downloadedUrl: () => downloadedUrl,
     publish(v = version, hash = checksum, url = source) { version = v; checksum = hash; source = url; } };
 }
+
+test('Windows waits for backup, rejects duplicate restarts and skips the wizard only on Windows', async () => {
+  for (const platform of ['win32', 'darwin'] as const) {
+    let finish!: () => void;
+    let notify!: () => void;
+    const started = new Promise<void>(resolve => { notify = resolve; });
+    const f = autoFixture(platform, () => new Promise<void>(resolve => { finish = resolve; notify(); }));
+    await f.updates.check(true);
+    await f.updates.action('download_update');
+    const installing = f.updates.action('install_update');
+    await started;
+    expect(f.mock.installCalls).toBe(0);
+    await expect(f.updates.action('install_update')).rejects.toThrow('An update operation is running');
+    finish();
+    await installing;
+    expect(f.mock.installCalls).toBe(1);
+    expect(f.mock.installArgs).toEqual([platform === 'win32', true]);
+  }
+});
+
+test('failed update preparation keeps the download, explains the problem and allows a safe retry', async () => {
+  const reason = 'Cannot create the update backup. The update was not installed.';
+  let failure = reason;
+  const f = autoFixture('win32', async () => { if (failure) throw new Error(failure); });
+  await f.updates.check(true);
+  await f.updates.action('download_update');
+  expect(await f.updates.action('install_update')).toMatchObject({ phase: 'ready', error: reason });
+  failure = 'private OS path';
+  expect((await f.updates.action('install_update')).error).not.toContain(failure);
+  expect(f.mock.installCalls).toBe(0);
+  expect(f.locked()).toBe(false);
+  failure = '';
+  await f.updates.action('install_update');
+  expect(f.mock.downloadCalls).toBe(1);
+  expect(f.mock.installCalls).toBe(1);
+});
 
 test('background refresh clears withdrawn updates and download preflight uses a changed mirror', async () => {
   const f = autoFixture();

@@ -571,10 +571,22 @@ export class Updates {
         if (installing) {
           if (this.status.phase !== 'ready' || this.downloadedIdentity !== this.candidateIdentity) return { ...this.status };
           assert(this.updater, 'Updater is unavailable');
-          await this.beforeInstall();
+          try {
+            await this.beforeInstall();
+          } catch (error) {
+            // Keep the verified package ready to retry. Never expose raw OS or SQLite errors.
+            const reason = error instanceof Error ? error.message : '';
+            this.set({ error: [
+              'Save your settings and finish or stop the current task before updating.',
+              'Cannot create the update backup. The update was not installed.',
+            ].includes(reason) ? reason : 'The update could not be installed. Please try again.' });
+            return { ...this.status };
+          }
           this.installationPending = true;
           this.set({ phase: 'installing', error: null });
-          try { this.updater.quitAndInstall(false, true); }
+          // NSIS needs both /S and --force-run to replace the installation
+          // without the wizard and reopen it after a successful upgrade.
+          try { this.updater.quitAndInstall(this.platform === 'win32', true); }
           catch { this.cancelInstall(); }
           return { ...this.status };
         }
