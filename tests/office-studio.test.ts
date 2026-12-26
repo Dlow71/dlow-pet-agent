@@ -13,6 +13,7 @@ import {
   type Piece,
 } from '../apps/desktop/src/office/document';
 import { SourceCache } from '../apps/desktop/src/office/source-cache';
+import { matchesOpenFile } from '../apps/desktop/electron/office-owner';
 import { changeReader } from '../packages/agent-adapter/src/office-preview';
 import {
   inspectThesis,
@@ -27,6 +28,18 @@ import {
   readOffice,
   editOffice,
 } from '../packages/capabilities/src/office';
+
+test('macOS Office ownership requires the exact device and inode on one descriptor', () => {
+  const file = { dev: 16777229n, ino: 918273645546372819n };
+  const dev = 'D0x100000d\n';
+  const ino = 'i918273645546372819\n';
+  expect(matchesOpenFile('p9\nf44\n' + dev + ino, file)).toBe(true);
+  expect(matchesOpenFile('p9\nf44\n' + ino + dev, file)).toBe(true);
+  expect(matchesOpenFile('p9\nf44\n' + dev + 'f45\n' + ino, file)).toBe(false);
+  expect(matchesOpenFile('p9\nf44\n' + dev + 'p10\nf45\nD0x100000e\n' + ino, file)).toBe(false);
+  expect(matchesOpenFile('p9\nf44\n' + dev + 'i918273645546372818\n', file)).toBe(false);
+  expect(matchesOpenFile('', file)).toBe(false);
+});
 
 test('exact Word offset across repeated paragraphs and native revisions in an independent OOXML read', async () => {
   const name = '论文.docx';

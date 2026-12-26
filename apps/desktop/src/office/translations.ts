@@ -145,8 +145,8 @@ export const officeChinese: Record<string, string> = {
   'Restored to working copy': '已恢复到工作副本',
   'Project file updated': '已更新项目文件',
   'Copy exported': '已导出副本',
-  'Replace the project file? The previous file will be kept in Versions.':
-    '确定将工作副本写回项目文件？写回前的文件会保留在版本记录中。',
+  'Replace the project file? Save and close it in any other app first. The previous file will be kept in Versions.':
+    '确定写回这个项目文件？请先在其他应用里保存并关闭原件。写回前的文件会保留在版本记录中。',
   'Close and discard unsaved edits, notes and pending suggestions?':
     '确认关闭并放弃未保存的修改、笔记和待审阅建议？',
   'A local working copy is available.': '发现本机保存的工作副本。',
@@ -234,7 +234,7 @@ export const officeChinese: Record<string, string> = {
     '找不到原件，请检查文件夹或重新连接磁盘。',
   'Not enough disk space': '磁盘空间不足，请释放空间或另存到其他位置。',
   'Another editor may have this file open. Keep editing this copy. Save and close the original in Word or WPS before writing back.':
-    '检测到占用标记，你可以继续修改副本。写回前，请在 Word 或 WPS 里保存并关闭原件，再点「重新检查」。',
+    '原件可能正在其他应用中打开。你可以继续修改副本。写回前，请在 Word 或 WPS 里保存并关闭原件，再点「重新检查」。',
   'The original may be locked or read-only. Keep editing this copy or save it elsewhere.':
     '原文件可能被占用或只读。可继续修改副本，或另存到其他位置。',
   'The original changed. Save a copy or reopen the disk version. Your local versions are kept.':

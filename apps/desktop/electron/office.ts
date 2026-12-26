@@ -22,6 +22,7 @@ import {
   type OfficeVersion,
 } from '../../../packages/contracts/src/office';
 import { readOfficeArchive } from '../../../packages/capabilities/src/office-archive';
+import { openInMacOffice } from './office-owner';
 import type { Store } from './store';
 import type { Vault } from './vault';
 import { assert, atomicWrite, hash, id, inside, uuid } from './util';
@@ -289,6 +290,9 @@ export class OfficeDesk {
         assert(project && !!officeFormat(name), 'Unsupported project file');
         const issue = diskIssue(location);
         if (issue) return issue;
+        const inUse = await openInMacOffice(location.file);
+        recheck();
+        if (inUse) return 'busy';
         return hash(this.read(location)) === a.base ? null : 'changed';
       }
       if (a.action === 'recover') {
@@ -309,13 +313,18 @@ export class OfficeDesk {
         const bytes = this.read(location);
         const base = hash(bytes);
         if (a.action === 'reference' && a.base === base) return { base, unchanged: true };
-        if (a.action === 'open' || officeFormat(name)) await validatePackage(name, bytes);
+        const checkOwner = project && a.action === 'open';
+        const issue = checkOwner ? diskIssue(location) : undefined;
+        const [inUse] = await Promise.all([
+          checkOwner && !issue && openInMacOffice(location.file),
+          (a.action === 'open' || officeFormat(name)) && validatePackage(name, bytes),
+        ]);
         recheck();
         return {
           name,
           bytes,
           base,
-          issue: project && a.action === 'open' ? diskIssue(location) : undefined,
+          issue: inUse ? 'busy' : issue,
           versions: a.action === 'open' ? this.versions(location) : [],
         };
       }
@@ -376,6 +385,11 @@ export class OfficeDesk {
           throw error;
         }
         return true;
+      }
+      if (project && a.action === 'replace') {
+        const inUse = await openInMacOffice(location.file);
+        recheck();
+        assert(!inUse, fileMessages.busy);
       }
       const head = this.versions(location)[0];
       assert((head?.id ?? null) === a.head, 'Version changed');

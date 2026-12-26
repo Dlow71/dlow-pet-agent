@@ -536,7 +536,13 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     if (
       !doc ||
       dirty ||
-      !window.confirm(t('Replace the project file? The previous file will be kept in Versions.'))
+      !window.confirm(
+        doc.name +
+          '\n\n' +
+          t(
+            'Replace the project file? Save and close it in any other app first. The previous file will be kept in Versions.',
+          ),
+      )
     )
       return;
     void run(async (fresh) => {
