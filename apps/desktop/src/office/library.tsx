@@ -10,7 +10,8 @@ import {
 import { command } from '../host';
 import { select, type Slice, type Piece } from './document';
 import { processFile } from './jobs';
-import { matches, notebookTopics } from './research';
+import { SourceCache } from './source-cache';
+import { matchQuery, notebookTopics } from './research';
 
 type Source = { name: string; source: OfficeSource };
 type Note = { revision: string; note: string };
@@ -29,16 +30,17 @@ export function Library({ state, source, current, locate, add, report, onDirty }
   const sessionId = state.activeSessionId;
   const workspace = state.sessions.find((s) => s.id === sessionId)?.workspace;
   const workspaceId = workspace?.id;
+  const cache = useMemo(() => new SourceCache(), [sessionId, workspaceId]);
   const [saved, setSaved] = useState<Note>();
   const [draft, setDraft] = useState('');
   const [excerpt, setExcerpt] = useState('');
   const [topic, setTopic] = useState('');
   const [showCount, setShowCount] = useState(8);
   const topics = useMemo(() => notebookTopics(draft), [draft]);
-  const related = useMemo(
-    () => (topic ? current.filter((p) => p.text.trim() && matches(p, topic)) : []),
-    [current, topic],
-  );
+  const related = useMemo(() => {
+    const match = matchQuery(topic);
+    return topic ? current.filter((p) => p.text.trim() && match(p)) : [];
+  }, [current, topic]);
   const [files, setFiles] = useState<Source[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [term, setTerm] = useState('');
@@ -107,14 +109,18 @@ export function Library({ state, source, current, locate, add, report, onDirty }
       report(e);
     }
   }
-  const choices = files
-    .map((file, i) => ({ ...file, i }))
-    .filter((f) => f.name.toLowerCase().includes(filter.toLowerCase()));
+  const choices = useMemo(() => {
+    const needle = filter.toLowerCase();
+    return files
+      .map((file, i) => ({ ...file, i }))
+      .filter((f) => !needle || f.name.toLowerCase().includes(needle));
+  }, [filter, files]);
   async function search() {
     const controller = new AbortController();
     abort.current = controller;
     const failed: string[] = [];
     const found: Slice[] = [];
+    const match = matchQuery(term);
     setResults(undefined);
     setSkipped([]);
     try {
@@ -123,11 +129,24 @@ export function Library({ state, source, current, locate, add, report, onDirty }
         const source = files[i];
         setProgress(j + 1 + ' / ' + selected.length + ' · ' + source.name);
         try {
-          const file = await request<OfficeFile>('reference', { source: source.source });
-          const { pieces } = await processFile(file, controller.signal);
+          const key = JSON.stringify(source.source);
+          const prior = cache.get(key);
+          const file = await request<OfficeFile | { base: string; unchanged: true }>('reference', {
+            source: source.source,
+            base: prior?.base,
+          });
+          if (controller.signal.aborted) return;
+          let pieces: Piece[];
+          if ('unchanged' in file) {
+            if (!prior || prior.base !== file.base) throw new Error('File changed on disk');
+            pieces = prior.pieces;
+          } else {
+            pieces = (await processFile(file, controller.signal)).pieces;
+            cache.put(key, file.base, pieces);
+          }
           let count = 0;
           for (const p of pieces) {
-            if (!p.text.trim() || !matches(p, term)) continue;
+            if (!p.text.trim() || !match(p)) continue;
             if (++count > 30) break;
             found.push({
               key: i + '-' + file.base + '-' + p.key,

@@ -221,7 +221,8 @@ export function useHost() {
       setError('');
       try {
         const result = await command<T>(name, args);
-        await refresh();
+        // Directory listings, diffs and file reads do not change the host snapshot.
+        if (name !== 'workspace_action' || args?.action === 'workspace_save') await refresh();
         return result;
       } catch (error) {
         setError(String(error));

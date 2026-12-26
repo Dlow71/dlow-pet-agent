@@ -418,3 +418,26 @@
     padding-right: 142px;
   }
 }
+
+.office-studio .os-conflict {
+  background: var(--warning-bg);
+  color: var(--warning);
+  height: auto;
+  min-height: 38px;
+  flex-shrink: 0;
+}
+.office-studio .os-conflict span {
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.5;
+}
+.os-retry {
+  text-align: center;
+}
+.os-retry button {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  padding: 8px 13px;
+  margin: 10px 4px;
+  border-radius: 8px;
+}

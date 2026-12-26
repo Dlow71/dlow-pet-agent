@@ -39,7 +39,7 @@ export function privateDir(path: string) {
     assert(s.isDirectory() && !s.isSymbolicLink(), 'Unsafe application directory');
   } else mkdirSync(path, { recursive: true, mode: 0o700 });
 }
-export function atomicWrite(path: string, data: string | Uint8Array) {
+export function atomicWrite(path: string, data: string | Uint8Array, beforeRename?: () => void) {
   privateDir(dirname(path));
   if (existsSync(path))
     assert(
@@ -49,12 +49,13 @@ export function atomicWrite(path: string, data: string | Uint8Array) {
   const temporary = resolve(dirname(path), `.${uuid()}.tmp`);
   const fd = openSync(temporary, 'wx', 0o600);
   try {
-    writeFileSync(fd, data);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  try {
+    try {
+      writeFileSync(fd, data);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    beforeRename?.();
     renameSync(temporary, path);
   } catch (e) {
     unlinkSync(temporary);
@@ -62,13 +63,14 @@ export function atomicWrite(path: string, data: string | Uint8Array) {
   }
 }
 export function inside(root: string, path: string) {
-  const rel = relative(realpathSync(root), realpathSync(path));
+  const resolved = realpathSync(path);
+  const rel = relative(realpathSync(root), resolved);
   assert(
     rel !== '..' && !rel.startsWith(`..\\`) && !rel.startsWith('../') && !isAbsolute(rel),
     'Path escapes application directory',
   );
   assert(!lstatSync(path).isSymbolicLink(), 'Symbolic links are not allowed');
-  return realpathSync(path);
+  return resolved;
 }
 export function modelUrl(value: unknown) {
   const base = text(value, 2048, 'Model base URL').replace(/\/+$/, '');

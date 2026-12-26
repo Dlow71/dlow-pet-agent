@@ -11,13 +11,24 @@ import {
   LoaderCircle,
   Presentation,
 } from 'lucide-react';
-import type { OfficeAnswer, OfficeFormat } from '../../../../packages/contracts/src/office';
+import type {
+  OfficeAnswer,
+  OfficeFormat,
+  OfficeChange,
+} from '../../../../packages/contracts/src/office';
 import { warnings, type Slice } from './document';
 
-export type Proposal = { answer: OfficeAnswer; manual: boolean; selected: number[] };
+export type Proposal = {
+  answer: OfficeAnswer;
+  manual: boolean;
+  selected: number[];
+  previous?: Proposal;
+  customized?: number[];
+};
 type Props = {
   format: OfficeFormat;
   scope: Slice[];
+  previews: OfficeChange[];
   proposal?: Proposal;
   model: string;
   pending: boolean;
@@ -77,6 +88,7 @@ function Sources({
 }
 
 export function Review({
+  previews,
   setManual,
   format,
   scope,
@@ -94,9 +106,36 @@ export function Review({
   locate,
 }: Props) {
   const { t } = useTranslation();
+  const [feedback, setFeedback] = useState('');
+  const [rewrite, setRewrite] = useState<{ id: number; text: string }>();
   const [prompt, setPrompt] = useState('');
   const [editing, edit] = useState<{ index: number; value: string }>();
   const count = scope.filter((p) => p.editable).length;
+  if (pending)
+    return (
+      <>
+        <div className="os-heading" role="status">
+          <LoaderCircle size={15} className="spin" />
+          {t('Review in progress')} · {previews.length}
+        </div>
+        <p className="os-info">
+          {t(
+            'Suggestions appear as they arrive. The working copy stays unchanged until you apply them.',
+          )}
+        </p>
+        {previews.map((c) => (
+          <article key={c.id} className="os-block os-diff">
+            <strong>{scope[c.id - 1].label}</strong>
+            <del>{c.before}</del>
+            <ins>{c.after}</ins>
+            <p>{c.reason}</p>
+          </article>
+        ))}
+        <div className="os-bottom">
+          <button onClick={cancel}>{t('Stop')}</button>
+        </div>
+      </>
+    );
   if (proposal) {
     const { answer, selected, manual } = proposal;
     return (
@@ -127,7 +166,63 @@ export function Review({
                 {scope[c.id - 1].label}
               </label>
               <del>{c.before}</del>
-              <ins>{c.after}</ins>
+              {rewrite?.id === c.id ? (
+                <>
+                  <textarea
+                    autoFocus
+                    rows={6}
+                    aria-label={t('Edit suggestion')}
+                    value={rewrite.text}
+                    maxLength={12000}
+                    onChange={(e) => setRewrite({ id: c.id, text: e.target.value })}
+                  />
+                  <div className="os-line">
+                    <button onClick={() => setRewrite(undefined)}>{t('Cancel')}</button>
+                    <button
+                      className="os-primary"
+                      disabled={
+                        !rewrite.text.trim() ||
+                        rewrite.text === c.before ||
+                        /[\x00-\x1f]/.test(rewrite.text)
+                      }
+                      onClick={() => {
+                        const changed = { ...c, after: rewrite.text };
+                        propose({
+                          ...proposal,
+                          customized: [...new Set([...(proposal.customized ?? []), c.id])],
+                          answer: {
+                            ...answer,
+                            changes: answer.changes.map((old) => (old.id === c.id ? changed : old)),
+                          },
+                          selected: warnings(format, c.before, changed.after).length
+                            ? selected.filter((n) => n !== c.id)
+                            : [...new Set([...selected, c.id])],
+                        });
+                        setRewrite(undefined);
+                      }}
+                    >
+                      {t('Keep my wording')}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <ins>{c.after}</ins>
+                  <button
+                    className="os-link"
+                    disabled={!!rewrite}
+                    onClick={() => setRewrite({ id: c.id, text: c.after })}
+                  >
+                    <PencilLine size={13} />
+                    {t('Edit suggestion')}
+                  </button>
+                </>
+              )}
+              {proposal.customized?.includes(c.id) && (
+                <small>
+                  {t('Edited by you. The explanation refers to the earlier suggestion.')}
+                </small>
+              )}
               {warnings(format, c.before, c.after).map((w) => (
                 <strong className="os-warning" key={w}>
                   {t(w)}
@@ -138,17 +233,54 @@ export function Review({
             </article>
           );
         })}
+        {!manual && (
+          <>
+            <div className="os-heading">{t('Refine with AI')}</div>
+            <textarea
+              value={feedback}
+              rows={3}
+              maxLength={4000}
+              onChange={(e) => setFeedback(e.target.value)}
+              placeholder={t('For example, keep the qualifiers and shorten the first sentence.')}
+            />
+            <small>
+              {t(
+                'Resend the original passages, current suggested wording and your feedback. The previous review remains available.',
+              )}
+            </small>
+            <div className="os-line">
+              <button disabled={!!rewrite || !feedback.trim()} onClick={() => ask(feedback)}>
+                {t('Request another pass')}
+              </button>
+              {proposal.previous && (
+                <button disabled={!!rewrite} onClick={() => propose(proposal.previous)}>
+                  {t('Previous review')}
+                </button>
+              )}
+            </div>
+          </>
+        )}
         <div className="os-line os-bottom">
-          <button onClick={() => propose(undefined)}>
+          <button
+            disabled={!!rewrite}
+            onClick={() => {
+              setFeedback('');
+              propose(undefined);
+            }}
+          >
             {t(answer.changes.length ? 'Discard' : 'Back')}
           </button>
           {format === 'docx' && !!answer.changes.length && (
-            <button disabled={!selected.length} onClick={() => apply(true)}>
+            <button disabled={!!rewrite || !selected.length} onClick={() => apply(true)}>
               {t('Export tracked')}
             </button>
           )}
           {!!answer.changes.length && (
-            <button className="os-primary" disabled={!selected.length} onClick={() => apply(false)}>
+            <button
+              className="os-primary"
+              disabled={!!rewrite || !selected.length}
+              onClick={() => apply(false)}
+            >
               <Check size={14} />
               {t('Apply')} {selected.length}
             </button>

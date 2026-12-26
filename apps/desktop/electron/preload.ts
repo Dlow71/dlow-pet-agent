@@ -7,6 +7,7 @@ const events = new Set([
   'browser-changed',
   'app-update',
   'terminal-event',
+  'office-preview',
 ]);
 contextBridge.exposeInMainWorld(
   'dlowDesktop',

@@ -1,10 +1,24 @@
 import { imageSize } from 'image-size';
-import { writeFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  openSync,
+  closeSync,
+  fsyncSync,
+  fstatSync,
+  unlinkSync,
+  writeFileSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+} from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
 import {
   officeFormat,
   referenceFile,
   type OfficeSource,
+  type DiskIssue,
   type OfficeVersion,
 } from '../../../packages/contracts/src/office';
 import { readOfficeArchive } from '../../../packages/capabilities/src/office-archive';
@@ -80,6 +94,45 @@ export async function validatePackage(name: string, bytes: Uint8Array) {
 }
 
 type Location = { owner: string; key: string; name: string; file: string };
+// Office owner files are hints. Never open, remove, or override another editor's lock.
+function diskIssue(location: Location): DiskIssue | undefined {
+  const { file, name } = location;
+  const directory = dirname(file);
+  const markers = ['~$' + name, '.~lock.' + name + '#', '.~' + name];
+  if (/\.docx$/i.test(name) && name.length > 7) markers.push('~$' + name.slice(2));
+  if (markers.some((marker) => existsSync(join(directory, marker)))) return 'busy';
+  try {
+    accessSync(file, constants.W_OK);
+    accessSync(directory, constants.W_OK);
+  } catch {
+    return 'readonly';
+  }
+}
+
+function classifyFileError(error: unknown): DiskIssue | undefined {
+  switch ((error as NodeJS.ErrnoException)?.code) {
+    case 'EBUSY':
+    case 'ETXTBSY':
+    case 'EAGAIN':
+      return 'busy';
+    case 'EPERM':
+    case 'EACCES':
+    case 'EROFS':
+      return 'readonly';
+    case 'ENOENT':
+    case 'ENOTDIR':
+    case 'ENODEV':
+      return 'missing';
+  }
+}
+
+export const fileMessages: Record<DiskIssue, string> = {
+  busy: 'This file may be open in Word, WPS or another app. Save and close it there, then retry.',
+  readonly:
+    'The file may be locked or read-only. Close the other editor or choose a writable location.',
+  missing: 'The original file is unavailable. Check the folder or reconnect the drive.',
+  changed: 'File changed on disk',
+};
 export class OfficeDesk {
   constructor(
     private store: Store,
@@ -87,11 +140,16 @@ export class OfficeDesk {
     private savePath: (name: string) => Promise<string | null>,
   ) {}
 
-  private locate(session: string, source: OfficeSource): Location {
+  private locate(session: string, source: OfficeSource, requireFile = true): Location {
     if ('assetId' in source) {
       const asset = this.vault.get(id(source.assetId));
       assert(asset.sessionId === session && referenceFile.test(asset.name), 'File unavailable');
-      return { owner: session, key: asset.id, name: asset.name, file: this.vault.path(asset.id) };
+      return {
+        owner: session,
+        key: asset.id,
+        name: asset.name,
+        file: requireFile ? this.vault.path(asset.id) : '',
+      };
     }
     const workspace = this.store.workspace(session);
     assert(workspace && workspace.id === id(source.workspaceId), 'Workspace changed');
@@ -107,6 +165,7 @@ export class OfficeDesk {
           ),
       'Unsupported project file',
     );
+    if (!requireFile) return { owner: workspace.id, key: path, name: basename(path), file: '' };
     const root = realpathSync.native(workspace.root);
     let file = root;
     for (const part of path.split('/')) {
@@ -214,104 +273,165 @@ export class OfficeDesk {
       return { note: a.note, revision: hash(a.note) };
     }
     assert(a.source && typeof a.source === 'object', 'File unavailable');
-    const location = this.locate(session, a.source);
-    const { owner, key, name } = location;
-    const recheck = () => {
-      active();
-      assert(this.locate(session, a.source).file === location.file, 'File changed on disk');
-    };
-    if (a.action === 'open' || a.action === 'reference') {
-      const bytes = this.read(location);
-      if (a.action === 'open' || officeFormat(name)) await validatePackage(name, bytes);
-      recheck();
-      return {
-        name,
-        bytes,
-        base: hash(bytes),
-        versions: a.action === 'open' ? this.versions(location) : [],
+    const onDisk = ['open', 'reference', 'replace', 'status'].includes(a.action);
+    const project = 'workspaceId' in a.source && !('assetId' in a.source);
+    try {
+      const location = this.locate(session, a.source, onDisk);
+      const { owner, key, name } = location;
+      const recheck = () => {
+        active();
+        assert(
+          this.locate(session, a.source, onDisk).file === location.file,
+          'File changed on disk',
+        );
       };
-    }
-    assert(officeFormat(name), 'Unsupported file type');
-    if (a.action === 'history') {
-      const item = this.store.one(
-        'SELECT data,checksum FROM office_versions WHERE id=? AND owner=? AND source=?',
-        id(a.version),
-        owner,
-        key,
-      );
-      assert(item && hash(item.data) === item.checksum, 'Version unavailable');
-      return item.data;
-    }
-    if (a.action === 'clear') {
-      assert((this.versions(location)[0]?.id ?? null) === a.head, 'Version changed');
-      this.store.run('DELETE FROM office_versions WHERE owner=? AND source=?', owner, key);
-      return [];
-    }
-    const { bytes, base } = a;
-    assert(
-      bytes instanceof Uint8Array &&
-        bytes.length <= maximum &&
-        typeof base === 'string' &&
-        /^[0-9a-f]{64}$/.test(base),
-      'Invalid Office package',
-    );
-    await validatePackage(name, bytes);
-    recheck();
-    if (a.action === 'export') {
-      const ext = extname(name);
-      const path = await this.savePath(
-        basename(name, ext) + (a.kind === 'tracked' ? '-tracked' : '-edited') + ext,
-      );
-      if (!path) return false;
-      active();
-      assert(extname(path).toLowerCase() === ext.toLowerCase(), 'Choose a new file name');
-      try {
-        writeFileSync(path, bytes, { flag: 'wx', mode: 0o600, flush: true });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST')
-          throw new Error('Choose a new file name');
-        throw error;
+      if (a.action === 'status') {
+        assert(project && !!officeFormat(name), 'Unsupported project file');
+        const issue = diskIssue(location);
+        if (issue) return issue;
+        return hash(this.read(location)) === a.base ? null : 'changed';
       }
-      assert(hash(readFileSync(path)) === hash(bytes), 'File verification failed');
-      return true;
-    }
-    const head = this.versions(location)[0];
-    assert((head?.id ?? null) === a.head, 'Version changed');
-    if (a.action === 'checkpoint') {
-      const kind = a.kind;
+      if (a.action === 'recover') {
+        assert(project && !!officeFormat(name), 'Unsupported project file');
+        const versions = this.versions(location);
+        const last = versions[0];
+        assert(last, 'Version unavailable');
+        const stored = this.store.one(
+          'SELECT data,checksum FROM office_versions WHERE id=? AND owner=? AND source=?',
+          last.id,
+          owner,
+          key,
+        );
+        assert(stored && hash(stored.data) === stored.checksum, 'Version unavailable');
+        return { name, bytes: stored.data, base: last.base, versions, issue: 'missing' };
+      }
+      if (a.action === 'open' || a.action === 'reference') {
+        const bytes = this.read(location);
+        const base = hash(bytes);
+        if (a.action === 'reference' && a.base === base) return { base, unchanged: true };
+        if (a.action === 'open' || officeFormat(name)) await validatePackage(name, bytes);
+        recheck();
+        return {
+          name,
+          bytes,
+          base,
+          issue: project && a.action === 'open' ? diskIssue(location) : undefined,
+          versions: a.action === 'open' ? this.versions(location) : [],
+        };
+      }
+      assert(officeFormat(name), 'Unsupported file type');
+      if (a.action === 'history') {
+        const item = this.store.one(
+          'SELECT data,checksum FROM office_versions WHERE id=? AND owner=? AND source=?',
+          id(a.version),
+          owner,
+          key,
+        );
+        assert(item && hash(item.data) === item.checksum, 'Version unavailable');
+        return item.data;
+      }
+      if (a.action === 'clear') {
+        assert((this.versions(location)[0]?.id ?? null) === a.head, 'Version changed');
+        this.store.run('DELETE FROM office_versions WHERE owner=? AND source=?', owner, key);
+        return [];
+      }
+      const { bytes, base } = a;
       assert(
-        kind === 'draft' || kind === 'revision' || kind === 'manual' || kind === 'restore',
-        'Invalid version',
+        bytes instanceof Uint8Array &&
+          bytes.length <= maximum &&
+          typeof base === 'string' &&
+          /^[0-9a-f]{64}$/.test(base),
+        'Invalid Office package',
       );
-      // Keep the original base even if another app has since changed the disk file.
-      this.store.transaction(() =>
-        this.record(location, bytes, base, kind, a.preserveDraft === true),
-      );
-      return this.versions(location);
-    }
-    if (a.action === 'replace') {
-      assert(
-        'workspaceId' in a.source && !('assetId' in a.source),
-        'Original attachment is immutable',
-      );
-      const original = this.read(location);
-      assert(hash(original) === base, 'File changed on disk');
-      assert(
-        head &&
-          head.kind !== 'original' &&
-          head.base === base &&
-          this.store.one('SELECT checksum FROM office_versions WHERE id=?', head.id)?.checksum ===
-            hash(bytes),
-        'Save a checkpoint first',
-      );
-      this.store.transaction(() => this.record(location, original, base, 'original'));
+      await validatePackage(name, bytes);
       recheck();
-      assert(hash(this.read(location)) === base, 'File changed on disk');
-      atomicWrite(location.file, bytes);
-      const saved = this.read(location);
-      assert(hash(saved) === hash(bytes), 'File verification failed');
-      return { base: hash(saved), versions: this.versions(location) };
+      if (a.action === 'export') {
+        const ext = extname(name);
+        const path = await this.savePath(
+          basename(name, ext) + (a.kind === 'tracked' ? '-tracked' : '-edited') + ext,
+        );
+        if (!path) return false;
+        active();
+        assert(extname(path).toLowerCase() === ext.toLowerCase(), 'Choose a new file name');
+        try {
+          const fd = openSync(path, 'wx', 0o600);
+          let complete = false;
+          try {
+            writeFileSync(fd, bytes);
+            fsyncSync(fd);
+            assert(hash(readFileSync(path)) === hash(bytes), 'File verification failed');
+            complete = true;
+          } finally {
+            const created = complete ? undefined : fstatSync(fd, { bigint: true });
+            closeSync(fd);
+            if (created) {
+              // Only remove this export's own incomplete output, never a replacement.
+              const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+              if (current?.ino === created.ino && current.dev === created.dev) unlinkSync(path);
+            }
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+            throw new Error('Choose a new file name');
+          throw error;
+        }
+        return true;
+      }
+      const head = this.versions(location)[0];
+      assert((head?.id ?? null) === a.head, 'Version changed');
+      if (a.action === 'checkpoint') {
+        const kind = a.kind;
+        assert(
+          kind === 'draft' || kind === 'revision' || kind === 'manual' || kind === 'restore',
+          'Invalid version',
+        );
+        // Keep the original base even if another app has since changed the disk file.
+        this.store.transaction(() =>
+          this.record(location, bytes, base, kind, a.preserveDraft === true),
+        );
+        return this.versions(location);
+      }
+      if (a.action === 'replace') {
+        assert(
+          'workspaceId' in a.source && !('assetId' in a.source),
+          'Original attachment is immutable',
+        );
+        const ensureWritable = () => {
+          recheck();
+          const issue = diskIssue(location);
+          if (issue) throw new Error(fileMessages[issue]);
+        };
+        ensureWritable();
+        const original = this.read(location);
+        assert(hash(original) === base, 'File changed on disk');
+        assert(
+          head &&
+            head.kind !== 'original' &&
+            head.base === base &&
+            this.store.one('SELECT checksum FROM office_versions WHERE id=?', head.id)?.checksum ===
+              hash(bytes),
+          'Save a checkpoint first',
+        );
+        // A failed rename must leave the working head intact, so retry works.
+        this.store.transaction(() => {
+          this.record(location, original, base, 'original');
+          atomicWrite(location.file, bytes, () => {
+            ensureWritable();
+            assert(hash(this.read(location)) === base, 'File changed on disk');
+          });
+        });
+        const saved = this.read(location);
+        assert(hash(saved) === hash(bytes), 'File verification failed');
+        return { base: hash(saved), versions: this.versions(location) };
+      }
+      throw new Error('Unknown Office action');
+    } catch (error) {
+      const issue = classifyFileError(error);
+      if (issue && a.action === 'status') return issue;
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOSPC')
+        throw new Error('Not enough disk space');
+      if (issue && onDisk) throw new Error(fileMessages[issue]);
+      throw error;
     }
-    throw new Error('Unknown Office action');
   }
 }

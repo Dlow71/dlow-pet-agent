@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LocateFixed, Search, BookOpen, PencilLine, Plus } from 'lucide-react';
 import { select, type Piece, type Slice } from './document';
-import { heading, inspectThesis, matches, section } from './research';
+import { heading, inspectThesis, matchQuery, section } from './research';
 import type { OfficeFormat } from '../../../../packages/contracts/src/office';
 
 type NavigatorProps = {
@@ -20,6 +20,7 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(45);
   const data = useMemo(() => inspectThesis(word ? pieces : []), [pieces, word]);
+  const match = useMemo(() => matchQuery(query), [query]);
   const citations = mode === 'Citations';
   const links = useMemo(
     () =>
@@ -28,8 +29,8 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
             ({ number, entry, uses }) =>
               !query.trim() ||
               ('[' + number + ']').includes(query.trim()) ||
-              (entry && matches(entry, query)) ||
-              uses.some((p) => matches(p, query)),
+              (entry && match(entry)) ||
+              uses.some((p) => match(p)),
           )
         : [],
     [data, query, citations],
@@ -56,7 +57,7 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
                   (mode === 'Slide titles' && firstOnPage(p))),
             )
             .map((piece) => ({ piece, message: '', detail: '' }));
-    return found.filter(({ piece }) => matches(piece, query));
+    return found.filter(({ piece }) => match(piece));
   }, [mode, query, pieces, data]);
   return (
     <>

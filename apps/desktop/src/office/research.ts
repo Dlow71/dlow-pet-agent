@@ -93,13 +93,13 @@ export function inspectThesis(pieces: Piece[]) {
   return { findings, citations, bibliography, links };
 }
 
-export function matches(piece: Piece, query: string) {
-  const text = [piece.label, piece.text, piece.display].join(' ').toLowerCase();
-  return query
-    .toLowerCase()
-    .trim()
-    .split(/\s+/)
-    .every((word) => text.includes(word));
+export function matchQuery(query: string) {
+  const words = query.trim().toLowerCase().split(/\s+/);
+  if (!words[0]) return (_: Piece) => true;
+  return (piece: Piece) => {
+    const text = (piece.label + ' ' + piece.text + ' ' + (piece.display ?? '')).toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
 }
 
 // Only explicit links in the local notebook become topics, never filename paths or commands.

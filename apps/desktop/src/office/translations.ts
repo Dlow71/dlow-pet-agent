@@ -225,4 +225,40 @@ export const officeChinese: Record<string, string> = {
   'Open presentation': '打开演示文稿',
   'Invalid slide outline':
     '请检查提纲内容是否完整、字数是否超限、每页是否有有效来源。资料不足时，可再添加选段。',
+  'The original file is available.': '原文件已可用。写回前还会再次检查。',
+  'This file may be open in Word, WPS or another app. Save and close it there, then retry.':
+    '文件可能正由 Word、WPS 等应用使用。请在那边保存并关闭文件后重试。',
+  'The file may be locked or read-only. Close the other editor or choose a writable location.':
+    '文件被占用或只读。请在其他应用中关闭文档，或另存到可写的位置。',
+  'The original file is unavailable. Check the folder or reconnect the drive.':
+    '找不到原件，请检查文件夹或重新连接磁盘。',
+  'Not enough disk space': '磁盘空间不足，请释放空间或另存到其他位置。',
+  'Another editor may have this file open. Keep editing this copy. Save and close the original in Word or WPS before writing back.':
+    '检测到占用标记，你可以继续修改副本。写回前，请在 Word 或 WPS 里保存并关闭原件，再点「重新检查」。',
+  'The original may be locked or read-only. Keep editing this copy or save it elsewhere.':
+    '原文件可能被占用或只读。可继续修改副本，或另存到其他位置。',
+  'The original changed. Save a copy or reopen the disk version. Your local versions are kept.':
+    '其他应用已修改原件。请另存副本或打开磁盘新版，已存的本机版本会保留。',
+  'The original is unavailable. Reconnect the drive or save a copy elsewhere.':
+    '原件暂时不可用。可重新连接磁盘，或将副本另存到其他位置。',
+  'Check again': '重新检查',
+  'Open disk version': '打开磁盘新版',
+  Retry: '重试',
+  'Try last saved version': '尝试打开上次保存的副本',
+  'Review in progress': '正在审阅',
+  'Suggestions appear as they arrive. The working copy stays unchanged until you apply them.':
+    '每收到一条完整建议，就会在这里显示。整轮核验完成后由你确认，之前不会改动副本。',
+  'Edit suggestion': '编辑建议',
+  'Keep my wording': '采用我的表述',
+  'Edited by you. The explanation refers to the earlier suggestion.':
+    '你已改写这一条，下方说明针对原建议。',
+  'Refine with AI': '补充修改要求',
+  'For example, keep the qualifiers and shorten the first sentence.':
+    '例如，保留限定条件，把第一句再缩短一点。',
+  'Resend the original passages, current suggested wording and your feedback. The previous review remains available.':
+    '再次发送本轮原选段、上方建议文本及补充要求。可回到上一轮建议。',
+  'Request another pass': '再改一版',
+  'Previous review': '回到上一版',
+  'Copy exported. Local edits are still pending.': '已另存副本。本机版本仍有待保存的修改。',
+  'database or disk is full': '本机磁盘空间不足，请将副本另存到其他磁盘。',
 };

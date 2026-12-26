@@ -118,7 +118,7 @@ export class Host extends EventEmitter {
   readonly settings: SettingsStore;
   readonly vault: Vault;
   readonly office: OfficeDesk;
-  private review?: { id: string; session: string; cancelled: boolean };
+  private review?: { id: string; session: string; cancelled: boolean; owner?: number };
   readonly runtime: Worker;
   readonly modelProxy = new ModelProxy();
   readonly computer: Worker;
@@ -296,14 +296,15 @@ export class Host extends EventEmitter {
       skills: this.trustedSkills(settings, workspace, projectTrusted) };
   }
   snapshot(): HostSnapshot {
+    const settings=this.settings.get();
     return {
       automations: this.automations.list(), automationRuns: this.automations.runs(), dueAutomations: [...this.automations.dueAutomations.keys()],
       marketplaceProgress: this.marketplaceProgress,
       appVersion: this.version,
-      settings: this.settings.get(),
+      settings,
       skills: this.skills.catalog(),
       reminders: this.store.reminders(),
-      sessions: this.store.sessions(this.settings.get().provider, this.mainBusy() ? this.run?.sessionId : undefined),
+      sessions: this.store.sessions(settings.provider, this.mainBusy() ? this.run?.sessionId : undefined),
       archivedSessions: this.store.archived() as any,
       workspaces: this.store.workspaces(),
       activeSessionId: this.store.get('activeSessionId')!,
@@ -321,6 +322,14 @@ export class Host extends EventEmitter {
     };
   }
   private event(e: DomainEvent) {
+    if (e.type === 'office.preview') {
+      const active = this.review;
+      if (
+        active && !active.cancelled && active.id === e.payload.id &&
+        active.session === this.store.get('activeSessionId')
+      ) this.emit('office-preview', active.owner, e.payload);
+      return;
+    }
     if (e.type === 'resources.commands' && e.payload.engine) this.engine = e.payload.engine as HostSnapshot['engine'];
     if (e.type === 'resources.commands' && Array.isArray(e.payload.commands)) this.runtimeCommands = e.payload.commands as HostSnapshot['runtimeCommands'];
     const ui = this.extensionUi;
@@ -759,7 +768,7 @@ export class Host extends EventEmitter {
       }
       assert(!this.updating, 'The application is restarting to install an update');
       this.capability('office');
-      if (args.action === 'review') return this.officeReview(session, args);
+      if (args.action === 'review') return this.officeReview(session, args, owner);
       if (args.action === 'replace') this.idle();
       this.pendingChanges++;
       try {
@@ -1415,14 +1424,14 @@ export class Host extends EventEmitter {
     this.changed();
     return { ...this.run };
   }
-  private async officeReview(session: string, args: any) {
+  private async officeReview(session: string, args: any, owner?: number) {
     assert(!this.review && session === this.store.get('activeSessionId'), 'Review unavailable');
     this.store.requireSession(session);
     const input = reviewRequest(args.input);
     const settings = this.settings.get(),
       provider = settings.provider;
     assert(provider.enabled !== false, 'Enable this provider first');
-    const task = { id: id(args.id), session, cancelled: false };
+    const task = { id: id(args.id), session, cancelled: false, owner };
     this.review = task;
     try {
       const key = await this.credentials.load(provider);

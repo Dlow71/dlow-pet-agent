@@ -1252,6 +1252,12 @@ test('Office projects isolate assets, preserve originals and history, and refuse
     writeFileSync(file, original.bytes);
     const { base } = await call('open');
     assert.equal(base, original.base);
+    assert.deepEqual(await call('reference', { base }), { base, unchanged: true });
+    writeFileSync(file, revision.bytes);
+    const updatedSource = await call('reference', { base });
+    assert.equal(updatedSource.base, revision.base);
+    assert.deepEqual(updatedSource.bytes, revision.bytes);
+    writeFileSync(file, original.bytes);
     const before = await call('note', { workspaceId: workspace.id });
     const saveNote = () =>
       call('save_note', {
@@ -1270,9 +1276,25 @@ test('Office projects isolate assets, preserve originals and history, and refuse
     const head = history[0].id;
     assert.deepEqual(Buffer.from(await call('history', { version: head })), revision.bytes);
     await assert.rejects(call('history', { source: { assetId: a.id }, version: head }));
+    for (const marker of ['~$deck.pptx', '.~lock.deck.pptx#']) {
+      const lock = join(project, marker);
+      writeFileSync(lock, 'in use');
+      assert.equal((await call('open')).issue, 'busy');
+      assert.equal(await call('status', { base }), 'busy');
+      await assert.rejects(call('replace', { ...payload, head }), /WPS/);
+      assert.deepEqual(readFileSync(file), original.bytes);
+      assert.equal(readFileSync(lock, 'utf8'), 'in use');
+      rmSync(lock);
+      assert.equal(await call('status', { base }), null);
+    }
+    rmSync(file);
+    assert.equal(await call('status', { base }), 'missing');
+    assert.deepEqual(Buffer.from((await call('recover')).bytes), revision.bytes);
     writeFileSync(file, 'externally changed');
     await assert.rejects(call('replace', { ...payload, head }), /changed on disk/);
     assert.equal(readFileSync(file, 'utf8'), 'externally changed');
+    assert.equal(await call('status', { base }), 'changed');
+    rmSync(file);
     assert.equal(await call('export', payload), true);
     assert.deepEqual(readFileSync(destination), revision.bytes);
     await assert.rejects(call('export', payload), /new file name/);
@@ -1399,7 +1421,11 @@ test('Office review uses the real Pi transport with an isolated loopback fixture
           ],
         },
       });
+    const previews: any[] = [];
+    host.on('office-preview', (owner, data) => previews.push({ owner, ...data }));
     const first = await review();
+    assert.equal(previews.length, 1);
+    assert.deepEqual(previews[0].change, first.changes[0]);
     assert.equal(first.changes[0].after, 'Edited sample');
     assert.equal(requests.length, 1);
     assert.equal(requests[0].tools?.length ?? 0, 0);
@@ -1419,6 +1445,48 @@ test('Office review uses the real Pi transport with an isolated loopback fixture
     host.close();
     server.closeAllConnections();
     await new Promise<void>((done) => server.close(() => done()));
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test('session overview retains workspace and automation associations with a constant query count', () => {
+  const root = directory(),
+    store = new Store(root);
+  try {
+    const workspace = store.registerWorkspace(root, 'Lab');
+    const assignments = new Map<string, string | null>();
+    for (let i = 0; i < 35; i++) {
+      const id = store.beginDraft(i % 2 ? workspace.id : null);
+      store.materialize(id);
+      if (i % 3 === 0) {
+        const task = i % 6 === 0 ? null : uuid();
+        store.run('INSERT INTO automation_sessions VALUES(?,?)', id, task);
+        assignments.set(id, task);
+      }
+    }
+    const current = store.get('activeSessionId');
+    const provider = { contextWindow: 64000, maxTokens: 4096 } as any;
+    const one = store.one.bind(store),
+      all = store.all.bind(store);
+    let count = 0;
+    store.one = (...args) => {
+      count++;
+      return one(...args);
+    };
+    store.all = (...args) => {
+      count++;
+      return all(...args);
+    };
+    const sessions = store.sessions(provider);
+    assert.equal(sessions[0].id, current);
+    assert.equal(sessions.length, 35);
+    assert(count < 6);
+    for (const session of sessions) {
+      assert.deepEqual(session.workspace, store.workspace(session.id));
+      assert.equal(session.automationId, assignments.get(session.id));
+    }
+  } finally {
+    store.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });

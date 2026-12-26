@@ -48,10 +48,12 @@ interface GitView {
 }
 
 export function WorkspacePanel({
+  visible,
   host,
   onOffice,
   onChat,
 }: {
+  visible: boolean;
   host: Host;
   onOffice: (path: string, workspaceId: string) => void;
   onChat: (prompt?: string) => void;
@@ -90,7 +92,12 @@ export function WorkspacePanel({
         act<GitView>('workspace_git'),
       ]);
       if (stamp !== generation.current) return;
-      setEntries(files ?? []);
+      // ExFAT AppleDouble and Office lock files are metadata for the neighboring document.
+      const names = new Set(files?.map(file => file.name));
+      setEntries((files ?? []).filter(file => file.directory ||
+        !(file.name.startsWith('._') && names.has(file.name.slice(2))) &&
+        !(file.name.startsWith('~$') && officeFormat(file.name)) &&
+        !/^\.~lock\..+#$/.test(file.name)));
       setGit(changes);
     } catch {
       /* Host displays the failure. */
@@ -114,8 +121,8 @@ export function WorkspacePanel({
     };
   }, [id, workspace?.root]);
   useEffect(() => {
-    void refresh();
-  }, [id, workspace?.root, path, busy]);
+    if (visible) void refresh();
+  }, [id, workspace?.root, path, busy, visible]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {

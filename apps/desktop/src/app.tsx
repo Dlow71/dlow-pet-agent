@@ -69,7 +69,6 @@ import brandLogoUrl from './assets/brand.png';
 import { ExtensionDialogs, ExtensionWidgets, ExtensionStatusBar, ExtensionToasts } from './components/extension-ui';
 import './components/preferences.css';
 import './components/sidebar-layout.css';
-import { TerminalPanel } from './components/terminal-panel';
 import { EmbeddedBrowserPanel } from './components/embedded-browser-panel';
 import { TemporaryChatPanel } from './components/temporary-chat-panel';
 import { ResizableSidePanel } from './components/resizable-side-panel';
@@ -720,6 +719,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             )}
             <div hidden={tab !== 'workspace'}>
               <WorkspacePanel
+                visible={tab === 'workspace'}
                 key={state.activeSessionId}
                 host={host}
                 onOffice={(path, workspaceId) =>
@@ -761,7 +761,15 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             {sidePanelTabs.includes('start') && <NewSideTab sessionId={state.activeSessionId} visible={sidePanel==='start'} onTool={openSidePanel} onBrowserOpened={browserOpened}/>}
             <EmbeddedBrowserPanel sessionId={state.activeSessionId} revision={browserRevision} visible={sidePanel==='browser' && !settingsCategory && !reminderOpen && !previewFile && !office} onTool={openSidePanel}/>
             {sideChatSession && <TemporaryChatPanel sessionId={sideChatSession.id} title={sideChatSession.title} visible={sidePanel==='chat'} onBrowserOpened={browserOpened}/>}
-            {terminalStarted && <TerminalPanel sessionId={state.activeSessionId} workspaceName={currentSession?.workspace?.name ?? t('Local workspace')} visible={sidePanel==='terminal'}/>}
+            {terminalStarted && (
+              <Suspense fallback={<LoaderCircle className="spin" />}>
+                <TerminalPanel
+                  sessionId={state.activeSessionId}
+                  workspaceName={currentSession?.workspace?.name ?? t('Local workspace')}
+                  visible={sidePanel === 'terminal'}
+                />
+              </Suspense>
+            )}
           </ResizableSidePanel>}
           </div>
           {panel && (
@@ -1864,4 +1872,7 @@ function Pet({ host }: { host: Host }) {
   );
 }
 
+const TerminalPanel = lazy(async () => ({
+  default: (await import('./components/terminal-panel')).TerminalPanel,
+}));
 const OfficeStudio = lazy(() => import('./office/studio'));

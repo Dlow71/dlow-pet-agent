@@ -12,7 +12,14 @@ import {
   warnings,
   type Piece,
 } from '../apps/desktop/src/office/document';
-import { inspectThesis, section, notebookTopics } from '../apps/desktop/src/office/research';
+import { SourceCache } from '../apps/desktop/src/office/source-cache';
+import { changeReader } from '../packages/agent-adapter/src/office-preview';
+import {
+  inspectThesis,
+  section,
+  notebookTopics,
+  matchQuery,
+} from '../apps/desktop/src/office/research';
 import { reviewAnswer, reviewRequest } from '../packages/contracts/src/office';
 import {
   createOffice,
@@ -241,4 +248,56 @@ test('notebook topics distinguish explicit links from citation numbers and colla
 test('numeric risk flags include negative signs and written counts', () => {
   expect(warnings('docx', '增加两百人次', '增加五百人次')).toContain('Check changed numbers');
   expect(warnings('xlsx', '15', '-15')).toContain('Check changed numbers');
+});
+
+test('incremental previews obey selection boundaries through split Unicode, quotes and braces', () => {
+  const request = reviewRequest({
+    format: 'docx',
+    language: 'en',
+    instruction: 'Revise',
+    passages: [
+      { text: 'A', label: '¶ 1', editable: true, draft: 'First draft' },
+      { text: 'B', label: '¶ 2', editable: false },
+    ],
+  });
+  const first = {
+    id: 1,
+    before: 'A',
+    after: 'A "quote" and {braces} 🔬',
+    reason: 'Evidence',
+    sources: [2],
+  };
+  const previews: unknown[] = [];
+  const append = changeReader(request, (c) => previews.push(c));
+  const prefix = '{"summary":"Sample","changes":[' + JSON.stringify(first);
+  for (let i = 0; i < prefix.length - 1; i++) append(prefix[i]);
+  expect(previews).toEqual([]);
+  append('}');
+  expect(previews).toEqual([first]);
+  append(',' + JSON.stringify({ ...first, id: 2, before: 'B' }) + ']}');
+  expect(previews).toEqual([first]);
+  expect(() =>
+    reviewRequest({ ...request, passages: [{ ...request.passages[1], draft: 'No' }] }),
+  ).toThrow();
+});
+
+test('local source cache evicts stale and large entries and matches words consistently', () => {
+  const cache = new SourceCache(1100);
+  const p: Piece = {
+    key: 'p',
+    text: '试点组',
+    label: 'Data!D8',
+    at: { kind: 'reference' },
+    display: '150',
+  };
+  expect(matchQuery(' 试点   d8  150 ')(p)).toBe(true);
+  expect(matchQuery(' 试点 151 ')(p)).toBe(false);
+  cache.put('a', 'v1', [p]);
+  cache.put('b', 'v2', [p]);
+  expect(cache.get('a')!.base).toBe('v1');
+  cache.put('c', 'v3', [p]);
+  expect(cache.get('b')).toBeUndefined();
+  cache.put('a', 'updated', [{ ...p, text: 'x'.repeat(600) }]);
+  expect(cache.get('a')).toBeUndefined();
+  expect(cache.get('c')!.pieces[0]).toEqual(p);
 });

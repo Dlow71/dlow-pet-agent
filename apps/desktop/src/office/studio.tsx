@@ -30,11 +30,14 @@ import type { HostSnapshot } from '@dlow-pet/contracts';
 import {
   officeFormat,
   reviewAnswer,
+  reviewChange,
+  type OfficeChange,
   reviewRequest,
   type OfficeAnswer,
   type OfficeSource,
   type OfficeVersion,
   type OfficeFile,
+  type DiskIssue,
 } from '../../../../packages/contracts/src/office';
 import { command } from '../host';
 import { type Editor, type Piece, type Slice, warnings } from './document';
@@ -45,10 +48,15 @@ import { Navigator } from './navigator';
 import './studio.css';
 
 configureFontCdn({ baseUrl: false, remote: 'off' });
+const loadEditor = {
+  docx: () => import('./word-view'),
+  pptx: () => import('./slide-view'),
+  xlsx: () => import('./sheet-view'),
+};
 const editors = {
-  docx: lazy(() => import('./word-view')),
-  pptx: lazy(() => import('./slide-view')),
-  xlsx: lazy(() => import('./sheet-view')),
+  docx: lazy(loadEditor.docx),
+  xlsx: lazy(loadEditor.xlsx),
+  pptx: lazy(loadEditor.pptx),
 };
 class CanvasBoundary extends Component<
   { children: ReactNode; fail: () => void },
@@ -97,12 +105,14 @@ export default function Studio({ source, state, close, openDeck }: Props) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(true);
   const [autosaving, setAutosaving] = useState(false);
+  const [previews, setPreviews] = useState<OfficeChange[]>([]);
   const [requestId, setRequestId] = useState('');
   const [available, setAvailable] = useState(false);
   const [fallback, setFallback] = useState(false);
   const [scope, setScope] = useState<Slice[]>([]);
   const [slides, setSlides] = useState<DefenseSlide[]>();
   const [deckId, setDeckId] = useState('');
+  const [issue, setIssue] = useState<DiskIssue>();
   const [manual, setManual] = useState(false);
   const [proposal, setProposal] = useState<Proposal>();
   const [undo, setUndo] = useState<Snapshot>();
@@ -134,7 +144,35 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     const message = e instanceof Error ? e.message : String(e);
     setError(t(message.replace(/^.*?Error:\s*/, '').slice(0, 240)));
   }
+  const probeSequence = useRef(0);
+  async function checkDisk(manualCheck = false) {
+    if (!doc || !('path' in source)) return;
+    const n = ++probeSequence.current;
+    try {
+      const problem = await invoke<DiskIssue | null>('status', { base: doc.base });
+      if (!active.current || n !== probeSequence.current) return;
+      setIssue(problem ?? undefined);
+      if (manualCheck) {
+        setError('');
+        setStatus(problem ? '' : t('The original file is available.'));
+      }
+    } catch (e) {
+      if (manualCheck) report(e);
+    }
+  }
+  useEffect(() => {
+    if (!doc || !('path' in source)) return;
+    const recheck = () => {
+      void checkDisk();
+    };
+    window.addEventListener('focus', recheck);
+    return () => {
+      window.removeEventListener('focus', recheck);
+      probeSequence.current++;
+    };
+  }, [doc?.base]);
   function go(next: Tab) {
+    if (next === 'Versions') void checkDisk();
     setTab(next);
     show(true);
     if (next === 'Sources') setOpenedLibrary(true);
@@ -168,8 +206,11 @@ export default function Studio({ source, state, close, openDeck }: Props) {
       try {
         const file = await invoke<OfficeFile>('open');
         if (controller.signal.aborted) return;
+        const kind = officeFormat(file.name);
+        if (kind) void loadEditor[kind]().catch(() => {});
         const indexed = await processFile(file, controller.signal);
         if (controller.signal.aborted) return;
+        setIssue(file.issue);
         load(file, indexed.pieces);
         const last = file.versions[0];
         if (last?.kind === 'draft') priorDraft.current = last.id;
@@ -220,6 +261,17 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     }
   }
 
+  // Export remains available even when the local version store is full.
+  async function serialize(file: Snapshot) {
+    if (!dirty) return { bytes: file.bytes, pieces: file.pieces };
+    if (!editor.current) throw new Error('Editor unavailable');
+    const bytes = await editor.current.save();
+    const { pieces } = await processFile(
+      { name: file.name, bytes, previous: file.bytes },
+      abort.current?.signal,
+    );
+    return { bytes, pieces };
+  }
   // Keep the editor mounted on a manual save, so undo, cursor and scroll position survive.
   async function save(auto: boolean) {
     if (!doc || manual || proposal || slides || (!dirty && auto)) return;
@@ -228,14 +280,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
       return;
     }
     await run(async (fresh) => {
-      let { bytes, pieces } = doc;
-      if (dirty) {
-        if (!editor.current) throw new Error('Editor unavailable');
-        bytes = await editor.current.save();
-        pieces = (
-          await processFile({ name: doc.name, bytes, previous: doc.bytes }, abort.current?.signal)
-        ).pieces;
-      }
+      const { bytes, pieces } = await serialize(doc);
       fresh();
       const versions = await call<OfficeVersion[]>('checkpoint', bytes, auto ? 'draft' : 'manual');
       setDoc({ ...doc, bytes, pieces, versions });
@@ -353,16 +398,36 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     const id = crypto.randomUUID();
     setError('');
     setStatus('');
+    setPreviews([]);
     setRequestId(id);
     request.current = id;
+    let unsubscribe: (() => void) | undefined;
     try {
       const input = reviewRequest({
         instruction,
-        passages: defense ? scope.map((p) => ({ ...p, editable: false })) : scope,
+        passages: defense
+          ? scope.map((p) => ({ ...p, editable: false }))
+          : scope.map((p, i) => ({
+              ...p,
+              draft: proposal?.answer.changes.find((change) => change.id === i + 1)?.after,
+            })),
         format,
         language: zh ? 'zh' : 'en',
         defense,
       });
+      if (!defense)
+        unsubscribe = window.dlowDesktop?.on('office-preview', (raw) => {
+          const event = raw as { id: string; change: OfficeChange };
+          if (!active.current || request.current !== id || event?.id !== id) return;
+          try {
+            const change = reviewChange(input, event.change);
+            setPreviews((previous) =>
+              previous.some((c) => c.id === change.id) ? previous : [...previous, change],
+            );
+          } catch {
+            /* Only a complete validated answer can be applied. */
+          }
+        });
       const result = await invoke<OfficeAnswer>('review', { id, input });
       if (request.current !== id || !active.current) return;
       if (defense) {
@@ -374,11 +439,17 @@ export default function Studio({ source, state, close, openDeck }: Props) {
       const selected = answer.changes
         .filter((c) => !warnings(format, c.before, c.after).length)
         .map((c) => c.id);
-      setProposal({ manual: false, answer, selected });
+      setProposal({
+        manual: false,
+        answer,
+        selected,
+        previous: proposal ? { ...proposal, previous: undefined } : undefined,
+      });
       go('Review');
     } catch (e) {
       if (request.current === id) report(e);
     } finally {
+      unsubscribe?.();
       if (request.current === id) {
         request.current = '';
         setRequestId('');
@@ -444,6 +515,23 @@ export default function Studio({ source, state, close, openDeck }: Props) {
       go('Review');
     });
   }
+  function reopen(recover = false) {
+    if (dirty || manual || proposal || slides) return;
+    void run(async (fresh) => {
+      const file = await invoke<OfficeFile>(recover ? 'recover' : 'open');
+      const result = await processFile(file, abort.current?.signal);
+      fresh();
+      probeSequence.current++;
+      const previous = file.versions[0];
+      if (previous?.kind === 'draft') priorDraft.current = previous.id;
+      setResume(!recover && previous?.kind !== 'original' ? previous : undefined);
+      setUndo(undefined);
+      setIssue(file.issue);
+      load(file, result.pieces);
+      if (recover) setStatus(t('Restored to working copy'));
+      go('Review');
+    });
+  }
   function replace() {
     if (
       !doc ||
@@ -452,7 +540,14 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     )
       return;
     void run(async (fresh) => {
-      const result = await call<Pick<OfficeFile, 'base' | 'versions'>>('replace', doc.bytes);
+      const result = await call<Pick<OfficeFile, 'base' | 'versions'>>('replace', doc.bytes).catch(
+        (e) => {
+          void checkDisk();
+          throw e;
+        },
+      );
+      probeSequence.current++;
+      setIssue(undefined);
       fresh();
       setDoc({ ...doc, ...result });
       setStatus(t('Project file updated'));
@@ -501,12 +596,17 @@ export default function Studio({ source, state, close, openDeck }: Props) {
               <span>{t('Save version')}</span>
             </button>
             <button
-              disabled={locked || dirty}
+              disabled={locked}
               className="os-primary"
               title={t('Save a copy')}
               onClick={() =>
-                void run(async () => {
-                  if (await call('export', doc.bytes)) setStatus(t('Copy exported'));
+                void run(async (fresh) => {
+                  const { bytes } = await serialize(doc);
+                  fresh();
+                  if (await call('export', bytes))
+                    setStatus(
+                      t(dirty ? 'Copy exported. Local edits are still pending.' : 'Copy exported'),
+                    );
                 })
               }
             >
@@ -526,6 +626,31 @@ export default function Studio({ source, state, close, openDeck }: Props) {
           </>
         )}
       </header>
+      {doc && issue && (
+        <div className="os-message os-conflict" role="status">
+          <span>
+            {t(
+              {
+                busy: 'Another editor may have this file open. Keep editing this copy. Save and close the original in Word or WPS before writing back.',
+                readonly:
+                  'The original may be locked or read-only. Keep editing this copy or save it elsewhere.',
+                changed:
+                  'The original changed. Save a copy or reopen the disk version. Your local versions are kept.',
+                missing:
+                  'The original is unavailable. Reconnect the drive or save a copy elsewhere.',
+              }[issue],
+            )}
+          </span>
+          <button disabled={busy} onClick={() => void checkDisk(true)}>
+            {t('Check again')}
+          </button>
+          {issue === 'changed' && (
+            <button disabled={locked || dirty || !!proposal} onClick={() => reopen()}>
+              {t('Open disk version')}
+            </button>
+          )}
+        </div>
+      )}
       {deckId && (
         <div className="os-message">
           <Presentation size={15} />
@@ -545,6 +670,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
         <div className="os-message" data-error={!!error} role={error ? 'alert' : 'status'}>
           {!error && <Check size={14} />}
           <span>
+            {!error && resume && status && status + ' · '}
             {error ||
               (resume
                 ? t(
@@ -583,7 +709,17 @@ export default function Studio({ source, state, close, openDeck }: Props) {
         <div className="os-canvas" inert={busy || manual || !!requestId || !!slides || !!proposal}>
           {!doc ? (
             <div className="os-loading">
-              {busy ? t('Reading file…') : t('Unable to open this file')}
+              {busy ? (
+                t('Reading file…')
+              ) : (
+                <div className="os-retry">
+                  <p>{t('Unable to open this file')}</p>
+                  <button onClick={() => reopen()}>{t('Retry')}</button>
+                  {'path' in source && (
+                    <button onClick={() => reopen(true)}>{t('Try last saved version')}</button>
+                  )}
+                </div>
+              )}
             </div>
           ) : fallback ? (
             <div className="os-reading">
@@ -635,6 +771,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
                       />
                     ) : (
                       <Review
+                        previews={previews}
                         key={doc.generation}
                         setManual={setManual}
                         defense={() => setSlides([])}
@@ -681,6 +818,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
                           disabled={
                             locked ||
                             !!proposal ||
+                            !!issue ||
                             !!resume ||
                             !head ||
                             doc.versions[0]?.kind === 'original' ||

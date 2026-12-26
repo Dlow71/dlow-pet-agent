@@ -1119,7 +1119,7 @@ input.on('line', async (line) => {
         break;
       }
       case 'office_review':
-        result = await reviewOffice(params);
+        result = await reviewOffice(params, change => emit('office.preview', { id: params.id, change }));
         break;
       case 'office_cancel':
         cancelOfficeReview(String(params.id));

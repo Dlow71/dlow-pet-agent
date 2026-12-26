@@ -1,5 +1,7 @@
 // Run against a built desktop or pass --packaged /path/to/executable. No account is required.
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
@@ -23,6 +25,48 @@ const child = spawn(executable, [...(index >= 0 ? [] : [desktop]), '--remote-deb
   windowsHide: true,
 });
 const closed = once(child, 'exit');
+// Hold the completion open until the UI has shown a real, read-only preview.
+let finish: (() => void) | undefined;
+const requests: string[] = [];
+const service = createServer(async (req, res) => {
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  requests.push(body);
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  const send = (delta: unknown, finish_reason: string | null = null) =>
+    res.write(
+      'data: ' +
+        JSON.stringify({
+          id: 'fixture',
+          object: 'chat.completion.chunk',
+          created: 1700000000,
+          model: 'fixture-model',
+          choices: [{ index: 0, delta, finish_reason }],
+        }) +
+        '\n\n',
+    );
+  const answer = {
+    summary: 'Test proposal',
+    changes: [
+      {
+        id: 1,
+        before: 'Title',
+        after: requests.length === 1 ? 'Suggested title' : 'Second suggestion',
+        reason: 'For review',
+        sources: [1],
+      },
+    ],
+    sources: [1],
+  };
+  const text = JSON.stringify(answer);
+  send({ role: 'assistant', content: text.slice(0, -2) });
+  finish = () => {
+    send({ content: text.slice(-2) });
+    send({}, 'stop');
+    res.end('data: [DONE]\n\n');
+  };
+  if (requests.length > 1) finish();
+});
 let browser: Browser | undefined;
 try {
   const endpoint = await new Promise<string>((done, fail) => {
@@ -57,7 +101,26 @@ try {
       name,
       args,
     });
-  const sessionId = (await ipc('get_snapshot')).activeSessionId;
+  const { activeSessionId: sessionId, settings } = await ipc('get_snapshot');
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  const baseUrl = 'http://127.0.0.1:' + (service.address() as any).port + '/v1';
+  settings.provider = {
+    ...settings.provider,
+    baseUrl,
+    model: 'fixture-model',
+    keyStorage: 'local',
+    api: 'openai-completions',
+  };
+  settings.modelProviders = [
+    {
+      ...settings.modelProviders[0],
+      baseUrl,
+      api: 'openai-completions',
+      models: [{ id: 'fixture-model' }],
+    },
+  ];
+  await ipc('save_settings', { settings, apiKey: randomUUID() });
   const cases = [
     {
       name: 'paper.docx',
@@ -122,6 +185,34 @@ try {
       .first()
       .getByRole('button', { name: /^(Revise|修改)$/ })
       .click();
+    if (file.format === 'docx') {
+      await pane.locator('textarea').fill('Polish title');
+      await pane.getByRole('button', { name: /^(Get suggestions|获取建议)$/ }).click();
+      await pane.locator('ins').filter({ hasText: 'Suggested title' }).waitFor();
+      assert.equal(await pane.locator('.os-bottom .os-primary').count(), 0);
+      assert(finish);
+      finish();
+      await pane.getByRole('button', { name: /^(Edit suggestion|编辑建议)$/ }).click();
+      await pane.locator('article textarea').fill('My revision');
+      await pane.getByRole('button', { name: /^(Keep my wording|采用我的表述)$/ }).click();
+      await pane.locator('textarea').fill('Make it concise');
+      await pane.getByRole('button', { name: /^(Request another pass|再改一版)$/ }).click();
+      await pane.locator('ins').filter({ hasText: 'Second suggestion' }).waitFor();
+      assert.ok(requests[1].includes('My revision'));
+      assert.ok(!requests[1].includes('[[Study]]'));
+      await pane.getByRole('button', { name: /^(Previous review|回到上一版)$/ }).click();
+      await pane.locator('ins').filter({ hasText: 'My revision' }).waitFor();
+      await pane.getByRole('button', { name: /^(Discard|丢弃|放弃)$/ }).click();
+      const unchanged = await ipc('office_action', {
+        sessionId,
+        action: 'open',
+        source: { assetId: file.id },
+      });
+      assert.equal(unchanged.versions.length, 0);
+      console.log(
+        'Verified loopback streaming, custom wording, refinement, previous review and discard.',
+      );
+    }
     await pane.getByRole('button', { name: /^(Manual revision|手动修改)$/ }).click();
     const replacement = 'Edited ' + file.format;
     await pane.locator('textarea').fill(replacement);
@@ -160,6 +251,8 @@ try {
     );
   }
 } finally {
+  service.closeAllConnections();
+  service.close();
   await browser?.close().catch(() => {});
   if (child.exitCode === null) child.kill();
   const timeout = setTimeout(() => {

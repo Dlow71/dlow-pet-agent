@@ -276,7 +276,14 @@ export class Store {
   sessions(provider: ProviderSettings, runningSessionId?: string): Session[] {
     const active = this.get('activeSessionId')!;
     const sessions = this.all(
-      'SELECT id,title,created_at AS createdAt FROM sessions WHERE id NOT IN (SELECT session_id FROM archived_sessions) ORDER BY (id=?) DESC,created_at DESC LIMIT 100',
+      `SELECT s.id,s.title,s.created_at AS createdAt, w.id AS workspaceId,
+              w.root,w.name,w.commands, a.session_id AS linkedAutomation,a.automation_id
+       FROM sessions s
+       LEFT JOIN session_workspaces sw ON sw.session_id=s.id
+       LEFT JOIN workspaces w ON w.id=sw.workspace_id
+       LEFT JOIN automation_sessions a ON a.session_id=s.id
+       WHERE s.id NOT IN (SELECT session_id FROM archived_sessions)
+       ORDER BY (s.id=?) DESC,s.created_at DESC LIMIT 100`,
       active,
     ).map((r) => {
       const d = this.display(r.id, provider, r.id === runningSessionId);
@@ -289,8 +296,8 @@ export class Store {
         usedSkills: d.usedSkills,
         contextUsage: d.contextUsage,
         ...(d.historyUnavailable ? { historyUnavailable: true } : {}),
-        workspace: this.workspace(r.id),
-        automationId: this.one('SELECT automation_id FROM automation_sessions WHERE session_id=?', r.id)?.automation_id,
+        workspace: r.workspaceId ? { id: r.workspaceId, root: r.root, name: r.name, commands: !!r.commands } : null,
+        automationId: r.linkedAutomation ? r.automation_id : undefined,
       } as Session;
     });
     const visible = new Set(sessions.map(s => s.id));

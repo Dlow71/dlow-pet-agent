@@ -369,6 +369,10 @@ if (!app.requestSingleInstanceLock()) {
           new Keychain((info.preview ? 'com.dlow.pet-agent.electron-preview' : 'com.dlow.pet-agent') + (process.env.DLOW_PET_DATA_DIR ? '.profile-' + hash(resolve(dataDir)).slice(0,16) : '')),
         ),
       );
+      host.on('office-preview', (owner, payload) => {
+        const target = [...windows.values()].find((w) => !w.isDestroyed() && w.webContents.id === owner);
+        target?.webContents.send('dlow:office-preview', payload);
+      });
       for (const name of ['host-changed', 'domain-event'])
         host.on(name, (payload) => send(name, payload));
       void host.account.restore(host.settings).then(() => host.changed()).catch(() => {});
