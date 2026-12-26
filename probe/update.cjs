@@ -2,23 +2,13 @@ const fs=require('fs'), path=require('path'), http=require('http'), crypto=requi
 const {spawn,execFileSync}=require('child_process'), {chromium}=require('playwright-core')
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function until(fn){for(let i=0;i<100;i++){const val=await fn();if(val)return val;await delay(800)}throw Error('timeout '+String(fn).slice(0,100))}
-const file='Waven-0.6.1-win-x64.exe', payload=fs.readFileSync('staged/'+file)
-const hash=crypto.createHash('sha512').update(payload).digest('base64')
+const hash256='eeb3347227cf49ffe1e686ebdcacfa9d73ccb61fe6b5246a20f9e453382b04c8'
 const marker=crypto.randomUUID(),data=path.join(process.env.RUNNER_TEMP,'waven-profile')
 const exe=process.env.WAVEN_TEST_EXE=path.join(process.env.LOCALAPPDATA,'Programs','Waven','Waven.exe')
 let base,page,continued=false
 const server=http.createServer(async(req,res)=>{
  const url=req.url.split('?')[0]
  console.log(req.method,url)
- if(url.endsWith('.yml'))return res.end(`version: 0.6.1
-files:
-  - url: ${base+file}
-    sha512: ${hash}
-    size: ${payload.length}
-path: ${base+file}
-sha512: ${hash}
-`)
- if(url==='/'+file){res.setHeader('Content-Length',payload.length);return res.end(payload)}
  if(url.endsWith('/chat/completions')){
  let body='';for await(const chunk of req)body+=chunk
  continued=body.includes(marker)&&body.includes('previous-reply')
@@ -31,7 +21,9 @@ sha512: ${hash}
 const invoke=(name,args={})=>page.evaluate(({name,args})=>window.dlowDesktop.invoke(name,args),{name,args})
 const snapshot=()=>invoke('get_snapshot')
 async function launch(){
- const child=spawn(exe,['--remote-debugging-port=9428'],{env:{...process.env,DLOW_PET_DATA_DIR:data,DLOW_UPDATE_FEED_URL:base},stdio:'ignore'})
+ const child=spawn(exe,['--remote-debugging-port=9428'],{env:{...process.env,DLOW_PET_DATA_DIR:data},stdio:['ignore','ignore','pipe']})
+ child.stderr.on('data',chunk=>{for(const line of chunk.toString().split('\n'))if(/FATAL|Check failed|Assertion failed/.test(line))console.log(line.slice(0,200))})
+ child.once('exit',code=>console.log('app exit',code))
  const endpoint='http://127.0.0.1:9428'
  await until(()=>fetch(endpoint+'/json/version').then(r=>r.ok).catch(()=>false))
  const browser=await chromium.connectOverCDP(endpoint)
@@ -61,7 +53,7 @@ async function test(){
  console.log('saved chat')
  const check=await invoke('check_update');console.log(check.phase,check.version,check.error);assert.equal(check.version,'0.6.1')
  const ready=await invoke('download_update');console.log(ready.phase,ready.error);assert.equal(ready.phase,'ready')
- const wizard=spawn('pwsh.exe',['-NoProfile','-File','probe/next.ps1'],{stdio:'inherit',env:{...process.env,WAVEN_VERIFY_SHA:crypto.createHash('sha256').update(payload).digest('hex')}})
+ const wizard=spawn('pwsh.exe',['-NoProfile','-File','probe/next.ps1'],{stdio:'inherit',env:{...process.env,WAVEN_VERIFY_SHA:hash256}})
  await invoke('install_update').catch(()=>{})
  await new Promise(resolve=>{if(wizard.exitCode!==null)resolve();else wizard.once("exit",resolve)}); assert.equal(wizard.exitCode,0); console.log("wizard finished",child.exitCode)
  await until(()=>ps('(Get-Item $env:WAVEN_TEST_EXE -ErrorAction SilentlyContinue).VersionInfo.FileVersion; exit 0').startsWith('0.6.1'))

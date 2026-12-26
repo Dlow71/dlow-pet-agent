@@ -9,7 +9,7 @@ permissions:
 jobs:
   upgrade:
     runs-on: windows-2022
-    timeout-minutes: 28
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,23 +25,5 @@ jobs:
           $proc = Start-Process .\old.exe -ArgumentList '/S /currentuser' -Wait -PassThru
           if ($proc.ExitCode) { throw 'Install failed' }
           npm install --prefix probe --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
-      - name: Wait for verified Windows release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          for i in {1..80}; do
-            status=$(gh run view 51957070908 --json conclusion --jq .conclusion)
-            if [ "$status" = success ]; then exit 0; fi
-            if [ -n "$status" ]; then exit 1; fi
-            sleep 12
-          done
-          exit 1
-      - uses: actions/download-artifact@v4
-        with:
-          name: waven-offline-win-x64
-          path: staged
-          run-id: 51957070908
-          github-token: ${{ github.token }}
       - run: node probe/update.cjs
-        timeout-minutes: 10
+        timeout-minutes: 30
