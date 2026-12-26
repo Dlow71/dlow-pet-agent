@@ -1,3 +1,4 @@
+$ErrorActionPreference="Stop"
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;

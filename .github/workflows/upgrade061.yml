@@ -2,6 +2,7 @@ name: Windows in-app upgrade and chat retention
 on:
   push:
     branches: [codex/verify-061]
+    paths: [".github/workflows/upgrade061.yml","probe/update.cjs","probe/next.ps1"]
 permissions:
   actions: read
   contents: read

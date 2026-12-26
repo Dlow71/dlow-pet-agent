@@ -40,7 +40,7 @@ async function launch(){
  console.log('launched',(await snapshot()).appVersion)
  return child
 }
-const ps=cmd=>execFileSync('powershell.exe',['-NoProfile','-Command',cmd],{encoding:'utf8'}).trim()
+const ps=cmd=>execFileSync('pwsh.exe',['-NoProfile','-Command',cmd],{encoding:'utf8'}).trim()
 async function test(){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));base='http://127.0.0.1:'+server.address().port+'/'
  const child=await launch()
@@ -61,9 +61,9 @@ async function test(){
  console.log('saved chat')
  const check=await invoke('check_update');console.log(check.phase,check.version,check.error);assert.equal(check.version,'0.6.1')
  const ready=await invoke('download_update');console.log(ready.phase,ready.error);assert.equal(ready.phase,'ready')
- const wizard=spawn('powershell.exe',['-NoProfile','-File','probe/next.ps1'],{stdio:'inherit',env:{...process.env,WAVEN_VERIFY_SHA:crypto.createHash('sha256').update(payload).digest('hex')}})
+ const wizard=spawn('pwsh.exe',['-NoProfile','-File','probe/next.ps1'],{stdio:'inherit',env:{...process.env,WAVEN_VERIFY_SHA:crypto.createHash('sha256').update(payload).digest('hex')}})
  await invoke('install_update').catch(()=>{})
- await until(()=>child.exitCode!==null)
+ await until(()=>wizard.exitCode!==null); assert.equal(wizard.exitCode,0); console.log("wizard finished",child.exitCode)
  await until(()=>ps('(Get-Item $env:WAVEN_TEST_EXE -ErrorAction SilentlyContinue).VersionInfo.FileVersion; exit 0').startsWith('0.6.1'))
  await delay(22000)
  wizard.kill()
