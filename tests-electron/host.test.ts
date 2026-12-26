@@ -729,6 +729,60 @@ test('full access pre-authorizes enabled browser tools and reverting restores ap
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+test('Computer Use prompts natively before execution, once per task, and cancels stale prompts', async () => {
+  const root = directory();
+  const prompts: { resolve: (allow: boolean) => void; signal: AbortSignal }[] = [];
+  const host = new Host(root, resources, 'test', {
+    ...native,
+    confirmComputer(language, signal) {
+      assert.equal(language, 'zh');
+      return new Promise(resolve => prompts.push({ resolve, signal }));
+    },
+  }, new Credentials(root, secrets().store));
+  const start = () => {
+    const runId = uuid(), sessionId = host.store.get('activeSessionId')!;
+    host.run = { id: runId, sessionId, status: 'running' };
+    return { runId, sessionId, name: 'computer_execute', args: { tool: 'js', arguments: { code: 'await cua.getState()' } } };
+  };
+  const calls: string[] = [];
+  host.computer.request = async name => { calls.push(name); };
+  try {
+    const settings = host.settings.get();
+    settings.accessMode = 'full';
+    settings.capabilities.computer = true;
+    settings.provider.vision = true;
+    await host.settings.save(settings);
+    const first = start();
+    await host.tool({ ...first, name: 'computer_describe', args: {} });
+    assert.equal(prompts.length, 0);
+    const a = host.tool(first), b = host.tool(first);
+    assert.equal(prompts.length, 1);
+    assert.deepEqual(calls, ['describe']);
+    prompts[0].resolve(true);
+    await Promise.all([a, b]);
+    await host.tool(first);
+    assert.equal(prompts.length, 1);
+    assert.deepEqual(calls, ['describe', 'execute', 'execute', 'execute']);
+    host.endPermissions(first.runId);
+    const second = start();
+    const denied = host.tool(second);
+    prompts[1].resolve(false);
+    await assert.rejects(denied, /denied/);
+    await assert.rejects(host.tool(second), /denied/);
+    assert.equal(prompts.length, 2);
+    host.endPermissions(second.runId);
+    const third = start();
+    const cancelled = host.tool(third);
+    host.endPermissions(third.runId);
+    assert(prompts[2].signal.aborted);
+    prompts[2].resolve(true);
+    await assert.rejects(cancelled, /authorized/);
+    assert.equal(calls.length, 4);
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
 test('capability approvals are scoped and computer inputs remain bounded', async () => {
   const root = directory(),
     host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));

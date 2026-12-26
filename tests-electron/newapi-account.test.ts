@@ -852,9 +852,16 @@ test('newly available models sync through the saved universal key', async () => 
   try {
     await f.login();
     await Promise.all([f.account.setupAgent(f.settings), f.account.setupAgent(f.settings)]);
+    const initial = f.settings.get();
+    assert.equal(initial.provider.vision, true);
+    assert(initial.modelProviders![0].models.every(m => m.vision));
+    initial.provider.vision = false;
+    await f.settings.save(initial);
     f.stats.models.push('new-text-model');
     await f.account.setupAgent(f.settings);
-    assert(f.settings.get().modelProviders![0].models.some((m) => m.id === 'new-text-model'));
+    const updated = f.settings.get();
+    assert.equal(updated.provider.vision, false, 'respect the selected model opt-out');
+    assert.equal(updated.modelProviders![0].models.find(m => m.id === 'new-text-model')?.vision, true);
     assert.equal(f.tokens.length, 1);
     assert.equal(f.stats.keyRequests, 1);
   } finally {

@@ -31,15 +31,20 @@ const terminal = async () => { await until(() => !host.mainBusy()); assert.equal
 try {
   const curated = await host.command('marketplace'); assert(curated.packages.length >= 2);
   const installPath = process.env.PATH; const noTools = join(root, 'no-npm-git'); mkdirSync(noTools); process.env.PATH = noTools;
-  try { for (const item of curated.packages.filter((p: any) => ['dlow-plan-mode', 'dlow-git-checkpoint'].includes(p.name))) { assert(/^[a-f0-9]{64}$/.test(item.sha256)); const installed = await host.command('marketplace', { action: 'install', source: item.source, confirmed: true }); assert.equal(installed.sha256, item.sha256); } }
+  try { for (const item of curated.packages.filter((p: any) => ['dlow-plan-mode', 'dlow-git-checkpoint', 'dlow-plugin-forge'].includes(p.name))) { assert(/^[a-f0-9]{64}$/.test(item.sha256)); const installed = await host.command('marketplace', { action: 'install', source: item.source, confirmed: true }); assert.equal(installed.sha256, item.sha256); } }
   finally { process.env.PATH = installPath; }
   host.runtime.stop();
-  const commands = (await host.command('list_commands')).commands; for (const name of ['plan', 'checkpoints', 'rollback']) assert(commands.some((c: any) => c.name === name));
+  const commands = (await host.command('list_commands')).commands; for (const name of ['plan', 'checkpoints', 'rollback', 'forge-plugin', 'skill:plugin-forge']) assert(commands.some((c: any) => c.name === name));
   let sessionId = host.snapshot().activeSessionId;
   await host.command('choose_workspace', { sessionId });
   await host.command('save_settings', { settings: { ...host.snapshot().settings, accessMode: 'full', provider: { ...host.snapshot().settings.provider, baseUrl: `http://127.0.0.1:${(server.address() as any).port}/v1`, model: 'fixture' }, capabilities: { local: true, subagents: false, office: false, browser: false, computer: false } }, apiKey: 'builtin-host-only-key' });
   await host.command('set_access_mode', { mode: 'full' });
   const send = async (message: string) => { lastMessage = message; step = 0; await host.command('send_message', { sessionId, requestId: randomUUID(), message }); };
+  await send('Which plugins and skills are available?'); await terminal();
+  const prompt = bodies[0].messages.filter((m: any) => m.role === 'system').map((m: any) => m.content).join('\n');
+  for (const name of ['/plan', '/checkpoints', '/rollback', '/forge-plugin', 'plugin-forge'])
+    assert(prompt.includes(name), 'Model cannot discover ' + name);
+  assert(prompt.includes('Create a zero-dependency desktop Pi plugin'), 'Plugin skill missing from model input');
   for (const command of ['/checkpoints', '/rollback']) { await send(command); await terminal(); assert.equal(host.snapshot().pendingExtensionUi?.length, 0); assert(host.snapshot().extensionUi?.notifications.some(n => n.message.includes('No checkpoints yet'))); }
   await send('/plan'); await terminal(); assert(host.snapshot().extensionUi?.statuses['dlow-plan']?.includes('Plan Mode'));
   await send('Make a numbered plan'); await terminal(); assert.equal(host.snapshot().extensionUi?.widgets['dlow-plan'].lines.length, 4);

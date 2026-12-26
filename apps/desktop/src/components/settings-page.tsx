@@ -107,7 +107,8 @@ export function SettingsPage({
         ),
     );
   const generalDirty = settings.language !== state.settings.language;
-  const toolsDirty = Object.keys(settings.capabilities).some(
+  const enableImages = settings.capabilities.computer && settings.provider.vision && !state.settings.provider.vision;
+  const toolsDirty = enableImages || Object.keys(settings.capabilities).some(
     (name) =>
       settings.capabilities[name as keyof Settings['capabilities']] !==
       state.settings.capabilities[name as keyof Settings['capabilities']],
@@ -135,7 +136,18 @@ export function SettingsPage({
         : {}),
       ...(category === 'general' || category === 'all' ? { language: settings.language } : {}),
       ...(category === 'tools' || category === 'all'
-        ? { capabilities: settings.capabilities }
+        ? {
+            capabilities: settings.capabilities,
+            ...(enableImages ? {
+              provider: {
+                ...state.settings.provider,
+                vision: true,
+                ...(state.settings.provider.configurationMode === 'smart'
+                  ? { overrides: { ...state.settings.provider.overrides, vision: true } }
+                  : {}),
+              },
+            } : {}),
+          }
         : {}),
     };
     setSaving(true);
@@ -296,6 +308,13 @@ export function SettingsPage({
                   </p>
                 )}
               </div>
+            )}
+            {settings.capabilities.computer && !state.settings.provider.vision && (
+              <SettingRow label="Enable image input for the current model"
+                detail={t('Computer Use requires a vision model. Screenshots will be sent to {{model}}.', { model: state.settings.provider.model })}>
+                <input type="checkbox" className="setting-switch" aria-label={t('Enable image input for the current model')}
+                  checked={!!settings.provider.vision} onChange={event => patchProvider({ vision: event.target.checked })} />
+              </SettingRow>
             )}
             {settings.capabilities.computer && (
               <div className="muted">

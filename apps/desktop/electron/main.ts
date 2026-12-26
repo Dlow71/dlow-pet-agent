@@ -173,6 +173,25 @@ async function openPath(path: string) {
 }
 const native: NativeActions = {
   browser: agentBrowser,
+  async confirmComputer(language, signal) {
+    if (signal.aborted || quitting) return false;
+    const panel = windows.get('panel');
+    const owner = panel?.isFocused() ? panel : createWindow('workbench');
+    if (owner.isMinimized()) owner.restore();
+    owner.focus();
+    const zh = language === 'zh';
+    const result = await dialog.showMessageBox(owner, {
+      type: 'warning',
+      title: zh ? 'Waven · 电脑控制' : 'Waven · Computer Use',
+      message: zh ? '允许本次任务查看屏幕并控制电脑吗？' : 'Allow this task to view your screen and control your computer?',
+      detail: zh
+        ? '任务可以操作应用、访问文件和网络。截图将发送给当前模型服务并随对话保存。\n\n授权仅限本次任务，停止任务即可撤销。请在 2 分钟内选择，超时将拒绝访问。'
+        : 'This task can operate apps and access files and the network. Screenshots are sent to your model provider and saved in this conversation.\n\nAccess ends when this task stops. Respond within 2 minutes or access will be denied.',
+      buttons: zh ? ['拒绝', '允许本次任务'] : ['Deny', 'Allow this task'],
+      defaultId: 0, cancelId: 0, noLink: true, signal,
+    });
+    return !signal.aborted && result.response === 1;
+  },
   async choose(kind) {
     const options: Electron.OpenDialogOptions = {
       properties:

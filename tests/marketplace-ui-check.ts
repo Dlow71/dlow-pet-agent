@@ -12,7 +12,7 @@ const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method,
   calls.push({ method, args });
   if (method === 'get_snapshot') return state;
   if (['lease', 'get_transcript', 'editor_text', 'refresh_skills'].includes(method)) return method === 'get_transcript' ? [] : null;
-  if (method === 'list_commands') return { commands: [{ name: 'review', source: 'prompt', description: 'Review a change' }] };
+  if (method === 'list_commands') return { commands: [{ name: 'plan', source: 'extension', plugin: true, description: 'Plan first' }, { name: 'skill:plugin-forge', source: 'skill', plugin: true, description: 'Forge a plugin' }, { name: 'review', source: 'prompt', description: 'Review a change' }] };
   if (method === 'mcp_config') return [];
   if (method === 'mcp_status') return { servers: [], diagnostics: '' };
   if (method === 'marketplace') {
@@ -74,6 +74,9 @@ try {
   await mkdir(resolve('.local/m3-evidence'), { recursive: true }); await page.screenshot({ path: resolve('.local/m3-evidence/marketplace-en.png') });
   await page.getByRole('button', { name: 'MCP services', exact: true }).click(); await page.getByRole('heading', { name: 'MCP services', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Skills and prompts', exact: true }).click(); await page.getByRole('heading', { name: 'Prompt templates', exact: true }).waitFor(); await page.getByText('/review', { exact: true }).waitFor();
+  await page.getByText('/plan', { exact: true }).waitFor();
+  await page.getByText('/skill:plugin-forge', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Use command', exact: true }).count(), 1);
   await page.getByRole('button', { name: 'Use prompt', exact: true }).click(); await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor(); assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '/review ');
   state.settings.language = 'zh'; await page.reload(); await page.getByRole('button', { name: '更多工具', exact: true }).click(); await page.getByRole('button', { name: '插件广场', exact: true }).click(); await page.getByRole('heading', { name: '让想法，多一些可能。', exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Discover plugins', exact: true }).count(), 0);
   await page.getByRole('heading', { name: '计划模式', exact: true }).waitFor();

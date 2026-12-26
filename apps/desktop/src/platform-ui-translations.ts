@@ -23,6 +23,7 @@ export const platformUiChinese: Record<string, string> = {
   'Search plugins': '搜索插件', 'Search npm community': '搜索 npm 社区', 'All categories': '全部分类', 'Category': '分类', 'Planning': '规划', 'Development': '开发', 'Community': '社区', 'Popularity': '热度',
   'Install plugin': '安装插件', 'Installed': '已安装', 'Import a local package': '导入本地包', 'Folder, .tgz path or npm:package': '文件夹、.tgz 路径或 npm:包名', 'SHA-256 required for .tgz files': '.tgz 文件必须填写 SHA-256', 'Curated index URL': '精选目录地址',
   'No plugins installed yet.': '尚未安装插件。', 'Uninstall this plugin?': '卸载此插件？', 'Uninstall': '卸载', 'Package resources': '包内资源', 'Changelog': '更新日志', 'No changelog provided.': '未提供更新日志。',
+  'Plugin commands and skills': '插件命令与技能', 'Use command': '使用命令',
   'Prompt templates': '提示词模板', 'No prompt templates loaded.': '尚未加载提示词模板。', 'Use prompt': '使用提示词',
   'Plugins run JavaScript with your account permissions. Install only packages you trust. Continue?': '插件会以你的账户权限运行 JavaScript。请仅安装信任的包。是否继续？',
   'Account-level JavaScript execution': '账户权限 JavaScript 执行', 'Local files and commands': '本地文件与命令', 'Network access': '网络访问',

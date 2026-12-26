@@ -5,6 +5,7 @@ import { canonicalPath, workspacePath } from '../workspace';
 
 export interface PolicyState {
   systemPrompt: string;
+  pluginPrompt?: string;
   token: string;
   beforeToolCall: (event: ToolCallEvent) => Promise<ToolCallEventResult | void>;
   onContext?: (messages: AgentMessage[]) => void;
@@ -23,6 +24,9 @@ export function createDlowPolicyExtension(state: PolicyState): InlineExtension {
         event.systemPromptOptions.appendSystemPrompt = state.systemPrompt;
       } else if (!existing.includes(state.systemPrompt)) {
         event.systemPromptOptions.appendSystemPrompt = `${state.systemPrompt}\n\n${existing}`;
+      }
+      if (state.pluginPrompt && !event.systemPromptOptions.appendSystemPrompt.includes(state.pluginPrompt)) {
+        event.systemPromptOptions.appendSystemPrompt += '\n\n' + state.pluginPrompt;
       }
     });
     pi.on('tool_call', async event => {

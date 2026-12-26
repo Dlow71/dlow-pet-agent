@@ -101,6 +101,7 @@ export const HOST_COMMANDS = new Set([
   'window_drag',
 ]);
 export interface NativeActions {
+  confirmComputer?(language: 'zh' | 'en', signal: AbortSignal): Promise<boolean>;
   browser?: import('./agent-browser').AgentBrowser;
   choose(kind: 'workspace' | 'files' | 'skill-folder' | 'skill-zip'): Promise<string[]>;
   openPath(path: string): Promise<void>;
@@ -139,6 +140,7 @@ export class Host extends EventEmitter {
   private closed = false;
   private serial = new Serial();
   private approvals = new Map<string, PendingApproval>();
+  private computerPrompt?: { runId: string; abort: AbortController; decision: Promise<boolean> };
   private decisions = new Map<string, boolean>();
   private revoked = new Set<string>();
   private idleTimer: ReturnType<typeof setInterval>;
@@ -366,6 +368,10 @@ export class Host extends EventEmitter {
     this.reviewedSkillContent.delete(run);
     this.cancelExtensionUi(run);
     this.revoked.add(run);
+    if (this.computerPrompt?.runId === run) {
+      this.computerPrompt.abort.abort();
+      this.computerPrompt = undefined;
+    }
     for (const [scope] of this.decisions)
       if (scope.startsWith(`${run}:`)) this.decisions.delete(scope);
     for (const [aid, p] of this.approvals)
@@ -381,6 +387,37 @@ export class Host extends EventEmitter {
       (this.settings.get().capabilities as any)[name] === true,
       `Enable the ${name} capability in Settings first`,
     );
+  }
+  private async confirmComputer(request: { runId: string; sessionId: string }) {
+    const run = this.identity(request);
+    const key = run.id + ':computer:control';
+    const deny = 'Computer Use was denied for this task. No computer access was granted.';
+    if (this.decisions.has(key)) {
+      assert(this.decisions.get(key), deny);
+      return;
+    }
+    // Concurrent calls share one prompt. Only the native dialog can grant access.
+    if (!this.computerPrompt) {
+      const abort = new AbortController();
+      const { signal } = abort;
+      const language = this.settings.get().language;
+      const timer = setTimeout(() => abort.abort(), 120000);
+      const decision = Promise.race([
+        new Promise<boolean>(resolve => signal.addEventListener('abort', () => resolve(false), { once: true })),
+        this.native.confirmComputer!(language, signal),
+      ]).finally(() => clearTimeout(timer));
+      this.computerPrompt = { runId: run.id, abort, decision };
+    }
+    const prompt = this.computerPrompt;
+    try {
+      const allowed = await prompt.decision;
+      this.identity(request);
+      assert(!prompt.abort.signal.aborted, 'Computer Use approval timed out. Retry and respond to the Waven dialog within 2 minutes.');
+      this.decisions.set(key, allowed === true);
+      assert(allowed === true, deny);
+    } finally {
+      if (this.computerPrompt === prompt) this.computerPrompt = undefined;
+    }
   }
   private async approval(
     request: any,
@@ -643,7 +680,8 @@ export class Host extends EventEmitter {
         );
         if (request.name === 'computer_execute') {
           validateComputer(args);
-          await this.approval(
+          if (this.native.confirmComputer) await this.confirmComputer(request);
+          else await this.approval(
             request,
             'computer',
             'control',
@@ -651,6 +689,8 @@ export class Host extends EventEmitter {
           );
         }
         this.identity(request);
+        this.capability('computer');
+        assert(this.settings.get().provider.vision, 'Enable image input for a vision-capable model before using Computer Use');
         return this.computer.request(
           request.name === 'computer_execute' ? 'execute' : 'describe',
           args,
@@ -1267,12 +1307,20 @@ export class Host extends EventEmitter {
       settings.provider.vision || attachments.every((a: any) => !mime(a.extension)),
       'Enable image input for a vision-capable model before sending images',
     );
-    const { skills } = await this.skills.refresh(settings, workspace);
-    if (message.startsWith('/skill:'))
-      assert(
-        skills.some((s) => s.name === message.slice(7).split(/\s/)[0]),
-        'Skill is unavailable or disabled',
-      );
+    await this.skills.refresh(settings, workspace);
+    const skills = this.trustedSkills(settings, workspace, projectTrusted);
+    const hasPackageSkills = this.marketplace.installed().some(p =>
+      p.enabled && p.resources.skills.some(path => !p.disabled.includes(path)));
+    if (message.startsWith('/skill:')) {
+      const name = message.split(/\s/)[0];
+      if (!skills.some(skill => 'skill:' + skill.name === name.slice(1))) {
+        const loaded = hasPackageSkills && await this.runtime.request('list_commands', {
+          cwd: workspace?.root ?? this.skills.execution(settings, workspace).cwd, projectTrusted, skills,
+        });
+        assert(loaded && loaded.commands.some((c: {name: string; plugin?: boolean; source: string}) =>
+          c.plugin && c.source === 'skill' && '/' + c.name === name), 'Skill is unavailable or disabled');
+      }
+    }
     this.store.materialize(sessionId);
     this.store.run(
       "INSERT INTO runs(id,session_id,status) VALUES(?,?,'starting')",
@@ -1286,7 +1334,7 @@ export class Host extends EventEmitter {
         sessionId,
         message,
         requestId,
-        skills: this.trustedSkills(settings, workspace, projectTrusted),
+        skills, hasPackageSkills,
         browserMode: !automation && settings.capabilities.browser ? this.native.browser?.begin(sessionId, requestId) : undefined,
         execution: { ...this.skills.execution(settings, workspace), ...(automation ? { commands: automation.allowCommands } : {}) },
         accessMode: automation ? 'default' : settings.accessMode,
@@ -1355,6 +1403,7 @@ export class Host extends EventEmitter {
     this.trustRequests.clear();
     if (this.closed) return;
     this.closed = true;
+    if (this.run) this.endPermissions(this.run.id);
     clearInterval(this.idleTimer);
     this.runtime.stop();
     this.computer.stop();

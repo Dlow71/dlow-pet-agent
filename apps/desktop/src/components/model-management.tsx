@@ -737,6 +737,12 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                 </button>
               </div>
             </div>
+            {provider.accountGroup && provider.models.some(m => !m.vision) && (
+              <button type="button" className="text-button" disabled={saving}
+                onClick={() => patch({ models: provider.models.map(m => m.vision ? m : editModelParameters(m, { vision: true })) })}>
+                {t('Enable image input for all models in this group')}
+              </button>
+            )}
             {connection && (
               <p className="provider-connection-status" role="status">
                 {connection}

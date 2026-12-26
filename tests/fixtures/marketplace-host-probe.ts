@@ -22,6 +22,7 @@ const files = () => new Map([
   ['CHANGELOG.md', Buffer.from('Version ' + version)],
 ]);
 let archive = createPackageArchive(files()); let registry = '', offline = false; const requests: string[] = [];
+const messages: any[][] = [];
 const server = createServer(async (req, res) => {
   requests.push(req.url!);
   if (offline) { res.writeHead(503); res.end('offline'); return; }
@@ -31,6 +32,7 @@ const server = createServer(async (req, res) => {
   else if (req.url === '/package.tgz') res.end(archive);
   else {
     let bytes = ''; for await (const chunk of req) bytes += chunk; const body = JSON.parse(bytes), done = body.messages.some((m: any) => m.role === 'tool');
+    messages.push(body.messages);
     const delta = done ? { role: 'assistant', content: 'Tool verified.' } : { role: 'assistant', tool_calls: [{ index: 0, id: 'market1', type: 'function', function: { name: 'market_tool', arguments: '{}' } }] };
     res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: done ? 'stop' : 'tool_calls' }] })}\n\ndata: [DONE]\n\n`);
   }
@@ -51,9 +53,19 @@ try {
   await host.command('save_settings', { settings: { ...host.snapshot().settings, provider: { ...host.snapshot().settings.provider, baseUrl: registry + '/v1', model: 'fixture' }, capabilities: { local: false, subagents: false, office: false, browser: false, computer: false } }, apiKey: 'market-host-only-secret' });
   const sessionId = host.snapshot().activeSessionId;
   for (const message of ['/market-command', 'Run market_tool']) { await host.command('send_message', { sessionId, requestId: randomUUID(), message }); await until(() => !host.mainBusy()); assert.equal(host.run?.status, 'completed', host.run?.error); }
+  const system = messages[0].filter(m => m.role === 'system').map(m => m.content).join('\n');
+  assert(system.includes('/market-command'), 'missing plugin command from model prompt');
+  assert(system.includes('market-review'), 'missing plugin skill from model prompt');
+  await host.command('create_session');
+  const newSession = host.snapshot().activeSessionId;
+  await host.command('send_message', { sessionId: newSession, requestId: randomUUID(), message: '/skill:market-review review this' });
+  await until(() => !host.mainBusy());
+  assert.equal(host.run?.status, 'completed', host.run?.error);
+  assert(JSON.stringify(messages.at(-1)).includes('Read the supplied code.'), 'Pi did not expand the selected package skill');
   assert(host.snapshot().extensionUi?.notifications.some(n => n.message === 'market-command-ran')); assert.equal(readFileSync(marker, 'utf8'), 'actual');
   await host.command('marketplace', { action: 'resource', id: installed.id, resource: 'second.js', value: false }); assert(!(await view()).commands.some((c: any) => c.name === 'second-command')); assert((await view()).commands.some((c: any) => c.name === 'market-command'));
   await host.command('marketplace', { action: 'resource', id: installed.id, resource: 'skills/review', value: false }); assert(!(await view()).commands.some((c: any) => c.name === 'skill:market-review'));
+  await assert.rejects(host.command('send_message', { sessionId: newSession, requestId: randomUUID(), message: '/skill:market-review disabled' }), /Skill is unavailable/);
   await host.command('marketplace', { action: 'resource', id: installed.id, resource: 'prompts/market-prompt.md', value: false }); assert(!(await view()).commands.some((c: any) => c.name === 'market-prompt'));
   await host.command('marketplace', { action: 'toggle', id: installed.id, value: false }); assert(!(await view()).commands.some((c: any) => c.name === 'market-command'));
   await host.command('marketplace', { action: 'toggle', id: installed.id, value: true }); assert((await view()).commands.some((c: any) => c.name === 'market-command'));

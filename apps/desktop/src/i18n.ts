@@ -782,6 +782,11 @@ const zh: Record<string, string> = {
     '若站点要求网页人机验证，可先在官网登录，再使用账户访问令牌连接。',
   'Office files': '办公文件',
   'Dedicated browser': '专用浏览器',
+  'Enable image input for all models in this group': '为本组全部模型开启图片输入',
+  'Enable image input for the current model': '为当前模型开启图片输入',
+  'Computer Use requires a vision model. Screenshots will be sent to {{model}}.': '电脑控制需要支持视觉的模型，截图会发送给 {{model}}。',
+  'Computer Use was denied for this task. No computer access was granted.': '已拒绝本次任务的电脑控制请求，未授予访问权限。',
+  'Computer Use approval timed out. Retry and respond to the Waven dialog within 2 minutes.': '电脑控制授权已超时，请重试并在 2 分钟内回应 Waven 授权弹窗。',
   'Codex Computer Use': 'Codex 电脑控制',
   'Use Codex or ChatGPT installed on this computer to operate apps and browsers. Access requires approval for each task.':
     '借助此电脑已安装的 Codex 或 ChatGPT 操作应用和浏览器，每次任务都需授权。',

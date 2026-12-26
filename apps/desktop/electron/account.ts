@@ -698,7 +698,9 @@ export class Account {
                 maxTokens: 8192,
                 contextWindow: 131072,
                 reasoning: 'high',
-                vision: false,
+                // Account routes do not reliably advertise multimodal input.
+                // Previously saved models keep their individual opt-outs above.
+                vision: true,
                 autoCompact: true,
                 maxTokensField: 'max_tokens',
               },

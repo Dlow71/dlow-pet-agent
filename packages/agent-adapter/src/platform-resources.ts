@@ -55,9 +55,9 @@ export async function bindPlatformSession(session: AgentSession, bridge: Extensi
 }
 export function platformCommands(session: AgentSession, loader: DefaultResourceLoader) {
   const commands: RuntimeCommandView[] = [
-    ...session.extensionRunner.getRegisteredCommands().map(c => ({ name: c.invocationName, description: c.description ?? '', source: 'extension' as const })),
-    ...session.promptTemplates.map(p => ({ name: p.name, description: p.description, source: 'prompt' as const })),
-    ...loader.getSkills().skills.map(s => ({ name: `skill:${s.name}`, description: s.description, source: 'skill' as const })),
+    ...session.extensionRunner.getRegisteredCommands().map(c => ({ name: c.invocationName, description: c.description ?? '', source: 'extension' as const, plugin: c.sourceInfo.origin === 'package' })),
+    ...session.promptTemplates.map(p => ({ name: p.name, description: p.description, source: 'prompt' as const, plugin: p.sourceInfo.origin === 'package' })),
+    ...loader.getSkills().skills.map(s => ({ name: `skill:${s.name}`, description: s.description, source: 'skill' as const, plugin: s.sourceInfo.origin === 'package' })),
   ];
   return { commands: [...new Map(commands.map(c => [c.name, c])).values()], diagnostics: [...loader.getExtensions().errors, ...loader.getExtensions().warnings ?? [], ...loader.getSkills().diagnostics, ...loader.getPrompts().diagnostics], engine: { sdkVersion: VERSION, extensionCount: loader.getExtensions().extensions.length, toolCount: session.getAllTools().length } };
 }

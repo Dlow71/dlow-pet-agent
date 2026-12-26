@@ -341,6 +341,14 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
   });
   document.usedSkills = [];
   let skillBindings = (input.skills ?? []) as SkillBinding[];
+  // Pi applies package and resource enablement. Only grant read access to
+  // the specific loaded skill directories, never to the whole package.
+  const packageSkills = () => cached?.loader.getSkills().skills.filter(s =>
+    s.sourceInfo.origin === 'package' && canonicalPath(s.filePath).startsWith(join(canonicalPath(agentDir), 'packages') + sep)) ?? [];
+  const skillRoots = () => [
+    ...skillBindings.filter(s => s.mode !== 'off' && !s.issue && !s.archived).map(s => s.root),
+    ...packageSkills().map(s => s.baseDir),
+  ];
   const activated = new Set<string>();
   const activateSkill = async (skill: SkillBinding) => {
     if (activated.has(skill.id)) return;
@@ -369,10 +377,14 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
       cached.loader.extendResources({ skillPaths: result.skills.map(skill => ({ path: skill.root, metadata: { source: 'host-policy', scope: 'user', origin: 'top-level' } })) });
       cached.session.setActiveToolsByName(cached.session.getActiveToolNames());
     }
+    const local = result.skills.map(({ root, ...skill }) => skill);
+    const packaged = packageSkills().filter(s => !s.disableModelInvocation)
+      .map(s => ({ name: s.name, description: s.description, source: 'plugin' }));
     return {
       changed,
-      skills: result.skills.map(({ root, ...skill }) => skill),
-      catalog: result.catalog ?? result.skills.map(({ root, ...skill }) => skill),
+      skills: [...local, ...packaged],
+      catalog: [...(result.catalog ?? local), ...packaged],
+      pluginCommands: pluginCommands(),
       diagnostics: result.diagnostics ?? [],
     };
   };
@@ -400,7 +412,7 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
           commands: fullAccess || execution!.commands,
         },
         fullAccess || localExecution,
-        skillBindings.filter(s => s.mode !== 'off' && !s.issue && !s.archived).map(s => s.root),
+        skillRoots,
       ),
     );
     // Delegated assistants retain project-scoped, read-only tools in every mode.
@@ -517,15 +529,15 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
     if ((!forge && tools[i].name==='install_forged_plugin') || (!learner && tools[i].name==='stage_learned_skill')) tools.splice(i,1);
   }
   const manager = managers.get(sessionId)!;
-  const signature = JSON.stringify({ sessionId, cwd, workspace, browserMode, forge, learner, projectTrusted: input.projectTrusted, accessMode: input.accessMode, automation: input.automation, capabilities: input.capabilities, execution, provider, extraProviders: input.extraProviders, proxyBaseUrl: input.proxyBaseUrl, proxyToken: input.proxyToken, model: input.model, skills: input.skills });
-  if (skillBindings.length && !tools.some(tool => tool.name === 'read')) {
+  const signature = JSON.stringify({ sessionId, cwd, workspace, browserMode, forge, learner, projectTrusted: input.projectTrusted, accessMode: input.accessMode, automation: input.automation, capabilities: input.capabilities, execution, provider, extraProviders: input.extraProviders, proxyBaseUrl: input.proxyBaseUrl, proxyToken: input.proxyToken, model: input.model, skills: input.skills, hasPackageSkills: input.hasPackageSkills });
+  if ((skillBindings.length || input.hasPackageSkills) && !tools.some(tool => tool.name === 'read')) {
     const read = createReadTool(cwd, { autoResizeImages: false });
     tools.push({ ...read, execute: async (id, args, signal, update) => {
       const path = resolve(cwd, String((args as any).path));
-      const skill = skillBindings.find(skill => canonicalPath(path).startsWith(canonicalPath(skill.root) + sep));
-      if (!skill)
+      const root = skillRoots().find(dir => canonicalPath(path).startsWith(canonicalPath(dir) + sep));
+      if (!root)
         throw new Error('Local file tools are disabled; only approved skill files may be read');
-      return read.execute(id, { ...(args as any), path: await workspacePath(skill.root, path) }, signal, update);
+      return read.execute(id, { ...(args as any), path: await workspacePath(root, path) }, signal, update);
     } });
   }
   const beforeToolCall: PolicyState['beforeToolCall'] = async event => {
@@ -606,7 +618,17 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
   cached.bridge.setScope({ sessionId, runId });
   const session = cached.session;
   const agent = session.agent;
-  cached.policy.scope = workspace || localExecution ? { root: cwd, unrestricted: fullAccess, skillRoots: () => skillBindings.filter(s => s.mode !== 'off' && !s.issue && !s.archived).map(s => s.root) } : undefined;
+  cached.policy.scope = workspace || localExecution ? { root: cwd, unrestricted: fullAccess, skillRoots } : undefined;
+  const loader = cached.loader;
+  const pluginCommands = () => platformCommands(session, loader).commands
+    .filter(c => c.plugin && c.source !== 'skill')
+    .map(c => '/' + c.name);
+  const commands = pluginCommands();
+  if (commands.length && !unattended) {
+    cached.policy.pluginPrompt = 'Enabled plugin slash commands for the user to type (distinct from skills and callable tools): ' +
+      JSON.stringify(commands.slice(0, 100).map(name => name.slice(0, 100))) +
+      '. When asked what is installed, include these commands and any available skills. Never claim to have run a command just by mentioning it.';
+  }
   cached.policy.onContext = messages => { requestUsage = estimateRequestUsage(messages, usageModel, document.contextUsage); publishUsage(requestUsage); };
   cached.policy.afterToolResult = async name => {
     if (execution && ['bash', 'powershell', 'write', 'edit'].includes(name)) {
@@ -853,8 +875,12 @@ async function run(input: Record<string, unknown>, document: SessionDocument): P
   });
   emit('run.started', {}, sessionId, runId);
   try {
-    const explicit = /^\/skill:([a-z0-9-]+)/.exec(String(input.message));
-    if (explicit) { const skill = skillBindings.find(skill => skill.name === explicit[1] && skill.mode !== 'off'); if (!skill) throw new Error('Skill is unavailable or disabled'); await activateSkill(skill); }
+    const explicit = /^\/skill:(\S+)/.exec(String(input.message));
+    if (explicit) {
+      const skill = skillBindings.find(s => s.name === explicit[1] && s.mode !== 'off' && !s.issue && !s.archived);
+      if (skill) await activateSkill(skill);
+      else if (!packageSkills().some(s => s.name === explicit[1])) throw new Error('Skill is unavailable or disabled');
+    }
     const attachments = Array.isArray(input.attachments)
       ? (input.attachments as {
           id: string;

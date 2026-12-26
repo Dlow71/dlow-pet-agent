@@ -307,7 +307,7 @@ export interface ExtensionUiView {
   queue?: { steering: string[]; followUp: string[] };
 }
 export interface ProjectTrustRequest { id: string; root: string; resources: string[] }
-export interface RuntimeCommandView { name: string; description: string; source: 'extension' | 'prompt' | 'skill' }
+export interface RuntimeCommandView { plugin?: boolean; name: string; description: string; source: 'extension' | 'prompt' | 'skill' }
 export interface McpServerStatusView {
   name: string; state: string; exposure: 'direct' | 'deferred' | 'codemode' | 'hidden';
   toolCount: number; tools: string[]; error?: string; scope?: string;
