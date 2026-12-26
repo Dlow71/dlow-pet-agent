@@ -1,3 +1,4 @@
+import { browserCache } from './build-storage';
 import { createRequire } from 'node:module';
 import { existsSync, constants } from 'node:fs';
 import { cp, mkdir, writeFile, readdir, readlink, rm } from 'node:fs/promises';
@@ -8,9 +9,8 @@ const root = resolve(import.meta.dir, '..');
 const require = createRequire(resolve(root, 'packages/capabilities/package.json'));
 const packageFile = require.resolve('playwright-core/package.json');
 const packageRoot = dirname(packageFile);
-const cache = resolve(root, '.local/browser-cache');
+const cache = browserCache(root);
 const output = resolve(root, 'apps/desktop/resources');
-await mkdir(cache, { recursive: true });
 const environment = {
   ...process.env,
   PLAYWRIGHT_BROWSERS_PATH: cache,
@@ -23,7 +23,11 @@ const locate = () =>
     { env: environment, encoding: 'utf8' },
   ).trim();
 let executable = locate();
-if (!existsSync(executable)) {
+// A complete pinned runtime in the checkout is sufficient for development
+// when a separate build cache is unplugged or was cleaned after packaging.
+const bundled = resolve(output, 'browser-runtime', relative(cache, executable));
+if (!existsSync(executable) && !existsSync(bundled)) {
+  await mkdir(cache, { recursive: true });
   console.log('Preparing the pinned Chromium runtime for the self-contained application…');
   execFileSync('node', [join(packageRoot, 'cli.js'), 'install', '--no-shell', 'chromium'], {
     env: environment,
@@ -31,7 +35,7 @@ if (!existsSync(executable)) {
   });
   executable = locate();
 }
-if (!existsSync(executable))
+if (!existsSync(executable) && !existsSync(bundled))
   throw new Error(
     'The pinned Chromium runtime is missing; a complete application cannot be built.',
   );
