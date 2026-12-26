@@ -1,3 +1,4 @@
+import { reviewImage } from './office-excerpts';
 import { OfficeDesk } from './office';
 import { reviewRequest } from '../../../packages/contracts/src/office';
 import { ModelProxy, runtimeModelInput } from './model-proxy';
@@ -70,6 +71,7 @@ export const HOST_COMMANDS = new Set([
   'account_logout',
   'provider_usage',
   'preview_asset',
+  'resolve_file_reference',
   'upload_asset',
   'export_asset',
   'get_transcript',
@@ -106,7 +108,7 @@ export const HOST_COMMANDS = new Set([
 export interface NativeActions {
   confirmComputer?(language: 'zh' | 'en', signal: AbortSignal): Promise<boolean>;
   browser?: import('./agent-browser').AgentBrowser;
-  choose(kind: 'workspace' | 'files' | 'office' | 'skill-folder' | 'skill-zip'): Promise<string[]>;
+  choose(kind: 'workspace' | 'files' | 'office' | 'feedback' | 'skill-folder' | 'skill-zip'): Promise<string[]>;
   openPath(path: string): Promise<void>;
   savePath(name: string): Promise<string | null>;
   dispatch(name: string, args: any, owner?: number): Promise<any>;
@@ -616,6 +618,9 @@ export class Host extends EventEmitter {
       }
       case 'check_capability':
         this.capability(args.capability);
+        if (args.workspaceId !== undefined) {
+          assert(this.store.workspace(run.sessionId)?.id === args.workspaceId, 'Workspace changed');
+        }
         return { allowed: true };
       case 'request_approval': {
         this.capability(args.capability);
@@ -657,6 +662,8 @@ export class Host extends EventEmitter {
           'artifact',
           decode(args.dataBase64),
           text(request.operationId, 200, 'Operation ID'),
+          null,
+          this.office.origin(run.sessionId, args.name, args.origin),
         );
       case 'browser_execute':
       case 'browser_download': {
@@ -802,7 +809,9 @@ export class Host extends EventEmitter {
           this.changed();
           return asset;
         }
-        return await this.office.run(session, args);
+        const result = await this.office.run(session, args);
+        if (args.action === 'excerpt') this.changed();
+        return result;
       } finally {
         this.pendingChanges--;
       }
@@ -943,7 +952,7 @@ export class Host extends EventEmitter {
         name === 'choose_workspace'
           ? 'workspace'
           : name === 'choose_files'
-            ? args.kind === 'office' ? 'office' : 'files'
+            ? args.kind === 'office' || args.kind === 'feedback' ? args.kind : 'files'
             : args.kind === 'folder'
               ? 'skill-folder'
               : 'skill-zip',
@@ -1199,6 +1208,18 @@ export class Host extends EventEmitter {
           case 'open_asset':
             await this.native.openPath(this.vault.path(args.id));
             return;
+          case 'resolve_file_reference': {
+            // Resolve only the identity. Opening a document still goes through
+            // the normal file checks and the host's current workspace binding.
+            const sessionId = id(args.sessionId);
+            if (sessionId !== this.store.get('activeSessionId')) return null;
+            const workspace = this.store.workspace(sessionId);
+            if (args.source?.assetId) {
+              const { extractedText: _text, ...asset } = this.vault.get(args.source.assetId);
+              return asset.sessionId === sessionId ? { asset, workspace } : null;
+            }
+            return workspace && workspace.id === args.source?.workspaceId ? { workspace } : null;
+          }
           case 'preview_asset': {
             const a = this.vault.get(args.id),
               value = this.vault.read(args.id, a.sessionId),
@@ -1373,9 +1394,23 @@ export class Host extends EventEmitter {
       }));
     const ids = a.attachmentIds ?? [];
     assert(Array.isArray(ids) && ids.length <= 4, 'Attach at most four files');
-    const attachments = ids.map((asset: string) => this.vault.read(asset, sessionId).asset);
+    const local = a.layoutOnlyIds ?? [];
     assert(
-      settings.provider.vision || attachments.every((a: any) => !mime(a.extension)),
+      Array.isArray(local) && local.length <= ids.length && local.every((key) => ids.includes(key)),
+      'Choose an attached image for local layout',
+    );
+    if (local.length) this.capability('office');
+    const attachments = ids.map((key: string) => {
+      const asset = this.vault.read(key, sessionId).asset;
+      if (!local.includes(key)) return asset;
+      assert(
+        ['png', 'jpg', 'jpeg'].includes(asset.extension),
+        'Use a PNG or JPEG attachment for local layout',
+      );
+      return { ...asset, layoutOnly: true };
+    });
+    assert(
+      settings.provider.vision || attachments.every((a: any) => a.layoutOnly || !mime(a.extension)),
       'Enable image input for a vision-capable model before sending images',
     );
     await this.skills.refresh(settings, workspace);
@@ -1441,6 +1476,14 @@ export class Host extends EventEmitter {
     const settings = this.settings.get(),
       provider = settings.provider;
     assert(provider.enabled !== false, 'Enable this provider first');
+    for (const passage of input.passages) {
+      if (!passage.image) continue;
+      assert(
+        provider.vision,
+        'Enable image input for a vision-capable model in Settings before sending images',
+      );
+      reviewImage(passage.image);
+    }
     const task = { id: id(args.id), session, cancelled: false, owner };
     this.review = task;
     try {

@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { ensureTool } from './bundled-code-tools';
 
 export interface Workspace {
+  id?: string;
   root: string;
   name: string;
   commands: boolean;
@@ -126,6 +127,45 @@ export async function workspaceFiles(root: string, path = '.') {
       directory: entry.isDirectory(),
       symlink: entry.isSymbolicLink(),
     }));
+}
+
+export async function readProjectDocument(root: string, path: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (
+    typeof path !== 'string' ||
+    path.length > 4096 ||
+    !/\.(docx|xlsx|pptx|pdf|txt|md|csv|json)$/i.test(path) ||
+    path
+      .split('/')
+      .some((p) => !p || p.startsWith('.') || p.startsWith('~$') || /[\\:\x00-\x1f]/.test(p))
+  ) {
+    throw new Error('Choose an Office, PDF or text file within the selected project');
+  }
+  const absolute = await workspacePath(root, path);
+  if (absolute !== resolve(await realpath(root), path) || !(await lstat(absolute)).isFile())
+    throw new Error('Choose a regular project document');
+  const file = await open(absolute, 'r');
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size < 1 || info.size > 24 * 1024 * 1024)
+      throw new Error('Select a file up to 24 MiB');
+    const bytes = await file.readFile({ signal });
+    const end = await file.stat();
+    const current = await lstat(absolute);
+    if (
+      bytes.length !== info.size ||
+      end.size !== info.size ||
+      end.mtimeMs !== info.mtimeMs ||
+      !current.isFile() ||
+      current.ino !== info.ino ||
+      current.dev !== info.dev ||
+      (await workspacePath(root, path)) !== absolute
+    )
+      throw new Error('File changed on disk');
+    return bytes;
+  } finally {
+    await file.close();
+  }
 }
 
 export async function readWorkspaceFile(root: string, path: string) {

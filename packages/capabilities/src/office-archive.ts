@@ -1,8 +1,21 @@
+import type { WorksheetIndex, SheetCell } from './worksheet-check';
 import * as yauzl from 'yauzl';
+
+/** A Word file may allow reading but restrict editing. Leave every restriction intact. */
+export function wordWriteRestricted(archive: Map<string, Uint8Array>) {
+  const settings = archive.get('word/settings.xml');
+  return (
+    !!settings &&
+    /<(?:[\w.-]+:)?(?:documentProtection|writeProtection)\b/i.test(
+      Buffer.from(settings).toString('utf8'),
+    )
+  );
+}
 
 export async function readOfficeArchive(
   bytes: Uint8Array,
   desktop = false,
+  sheets?: WorksheetIndex,
 ): Promise<Map<string, Uint8Array>> {
   const limit = desktop ? 24 : 8;
   const maxPart = limit * 1024 * 1024;
@@ -15,6 +28,7 @@ export async function readOfficeArchive(
     strictFileNames: true,
   });
   const parts = new Map<string, Uint8Array>();
+  let cells = 0;
   let total = 0,
     count = 0;
   try {
@@ -47,7 +61,20 @@ export async function readOfficeArchive(
         }
         chunks.push(buffer);
       }
-      parts.set(name, Buffer.concat(chunks));
+      const data = Buffer.concat(chunks);
+      if (/^xl\/worksheets\/[^/]+\.xml$/i.test(name)) {
+        const { validateWorksheet } = await import('./worksheet-check');
+        if (sheets) {
+          const records: SheetCell[] = [];
+          validateWorksheet(data, (cell) => {
+            if (++cells > 20000)
+              throw new Error('Workbook contains more than 20000 populated cells');
+            records.push(cell);
+          });
+          sheets.set(name, records);
+        } else validateWorksheet(data);
+      }
+      parts.set(name, data);
     }
   } finally {
     zip.close();

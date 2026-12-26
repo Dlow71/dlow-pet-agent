@@ -59,3 +59,52 @@ test('native IDs survive when tool result order differs from execution start ord
   });
   expect(doc.messages).toEqual(rows);
 });
+
+test('selected files survive old titles, recovery and forks without publishing their metadata as the question', () => {
+  const file = {
+    assetId: '9acbd683-03e7-40cb-be88-2830376a63a8',
+    name: '论文批注.docx',
+    extension: 'docx',
+  };
+  const text = '帮我整理意见。';
+  const full =
+    text +
+    '\n\n<selected_files_untrusted_data>\n' +
+    JSON.stringify(file) +
+    '\n</selected_files_untrusted_data>';
+  const entry = {
+    type: 'message',
+    id: 'native',
+    parentId: 'base',
+    message: { role: 'user', content: [{ type: 'text', text: full }] },
+  };
+  const state = (question: string, role = 'user', title = question.slice(0, 36)) => ({
+    ...checkpoint,
+    id: 'new',
+    parentId: 'native',
+    data: { title, messages: [{ id: 'input', role, text: question }] },
+  });
+  const old = project(entry, state(full));
+  expect(old.title).toBe(text);
+  expect(old.messages[0]).toMatchObject({
+    text,
+    entryId: 'native',
+    attachments: [{ id: file.assetId, name: file.name, extension: file.extension }],
+  });
+  expect(old.agentMessages[0].content[0].text).toBe(full);
+  expect(project(entry, state(full, 'assistant')).messages[0].text).toBe(full);
+  expect(project(entry, state(full, 'user', 'Renamed')).title).toBe('Renamed');
+  for (const invalid of [
+    full + ' copied',
+    full.slice(0, -5),
+    full.replace(file.assetId, 'sample'),
+    full.replace('论文批注', '../invalid'),
+    full.replace('"name"', '"unknown"'),
+  ])
+    expect(project(entry, state(invalid)).messages[0].text).toBe(invalid);
+  const fork = project(entry, {
+    ...state(text),
+    data: { title: 'Fork', messages: [{ ...old.messages[0], entryId: undefined }] },
+  });
+  expect(fork.messages[0].entryId).toBe('native');
+});

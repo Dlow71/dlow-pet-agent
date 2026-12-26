@@ -65,6 +65,22 @@ export class Store {
       UPDATE automations SET last_status='interrupted',last_error='Application stopped during automation' WHERE last_status='running';
       CREATE TABLE IF NOT EXISTS office_versions(id TEXT PRIMARY KEY,owner TEXT NOT NULL,source TEXT NOT NULL,created INTEGER NOT NULL,kind TEXT NOT NULL,base TEXT NOT NULL,checksum TEXT NOT NULL,data BLOB NOT NULL);
       CREATE INDEX IF NOT EXISTS office_by_source ON office_versions(owner,source);
+      CREATE TABLE IF NOT EXISTS office_source_pins(
+        asset_id TEXT UNIQUE REFERENCES assets(id) ON DELETE CASCADE,
+        workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+        relative_path TEXT,
+        UNIQUE(workspace_id,relative_path),
+        CHECK ((asset_id IS NOT NULL AND workspace_id IS NULL AND relative_path IS NULL)
+          OR (asset_id IS NULL AND workspace_id IS NOT NULL AND relative_path IS NOT NULL))
+      );
+      CREATE TABLE IF NOT EXISTS office_origins(
+        output_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+        asset_id TEXT REFERENCES assets(id) ON DELETE CASCADE,
+        workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+        relative_path TEXT, checksum TEXT NOT NULL,
+        CHECK ((asset_id IS NOT NULL AND workspace_id IS NULL AND relative_path IS NULL)
+          OR (asset_id IS NULL AND workspace_id IS NOT NULL AND relative_path IS NOT NULL))
+      );
       PRAGMA user_version=5; COMMIT;`);
     if (this.get('workspace_catalog_version') !== '1')
       this.transaction(() => {
@@ -217,6 +233,7 @@ export class Store {
       this.run('DELETE FROM session_workspaces WHERE workspace_id=?', workspace);
       this.run('DELETE FROM office_versions WHERE owner=?', workspace);
       this.run('DELETE FROM settings WHERE key=?', 'office-note:' + workspace);
+      this.run('DELETE FROM settings WHERE key GLOB ?', 'office-feedback:' + workspace + ':*');
       this.run('DELETE FROM workspaces WHERE id=?', workspace);
     });
   }
@@ -375,6 +392,7 @@ export class Store {
         this.run('DELETE FROM settings WHERE key=?', `workspace:${session}`);
         this.run('DELETE FROM office_versions WHERE owner=?', session);
         this.run('DELETE FROM settings WHERE key=?', 'office-note:' + session);
+        this.run('DELETE FROM settings WHERE key GLOB ?', 'office-feedback:' + session + ':*');
         this.replaceActive(session);
       });
     } catch (e) {

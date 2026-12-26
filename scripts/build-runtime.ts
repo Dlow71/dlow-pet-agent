@@ -13,6 +13,14 @@ const lite = process.env.WAVEN_LITE === '1';
 if (!lite) await import('./prepare-browser');
 await import('./prepare-code-tools');
 await import('./prepare-runtime-dependencies');
+// The bundled XLSX module resolves the non-rendering core relative to its
+// own runtime chunk. Keep the UI, fonts and full graphics core out of Pi.
+const sheetCore = 'xlsx_wasm_lean_bg.wasm';
+await mkdir(resolve(output, 'generated'), { recursive: true });
+await copyFile(
+  resolve(root, 'packages/capabilities/node_modules/@betteroffice/xlsx/dist/generated', sheetCore),
+  resolve(output, 'generated', sheetCore),
+);
 if (process.platform === 'darwin' || process.platform === 'win32') {
   await build({
     entryPoints: [resolve(root, process.platform === 'win32'

@@ -120,6 +120,10 @@ export interface Settings {
   capabilities: CapabilitySettings;
 }
 
+export type MessageFile = Pick<Asset, 'id' | 'name' | 'extension'> & {
+  /** Attach its identity for local document layout without adding image content to this turn. */
+  layoutOnly?:true;
+};
 export interface ChatMessage {
   id: string;
   /** Native Pi message entry, resolved by Runtime; never a renderer-generated UUID. */
@@ -128,6 +132,7 @@ export interface ChatMessage {
   text: string;
   createdAt: number;
   status?: 'streaming' | 'committed' | 'failed';
+  attachments?: MessageFile[];
   /** Runtime-owned execution metadata. Absent on older transcripts. */
   tool?: {
     callId: string;
@@ -137,6 +142,7 @@ export interface ChatMessage {
     category?: 'coding' | 'office' | 'browser' | 'canvas' | 'mcp' | 'codemode' | 'subagent' | 'extension' | 'builtin';
     source?: string;
     script?: string;
+    document?: import('./office').OfficeLink;
     startedAt?: number;
     completedAt?: number;
     durationMs?: number;
@@ -153,6 +159,7 @@ export interface Asset {
   size: number;
   createdAt: number;
   extractedText?: string;
+  hasOriginal?: boolean;
 }
 
 export interface Approval {

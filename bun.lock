@@ -95,6 +95,7 @@
       "name": "@dlow-pet/capabilities",
       "version": "0.3.0",
       "dependencies": {
+        "@betteroffice/xlsx": "0.7.1",
         "@dlow-pet/contracts": "workspace:*",
         "@earendil-works/pi-agent-core": "1.6.1",
         "@modelcontextprotocol/sdk": "1.32.1",
@@ -102,8 +103,11 @@
         "docx": "^9.16.1",
         "exceljs": "^4.4.0",
         "fflate": "^0.8.3",
+        "image-size": "1.2.1",
         "playwright-core": "1.65.1",
         "pptxgenjs": "^4.0.1",
+        "saxes": "5.0.1",
+        "unpdf": "3.1.0",
         "yauzl": "^3.4.0",
       },
       "devDependencies": {

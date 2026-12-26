@@ -1525,3 +1525,312 @@ test('session overview retains workspace and automation associations with a cons
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+test('Word restrictions allow reading marks without granting writeback or export access', async () => {
+  const { reviewedWord } = await import('../packages/capabilities/test/review-documents');
+  const original = await reviewedWord('protected');
+  const root = directory();
+  const project = join(root, 'restricted-review');
+  mkdirSync(project);
+  const file = join(project, 'restricted.docx');
+  writeFileSync(file, original);
+  const host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    const workspace = host.store.registerWorkspace(project, 'Research');
+    const sessionId = host.store.beginDraft(workspace.id);
+    const call = (action: string, data = {}) =>
+      host.command('office_action', {
+        action,
+        sessionId,
+        source: { workspaceId: workspace.id, path: 'restricted.docx' },
+        ...data,
+      });
+    const { base, versions, reviewOnly } = await call('open');
+    assert.equal(reviewOnly, true);
+    assert.deepEqual(versions, []);
+    assert.equal((await call('reference')).reviewOnly, true);
+    for (const action of ['checkpoint', 'export', 'replace']) {
+      await assert.rejects(call(action, { bytes: original, base, head: null }), /read-only/);
+    }
+    await assert.rejects(
+      call('replace', { bytes: await reviewedWord(), base, head: null }),
+      /read-only/,
+    );
+    assert.deepEqual(readFileSync(file), Buffer.from(original));
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test('PDF feedback stays read-only and progress is private to its project or attachment', async () => {
+  const root = directory();
+  const project = join(root, 'files-for-review');
+  mkdirSync(project);
+  const file = join(project, 'mentor.pdf');
+  const bytes = Buffer.from('%PDF-1.7\n% Document header fixture');
+  writeFileSync(file, bytes);
+  const host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    const workspace = host.store.registerWorkspace(project, 'Drafts');
+    const sessionId = host.store.beginDraft(workspace.id);
+    const projectSource = { workspaceId: workspace.id, path: 'mentor.pdf' };
+    const call = (action: string, data = {}) =>
+      host.command('office_action', {
+        action,
+        sessionId,
+        source: projectSource,
+        ...data,
+      });
+    await assert.rejects(
+      host.command('upload_asset', {
+        sessionId,
+        name: 'bad.pdf',
+        dataBase64: Buffer.from('not a pdf').toString('base64'),
+      }),
+      /Invalid PDF/,
+    );
+    const asset = await host.command('upload_asset', {
+      sessionId,
+      name: 'mentor.pdf',
+      dataBase64: bytes.toString('base64'),
+    });
+    const source = { assetId: asset.id };
+    const resolveLink = (source: object, session = sessionId) =>
+      host.command('resolve_file_reference', { sessionId: session, source });
+    assert.equal((await resolveLink(source)).asset.id, asset.id);
+    assert.equal((await resolveLink(projectSource)).workspace.id, workspace.id);
+    assert.equal(await resolveLink({ ...projectSource, workspaceId: uuid() }), null);
+    const { base, versions } = await call('open');
+    assert.deepEqual(versions, []);
+    const mark = 'a'.repeat(64);
+    const input = { base, mark, done: true };
+    await assert.rejects(call('replace', { bytes, base, head: null }), /Unsupported file type/);
+    await assert.rejects(call('checkpoint', { bytes, base, head: null }), /Unsupported file type/);
+    await assert.rejects(
+      call('mark_feedback', { ...input, mark: 'a reviewer comment' }),
+      /Invalid feedback status/,
+    );
+    await assert.rejects(call('mark_feedback', { ...input, base: '0'.repeat(64) }), /File changed/);
+    assert.deepEqual(await call('mark_feedback', input), [mark]);
+    assert.deepEqual(await call('mark_feedback', input), [mark]);
+    assert.deepEqual(await call('feedback_progress', { source }), []);
+    assert.deepEqual(await call('mark_feedback', { ...input, source }), [mark]);
+    assert.deepEqual(await call('mark_feedback', { ...input, done: false }), []);
+    assert.deepEqual(await call('feedback_progress', { source }), [mark]);
+    assert.deepEqual(readFileSync(file), bytes);
+    const settings = host.store.all(
+      "SELECT key,value FROM settings WHERE key GLOB 'office-feedback:*'",
+    );
+    assert.equal(settings.length, 2);
+    assert(!JSON.stringify(settings).includes('mentor.pdf'));
+    host.store.materialize(sessionId);
+    const other = host.store.beginDraft(workspace.id);
+    assert.equal(await resolveLink(source), null);
+    assert.equal(await resolveLink(source, other), null);
+    assert.equal((await resolveLink(projectSource, other)).workspace.id, workspace.id);
+    await assert.rejects(call('feedback_progress'), /Conversation changed/);
+    assert.deepEqual(await call('feedback_progress', { sessionId: other }), []);
+    await assert.rejects(call('feedback_progress', { source, sessionId: other }), /unavailable/);
+    host.store.deleteSession(sessionId, (id) => host.vault.path(id));
+    assert.equal(
+      host.store.all("SELECT key FROM settings WHERE key GLOB 'office-feedback:*'").length,
+      1,
+    );
+    host.store.removeWorkspace(workspace.id);
+    assert.equal(
+      host.store.all("SELECT key FROM settings WHERE key GLOB 'office-feedback:*'").length,
+      0,
+    );
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test('office excerpt staging filters local fields, deduplicates per conversation and preserves attachment limits', async () => {
+  const root = directory(),
+    project = join(root, 'private-folder-name');
+  mkdirSync(project);
+  const host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    const workspace = host.store.registerWorkspace(project, 'Drafts');
+    let sessionId = host.store.beginDraft(workspace.id);
+    const passage = {
+      label: 'Survey!C3',
+      text: '=SUM(A3:B3)',
+      display: '150',
+      editable: true,
+      draft: 'unapproved draft',
+      key: 'local-only-key',
+    };
+    const stage = (args = {}) =>
+      host.command('office_action', {
+        action: 'excerpt',
+        sessionId,
+        source: { workspaceId: workspace.id, path: 'inputs/data.xlsx' },
+        workspaceId: workspace.id,
+        language: 'en',
+        passages: [passage],
+        ...args,
+      });
+    const [a] = await stage();
+    assert.equal(a.sessionId, sessionId);
+    assert.equal(a.kind, 'attachment');
+    const text = readFileSync(host.vault.path(a.id), 'utf8');
+    for (const keep of ['=SUM(A3:B3)', 'data.xlsx', 'Survey!C3', '150'])
+      assert(text.includes(keep));
+    for (const hidden of [
+      workspace.id,
+      'private-folder-name',
+      'inputs/',
+      passage.draft,
+      passage.key,
+    ])
+      assert(!text.includes(hidden));
+    assert.equal((await stage({ attached: [a.id] }))[0].id, a.id);
+    const ids = [
+      a.id,
+      ...[1, 2, 3].map(
+        (i) => host.vault.create(sessionId, i + '.txt', 'attachment', Buffer.from('old')).id,
+      ),
+    ];
+    assert.equal((await stage({ attached: ids }))[0].id, a.id);
+    await assert.rejects(
+      stage({ passages: [{ ...passage, text: 'new' }], attached: ids }),
+      /four attachments/,
+    );
+    await assert.rejects(stage({ passages: [{ ...passage, image: '/9j/' }] }), /Invalid review/);
+    await assert.rejects(stage({ workspaceId: uuid() }), /Workspace changed/);
+    assert.equal(host.vault.list().length, 4);
+    host.store.materialize(sessionId);
+    sessionId = host.store.beginDraft(workspace.id);
+    await assert.rejects(stage({ attached: [a.id] }), /Conversation changed/);
+    const [other] = await stage();
+    assert.notEqual(other.id, a.id);
+    assert.equal(other.sessionId, sessionId);
+    assert(!host.runtime.child);
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test('Office output comparisons are bound to the exact project revision or same-session attachment', async () => {
+  const { reviewedWord } = await import('../packages/capabilities/test/review-documents');
+  const { hash } = await import('../apps/desktop/electron/util');
+  const dir = directory(),
+    project = join(dir, 'origin-project');
+  mkdirSync(project);
+  const file = join(project, 'mentor.docx'),
+    bytes = Buffer.from(await reviewedWord()),
+    checksum = hash(bytes);
+  writeFileSync(file, bytes);
+  const host = new Host(dir, resources, 'test', native, new Credentials(dir, secrets().store));
+  try {
+    const workspace = host.store.registerWorkspace(project, 'Research');
+    const sessionId = host.store.beginDraft(workspace.id);
+    host.store.materialize(sessionId);
+    const attachment = host.vault.create(sessionId, 'paper.docx', 'attachment', bytes);
+    const runId = uuid();
+    host.run = { id: runId, sessionId, status: 'running' };
+    const create = (source: object, digest = checksum) =>
+      host.tool({
+        name: 'create_artifact',
+        runId,
+        sessionId,
+        operationId: uuid(),
+        args: {
+          name: 'copy.docx',
+          dataBase64: bytes.toString('base64'),
+          origin: { source, checksum: digest },
+        },
+      });
+    await assert.rejects(
+      create({ assetId: attachment.id }, '0'.repeat(64)),
+      /Invalid comparison source/,
+    );
+    await assert.rejects(
+      create({ workspaceId: workspace.id, path: '../paper.docx' }),
+      /Unsupported project file/,
+    );
+    const first = await create({ assetId: attachment.id });
+    const second = await create({ workspaceId: workspace.id, path: 'mentor.docx' });
+    assert(first.hasOriginal && second.hasOriginal);
+    assert(host.vault.list().filter((a) => a.hasOriginal).length === 2);
+    const read = (assetId: string, action = 'origin', sid = sessionId) =>
+      host.command('office_action', { sessionId: sid, source: { assetId }, action });
+    assert.equal((await read(first.id, 'open')).hasOriginal, true);
+    assert.deepEqual(Buffer.from((await read(second.id)).bytes), bytes);
+    assert.equal((await read(first.id)).name, 'paper.docx');
+    const external = Buffer.from(await reviewedWord('protected'));
+    writeFileSync(file, external);
+    await assert.rejects(read(second.id), /source file changed/);
+    assert.deepEqual(Buffer.from((await read(first.id)).bytes), bytes);
+    host.run = null;
+    const other = host.store.beginDraft();
+    await assert.rejects(read(first.id, 'origin', other), /File unavailable/);
+    host.store.deleteSession(sessionId, (id) => host.vault.path(id));
+    assert.equal(host.store.all('SELECT * FROM office_origins').length, 0);
+    assert.deepEqual(readFileSync(file), external);
+  } finally {
+    host.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test('pinned sources share only project paths, recheck reads and cascade on owner deletion', async () => {
+  const root = directory(),
+    folder = join(root, 'reading');
+  mkdirSync(folder);
+  const host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  try {
+    const workspaceId = host.store.registerWorkspace(folder, 'Research').id;
+    const first = host.store.beginDraft(workspaceId);
+    host.store.materialize(first);
+    let sessionId = first;
+    const asset = host.vault.create(first, 'thesis.txt', 'attachment', Buffer.from('private'));
+    const file = { workspaceId, path: 'thesis.txt' },
+      attachment = { assetId: asset.id };
+    writeFileSync(join(folder, file.path), 'project only');
+    const call = (action: string, data = {}) =>
+      host.command('office_action', { sessionId, workspaceId, action, ...data });
+    const pin = (source: object, pinned = true) => call('pin_source', { source, pinned });
+    assert.deepEqual(await call('source_pins'), []);
+    await pin(file);
+    await pin(attachment);
+    assert.deepEqual(await pin(attachment), [
+      { name: file.path, source: attachment },
+      { name: file.path, source: file },
+    ]);
+    await assert.rejects(pin({ workspaceId, path: '../thesis.txt' }), /Unsupported project/);
+    await assert.rejects(pin({ workspaceId: uuid(), path: file.path }), /Workspace changed/);
+    await assert.rejects(call('source_pins', { workspaceId: uuid() }), /Workspace changed/);
+    sessionId = host.store.beginDraft(workspaceId);
+    await assert.rejects(call('source_pins', { sessionId: first }), /Conversation changed/);
+    assert.deepEqual(await call('source_pins'), [{ name: file.path, source: file }]);
+    await assert.rejects(pin(attachment, false), /File unavailable/);
+    const fromDisk = async () => Buffer.from((await call('reference', { source: file })).bytes);
+    assert.equal((await fromDisk()).toString(), 'project only');
+    writeFileSync(join(folder, file.path), 'revised');
+    assert.equal((await fromDisk()).toString(), 'revised');
+    rmSync(join(folder, file.path));
+    await assert.rejects(fromDisk());
+    assert.deepEqual(await pin(file, false), []);
+    await assert.rejects(pin(file));
+    for (let i = 0; i <= 12; i++) {
+      const path = 'source-' + i + '.txt';
+      writeFileSync(join(folder, path), 'sample');
+      if (i === 12) await assert.rejects(pin({ workspaceId, path }), /pin limit/);
+      else await pin({ workspaceId, path });
+    }
+    host.store.deleteSession(first, (id) => host.vault.path(id));
+    assert.equal(host.store.all('SELECT * FROM office_source_pins').length, 12);
+    host.store.removeWorkspace(workspaceId);
+    assert.equal(host.store.all('SELECT * FROM office_source_pins').length, 0);
+    assert(!host.runtime.child);
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

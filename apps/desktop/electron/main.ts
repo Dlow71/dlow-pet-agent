@@ -245,6 +245,7 @@ const native: NativeActions = {
                   'docx',
                   'xlsx',
                   'pptx',
+                  'pdf',
                   'png',
                   'jpg',
                   'jpeg',
@@ -254,7 +255,9 @@ const native: NativeActions = {
             ],
           }
         : kind === 'office'
-          ? { filters: [{ name: 'Word · Excel · PowerPoint', extensions: ['docx', 'xlsx', 'pptx'] }] }
+          ? { filters: [{ name: 'Word · Excel · PowerPoint · PDF', extensions: ['docx', 'xlsx', 'pptx', 'pdf'] }] }
+        : kind === 'feedback'
+          ? { filters: [{ name: 'Word · PDF', extensions: ['docx', 'pdf'] }] }
         : kind === 'skill-zip'
           ? { filters: [{ name: 'Skill ZIP', extensions: ['zip'] }] }
           : {}),

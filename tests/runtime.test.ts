@@ -282,6 +282,14 @@ test('compiled runtime sends selected image bytes to vision models without Offic
   expect(requests).toBe(2);
   expect(runtime.tools).toHaveLength(1);
   const saved = projectSessionJsonl(readFileSync(join(data, 'sessions', `${sessionId}.jsonl`), 'utf8'));
+  const questions = saved.messages.filter((m: any) => m.role === 'user');
+  expect(questions.map((m: any) => m.text)).toEqual(['Look at this image', 'Look at this image']);
+  expect(questions[0].attachments).toEqual([
+    { id: 'fixture-image', name: 'clipboard.png', extension: 'png' },
+  ]);
+  expect(questions[1].attachments).toBeUndefined();
+  expect(saved.title).toBe('Look at this image');
+  expect(questions.every((m: any) => m.entryId)).toBe(true);
   expect(
     saved.agentMessages
       .filter((message: any) => message.role === 'user')
@@ -982,3 +990,400 @@ test('a future transcript format is rejected without replacing its original byte
   }))).toContain('requires a newer application');
   expect(readFileSync(path, 'utf8')).toBe(original);
 });
+
+test('bundled Pi reads actual Word and PDF reviewer notes from a project and a selected attachment', async () => {
+  const { reviewedPdf, reviewedWord, noteText, replyText } =
+    await import('../packages/capabilities/test/review-documents');
+  const data = mkdtempSync(join(tmpdir(), 'waven-feedback-runtime-'));
+  const project = mkdtempSync(join(tmpdir(), 'waven-feedback-project-'));
+  const assetId = randomUUID();
+  const pdf = {
+    asset: { id: assetId, extension: 'pdf', name: 'marks.pdf' },
+    dataBase64: Buffer.from(reviewedPdf()).toString('base64'),
+  };
+  const runtime = new RuntimeClient(data, undefined, (message) => {
+    if (message.name === 'check_capability' && message.args.capability === 'office')
+      return { allowed: true };
+    if (message.name === 'read_asset' && message.args.assetId === assetId) return pdf;
+    throw new Error('Unexpected host operation');
+  });
+  cleanups.push(async () => {
+    await runtime.close();
+    rmSync(data, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true });
+  });
+  writeFileSync(join(project, 'draft.docx'), await reviewedWord());
+  const preview = await runtime.request('inspect_file', {
+    dataBase64: pdf.dataBase64,
+    extension: 'pdf',
+  });
+  expect(preview.feedback.total).toBe(5);
+  const calls: any[] = [];
+  const steps = [
+    { name: 'read_feedback', args: { assetId } },
+    { name: 'read_feedback', args: { path: 'draft.docx' } },
+    { name: 'read_file', args: { assetId } },
+  ];
+  const baseUrl = await provider((body, response) => {
+    const step = steps[calls.length];
+    calls.push(body);
+    if (step) {
+      chunk(response, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'feedback-' + calls.length,
+            type: 'function',
+            function: { name: step.name, arguments: JSON.stringify(step.args) },
+          },
+        ],
+      });
+      chunk(response, {}, 'tool_calls');
+    } else {
+      chunk(response, { role: 'assistant', content: 'End of feedback protocol fixture.' });
+      chunk(response, {}, 'stop');
+    }
+    finish(response);
+  });
+  await runtime.request('submit', {
+    sessionId: randomUUID(),
+    requestId: randomUUID(),
+    message: 'Read reviewer notes in marks.pdf and draft.docx.',
+    hostCredential: randomUUID(),
+    baseUrl,
+    model: 'fixture-model',
+    capabilities: { office: true, browser: false },
+    attachments: [pdf.asset],
+    workspace: { id: 'review-demo-project', root: project, name: 'Paper', commands: false },
+  });
+  await runtime.until(
+    () => runtime.events.some((e) => ['run.completed', 'run.failed'].includes(String(e.type))),
+    20000,
+  );
+  expect(
+    runtime.events.filter((e) => ['run.failed', 'tool.failed'].includes(String(e.type))),
+  ).toEqual([]);
+  expect(calls).toHaveLength(4);
+  expect(calls[0].tools.some((tool: any) => tool.function.name === 'read_feedback')).toBe(true);
+  expect(JSON.stringify(calls[0].messages)).not.toContain(noteText);
+  const receipts = calls[3].messages
+    .filter((m: any) => m.role === 'tool')
+    .map((m: any) => JSON.stringify(m.content));
+  expect(receipts).toHaveLength(3);
+  for (const receipt of receipts) {
+    expect(receipt).toContain(noteText);
+    expect(receipt).toContain(replyText);
+    expect(receipt).not.toContain('Hidden note');
+    expect(receipt).not.toContain('dataBase64');
+    expect(receipt).not.toContain('Link text');
+  }
+  expect(receipts[0]).toContain('highlight');
+  expect(receipts[1]).toContain('deletion');
+  expect(receipts[1]).toContain('resolved');
+  expect(receipts[2]).toContain('totalBlocks');
+  const linked = runtime.events
+    .filter((e) => e.type === 'message.committed' && e.payload.message?.tool?.document)
+    .map((e) => e.payload.message.tool.document);
+  expect(linked.some((link) => link.source.assetId === assetId && link.name === 'marks.pdf')).toBe(
+    true,
+  );
+  expect(
+    linked.some(
+      (link) =>
+        link.source.workspaceId === 'review-demo-project' &&
+        link.source.path === 'draft.docx' &&
+        link.version?.length === 24,
+    ),
+  ).toBe(true);
+  expect(JSON.stringify(calls.map((call) => call.messages))).not.toContain('review-demo-project');
+}, 30000);
+
+test('bundled Pi composes approved document tools on demand without sending intermediate records', async () => {
+  const { reviewedWord, noteText, replyText } =
+    await import('../packages/capabilities/test/review-documents');
+  const { createOffice } = await import('../packages/capabilities/src/office');
+  const data = mkdtempSync(join(tmpdir(), 'waven-composition-'));
+  const project = mkdtempSync(join(tmpdir(), 'waven-local-documents-'));
+  const workspaceId = randomUUID(),
+    assetId = randomUUID();
+  const output = join(data, 'check.md');
+  const sheet = { id: randomUUID(), name: 'verified.xlsx', extension: 'xlsx', kind: 'artifact' };
+  const slides = { id: randomUUID(), name: 'verified.pptx', extension: 'pptx', kind: 'artifact' };
+  const operations = new Set<string>();
+  const approvals: string[] = [];
+  const runtime = new RuntimeClient(data, undefined, (message) => {
+    if (message.name === 'check_capability' && message.args.capability === 'office') {
+      if (message.args.workspaceId) approvals.push(message.args.workspaceId);
+      return { allowed: true };
+    }
+    const asset = { id: assetId, extension: 'md', name: 'check.md', kind: 'artifact' };
+    if (message.name === 'create_artifact') {
+      const target = [asset, sheet, slides].find((t) => t.name === message.args.name)!;
+      operations.add(message.args.operationId ?? message.operationId);
+      writeFileSync(join(data, target.name), Buffer.from(message.args.dataBase64, 'base64'), {
+        flag: 'wx',
+      });
+      return target;
+    }
+    if (message.name === 'read_asset') {
+      const target = [asset, sheet, slides].find((t) => t.id === message.args.assetId)!;
+      return {
+        asset: target,
+        dataBase64: readFileSync(join(data, target.name)).toString('base64'),
+      };
+    }
+    throw new Error('Unexpected host operation');
+  });
+  cleanups.push(async () => {
+    await runtime.close();
+    rmSync(data, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true });
+  });
+  writeFileSync(join(project, 'draft.docx'), await reviewedWord());
+  writeFileSync(
+    join(project, 'counts.xlsx'),
+    await createOffice({
+      format: 'xlsx',
+      title: 'Visits',
+      rows: [
+        ['trial', 6000, 7200],
+        ['control', 5400, 5700],
+        ['UNRELATED ROW', 12849, 87355],
+      ],
+    }),
+  );
+  const calls: any[] = [];
+  const steps = [
+    { name: 'load_capability', args: { capability: 'office', compose: true } },
+    {
+      name: 'codemode',
+      args: {
+        code: `
+      const body = await tools.read_file({path:'draft.docx',query:'Student'});
+      if (body.totalBlocks !== 0) throw new Error('Unexpected body match');
+      const notes = await tools.read_feedback({path:'draft.docx',query:'Student'});
+      const data = await tools.read_file({path:'counts.xlsx'});
+      const cells = Object.fromEntries(data.blocks.map(b=>[b.cell, Number(b.value)]));
+      const net = ((cells.C1-cells.B1)-(cells.C2-cells.B2))/6;
+      const copy = await tools.edit_office({path:'counts.xlsx',version:data.version,outputName:'verified.xlsx',
+        cells:[{sheet:'Sheet1',cell:'D1',expression:'=((C1-B1)-(C2-B2))/6'}]});
+      const reread = await tools.read_file({assetId:copy.artifact.id,query:'D1',recalculate:true});
+      if(copy.recalculated!==1||reread.blocks[0].value!==net)throw new Error('Independent calculation differs');
+      const report = String(net)+' visits per month\\n'+notes.items[0].body;
+      const deck=await tools.create_office({format:'pptx',outputName:'verified.pptx',title:'Study review',
+        slides:[{title:'Monthly visits',takeaway:net+' more visits per month',bullets:['Simulated counts'],notes:notes.items[0].body,
+          chart:{kind:'column',labels:['Trial','Control'],series:[{name:'Change',values:[(cells.C1-cells.B1)/6,(cells.C2-cells.B2)/6]}]}}]});
+      const reopened = await tools.read_file({assetId:deck.id,includeNotes:true});
+      const values = reopened.blocks.find(b=>b.kind==='chartSeries').values;
+      if(values[0]-values[1]!==net||!reopened.blocks.some(b=>b.kind==='speakerNote'&&b.text===notes.items[0].body))
+        throw new Error('Slide data or speaker notes differ');
+      const saved = await tools.write_text_file({outputName:'check.md',text:report});
+      const check = await tools.read_file({assetId:saved.id});
+      text({net,matched:notes.items.length,verified:check.text===report,id:saved.id,sheet:copy.artifact.id,slides:deck.id});
+    `,
+      },
+    },
+  ];
+  const baseUrl = await provider((body, response) => {
+    const step = steps[calls.length];
+    calls.push(body);
+    if (step) {
+      chunk(response, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'compose-' + calls.length,
+            type: 'function',
+            function: { name: step.name, arguments: JSON.stringify(step.args) },
+          },
+        ],
+      });
+      chunk(response, {}, 'tool_calls');
+    } else {
+      chunk(response, { role: 'assistant', content: 'End of composition protocol fixture.' });
+      chunk(response, {}, 'stop');
+    }
+    finish(response);
+  });
+  const input = {
+    sessionId: randomUUID(),
+    hostCredential: randomUUID(),
+    baseUrl,
+    model: 'fixture-model',
+    capabilities: { office: true, browser: false, subagents: false },
+    workspace: { id: workspaceId, root: project, name: 'Paper', commands: false },
+  };
+  async function run(message: string) {
+    const before = runtime.events.length;
+    await runtime.request('submit', { ...input, requestId: randomUUID(), message });
+    await runtime.until(
+      () =>
+        runtime.events
+          .slice(before)
+          .some((e) => ['run.completed', 'run.failed'].includes(String(e.type))),
+      20000,
+    );
+    expect(
+      runtime.events
+        .slice(before)
+        .filter((e) => ['run.failed', 'tool.failed'].includes(String(e.type)))
+        .map((e) => String(e.payload?.toolName ?? e.payload?.error ?? e.type)),
+    ).toEqual([]);
+  }
+  await run(
+    'Compare the visit rates and save my check, chart and speaker notes with the student feedback.',
+  );
+  const names = (index: number) => calls[index].tools.map((t: any) => t.function.name);
+  expect(calls.length).toBe(3);
+  expect(names(0)).not.toContain('codemode');
+  expect(names(0)).not.toContain('read_file');
+  expect(names(1)).toContain('codemode');
+  expect(names(1)).toContain('read_file');
+  expect(names(1)).not.toContain('bash');
+  expect(names(1)).not.toContain('powershell');
+  const result = JSON.stringify(
+    calls[2].messages.filter((m: any) => m.role === 'tool').at(-1)?.content,
+  );
+  expect(result).toContain('150');
+  expect(result).toContain('true');
+  expect(result).toContain(assetId);
+  expect(result).toContain(sheet.id);
+  expect(result).toContain(slides.id);
+  expect(operations.size).toBe(3);
+  expect(approvals).toEqual(Array(4).fill(workspaceId));
+  expect(readFileSync(output, 'utf8')).toBe('150 visits per month\n' + noteText);
+  await run('Thanks.');
+  expect(calls.length).toBe(4);
+  expect(names(3)).not.toContain('codemode');
+  expect(names(3)).toContain('read_feedback');
+  for (const secret of [noteText, replyText, 'UNRELATED ROW', '87355', 'dataBase64'])
+    expect(JSON.stringify(calls.map((c) => c.messages))).not.toContain(secret);
+}, 45000);
+
+test('a reused Pi session registers first attachment tools on demand, forgets ephemeral tools and never sends layout-only bytes', async () => {
+  const { createOffice, readOfficeArchive } = await import('../packages/capabilities/src/office');
+  const temp = mkdtempSync(join(tmpdir(), 'waven-layout-'));
+  const image = { id: randomUUID(), name: 'figure.png', extension: 'png', layoutOnly: true };
+  const word = { id: randomUUID(), name: 'paper.docx', extension: 'docx' };
+  const title = 'Trial notes';
+  const doc = await createOffice({
+    format: 'docx',
+    title,
+    blocks: [
+      { kind: 'heading', text: 'Evidence' },
+      { kind: 'paragraph', text: 'Unrelated private body' },
+    ],
+  });
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const calls: any[] = [];
+  const output = join(temp, 'local.docx');
+  const runtime = new RuntimeClient(temp, undefined, (message) => {
+    if (message.name === 'check_capability' && message.args.capability === 'office')
+      return { allowed: true };
+    if (message.name === 'read_asset') {
+      if (message.args.assetId === word.id)
+        return { asset: word, dataBase64: Buffer.from(doc).toString('base64') };
+      if (message.args.assetId === image.id) return { asset: image, dataBase64: png };
+    }
+    if (message.name === 'create_artifact') {
+      writeFileSync(output, Buffer.from(message.args.dataBase64, 'base64'), { flag: 'wx' });
+      return { id: randomUUID(), name: 'local.docx', extension: 'docx' };
+    }
+    throw new Error('Unexpected host call');
+  });
+  cleanups.push(async () => {
+    await runtime.close();
+    rmSync(temp, { recursive: true, force: true });
+  });
+  const steps = [
+    null,
+    { name: 'read_file', args: { assetId: word.id, outline: true } },
+    {
+      name: 'create_office',
+      args: {
+        format: 'docx',
+        outputName: 'local.docx',
+        title: 'Report',
+        blocks: [{ kind: 'image', imageAssetId: image.id }],
+      },
+    },
+    null,
+    null,
+    { name: 'read_file', args: { assetId: word.id, query: 'Evidence' } },
+    null,
+  ];
+  const baseUrl = await provider((body, response) => {
+    const step = steps[calls.length];
+    calls.push(body);
+    if (step) {
+      chunk(response, {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'layout-' + calls.length,
+            type: 'function',
+            function: { name: step.name, arguments: JSON.stringify(step.args) },
+          },
+        ],
+      });
+      chunk(response, {}, 'tool_calls');
+    } else {
+      chunk(response, { role: 'assistant', content: 'End of turn ' + calls.length });
+      chunk(response, {}, 'stop');
+    }
+    finish(response);
+  });
+  const sessionId = randomUUID(),
+    hostCredential = randomUUID();
+  for (const [i, attachments] of [[], [word, image], [], [word]].entries()) {
+    const requestId = randomUUID();
+    await runtime.request('submit', {
+      sessionId,
+      requestId,
+      message: 'Layout test ' + i,
+      hostCredential,
+      baseUrl,
+      model: 'fixture-text-only',
+      capabilities: { office: true, browser: false },
+      provider: { vision: false },
+      attachments,
+    });
+    await runtime.until(
+      () =>
+        runtime.events.some(
+          (e) => e.runId === requestId && ['run.completed', 'run.failed'].includes(e.type),
+        ),
+      20000,
+    );
+  }
+  expect(runtime.events.filter((e) => e.type === 'run.failed' || e.type === 'tool.failed')).toEqual(
+    [],
+  );
+  expect(calls).toHaveLength(7);
+  expect(calls.map((c) => c.tools.some((t: any) => t.function.name === 'read_file'))).toEqual([
+    false,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+  ]);
+  const sent = JSON.stringify(calls.map((c) => c.messages));
+  expect(sent).not.toContain(png);
+  expect(sent).not.toContain('Unrelated private body');
+  expect(sent).toContain('layoutOnly');
+  expect(sent).toContain('Evidence');
+  expect(runtime.tools.filter((t) => t.name === 'read_image_attachment')).toHaveLength(0);
+  const parts = await readOfficeArchive(readFileSync(output));
+  expect(
+    [...parts.entries()].some(
+      ([name, bytes]) =>
+        name.startsWith('word/media/') && Buffer.from(bytes).toString('base64') === png,
+    ),
+  ).toBe(true);
+}, 60000);

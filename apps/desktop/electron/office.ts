@@ -1,3 +1,5 @@
+import { excerptFiles } from './office-excerpts';
+import { feedbackFile } from '../../../packages/contracts/src/feedback';
 import { imageSize } from 'image-size';
 import {
   accessSync,
@@ -17,11 +19,18 @@ import { basename, dirname, extname, join } from 'node:path';
 import {
   officeFormat,
   referenceFile,
+  sourceLimit,
+  type ResearchSource,
   type OfficeSource,
+  type OfficeOrigin,
+  type Passage,
   type DiskIssue,
   type OfficeVersion,
 } from '../../../packages/contracts/src/office';
-import { readOfficeArchive } from '../../../packages/capabilities/src/office-archive';
+import {
+  readOfficeArchive,
+  wordWriteRestricted,
+} from '../../../packages/capabilities/src/office-archive';
 import { openInMacOffice } from './office-owner';
 import type { Store } from './store';
 import type { Vault } from './vault';
@@ -34,11 +43,13 @@ const mainPart = {
   pptx: 'ppt/presentation.xml',
 };
 
-export async function validatePackage(name: string, bytes: Uint8Array) {
+export async function validatePackage(name: string, bytes: Uint8Array, allowReadOnly = false) {
   const format = officeFormat(name);
   assert(format, 'Unsupported file type');
   const archive = await readOfficeArchive(bytes, true);
   assert(archive.has(mainPart[format]) && archive.has('_rels/.rels'), 'Invalid Office package');
+  const restricted = format === 'docx' && wordWriteRestricted(archive);
+  assert(!restricted || allowReadOnly, 'This Word document is restricted to read-only review');
   let embeddedSize = 0,
     pixels = 0;
   for (const [part, data] of archive) {
@@ -72,9 +83,11 @@ export async function validatePackage(name: string, bytes: Uint8Array) {
     if (!/\.(xml|rels)$/i.test(part)) continue;
     const xml = Buffer.from(data.buffer, data.byteOffset, data.length).toString('utf8');
     assert(
-      !/<!DOCTYPE|<!ENTITY|\x00|<(?:\w+:)?(?:documentProtection|writeProtection|sheetProtection|workbookProtection|altChunk)\b/i.test(
+      !/<!DOCTYPE|<!ENTITY|\x00|<(?:[\w.-]+:)?(?:sheetProtection|workbookProtection|altChunk)\b/i.test(
         xml,
-      ),
+      ) &&
+        ((restricted && part === 'word/settings.xml') ||
+          !/<(?:[\w.-]+:)?(?:documentProtection|writeProtection)\b/i.test(xml)),
       'Unsupported active content',
     );
     if (format === 'xlsx' && /^xl\//i.test(part))
@@ -92,6 +105,7 @@ export async function validatePackage(name: string, bytes: Uint8Array) {
         );
     }
   }
+  return restricted;
 }
 
 type Location = { owner: string; key: string; name: string; file: string };
@@ -141,6 +155,52 @@ export class OfficeDesk {
     private savePath: (name: string) => Promise<string | null>,
   ) {}
 
+  origin(session: string, outputName: string, original?: OfficeOrigin): OfficeOrigin | undefined {
+    if (original === undefined) return;
+    assert(
+      original?.source &&
+        typeof original.source === 'object' &&
+        typeof original.checksum === 'string' &&
+        /^[a-f0-9]{64}$/.test(original.checksum),
+      'Invalid comparison source',
+    );
+    const { source, checksum } = original;
+    const location = this.locate(session, source, false);
+    assert(
+      officeFormat(outputName) && officeFormat(outputName) === officeFormat(location.name),
+      'Invalid comparison source',
+    );
+    if ('assetId' in source) {
+      assert(
+        this.store.one('SELECT sha256 FROM assets WHERE id=?', location.key)?.sha256 === checksum,
+        'Invalid comparison source',
+      );
+      return { source: { assetId: location.key }, checksum };
+    }
+    return { source: { workspaceId: location.owner, path: location.key }, checksum };
+  }
+
+  // Store only identifiers, never file contents or an absolute path. An attachment
+  // must not follow its workspace into another conversation.
+  private pins(session: string, workspace?: string): ResearchSource[] {
+    return this.store
+      .all(
+        `SELECT p.asset_id, p.workspace_id, p.relative_path, a.name
+       FROM office_source_pins p LEFT JOIN assets a ON a.id=p.asset_id
+       WHERE p.workspace_id=? OR a.session_id=? ORDER BY p.rowid DESC`,
+        workspace ?? null,
+        session,
+      )
+      .map((row) =>
+        row.asset_id
+          ? { name: row.name, source: { assetId: row.asset_id } }
+          : {
+              name: row.relative_path,
+              source: { workspaceId: row.workspace_id, path: row.relative_path },
+            },
+      );
+  }
+
   private locate(session: string, source: OfficeSource, requireFile = true): Location {
     if ('assetId' in source) {
       const asset = this.vault.get(id(source.assetId));
@@ -187,7 +247,7 @@ export class OfficeDesk {
   }
   private versions({ owner, key }: Location) {
     return this.store.all(
-      'SELECT id,created,kind,base,length(data) AS size FROM office_versions WHERE owner=? AND source=? ORDER BY rowid DESC',
+      'SELECT id,created,kind,base,checksum,length(data) AS size FROM office_versions WHERE owner=? AND source=? ORDER BY rowid DESC',
       owner,
       key,
     ) as OfficeVersion[];
@@ -252,8 +312,15 @@ export class OfficeDesk {
       kind?: string;
       note?: string;
       revision?: string;
+      returnNoteOnConflict?: boolean;
       workspaceId?: string;
       preserveDraft?: boolean;
+      passages?: Passage[];
+      attached?: string[];
+      language?: 'zh' | 'en';
+      pinned?: boolean;
+      mark?: string;
+      done?: boolean;
     },
   ) {
     const active = () => {
@@ -261,20 +328,65 @@ export class OfficeDesk {
       return this.store.workspace(session);
     };
     const workspace = active();
+    if (a.action === 'source_pins' || a.action === 'pin_source') {
+      assert((workspace?.id ?? undefined) === a.workspaceId, 'Workspace changed');
+      if (a.action === 'source_pins') return this.pins(session, workspace?.id);
+      const { source, pinned } = a;
+      assert(
+        source && typeof source === 'object' && typeof pinned === 'boolean',
+        'File unavailable',
+      );
+      const project = !('assetId' in source);
+      // Missing files can always be removed. New pins must pass all normal
+      // location checks. Reading a pin later rechecks the current file.
+      const { owner, key } = this.locate(session, source, pinned);
+      if (pinned) {
+        const sameScope = this.pins(session, workspace?.id).filter((p) =>
+          project ? 'path' in p.source : 'assetId' in p.source,
+        );
+        const exists = sameScope.some(
+          (p) => ('path' in p.source ? p.source.path : p.source.assetId) === key,
+        );
+        if (!exists) {
+          assert(
+            sameScope.length < sourceLimit,
+            project ? 'Project pin limit reached' : 'Attachment pin limit reached',
+          );
+          this.store.run(
+            'INSERT INTO office_source_pins(asset_id,workspace_id,relative_path) VALUES(?,?,?)',
+            project ? null : key,
+            project ? owner : null,
+            project ? key : null,
+          );
+        }
+      } else if (project) {
+        this.store.run(
+          'DELETE FROM office_source_pins WHERE workspace_id=? AND relative_path=?',
+          owner,
+          key,
+        );
+      } else this.store.run('DELETE FROM office_source_pins WHERE asset_id=?', key);
+      return this.pins(session, workspace?.id);
+    }
     if (a.action === 'note' || a.action === 'save_note') {
       assert((workspace?.id ?? undefined) === a.workspaceId, 'Workspace changed');
       const key = 'office-note:' + (workspace?.id ?? session);
       const note = this.store.get(key) ?? '';
-      if (a.action === 'note') return { note, revision: hash(note) };
+      const revision = hash(note);
+      if (a.action === 'note') return { note, revision };
+      if (a.returnNoteOnConflict === true && a.revision !== revision)
+        return { note, revision, conflict: true };
       assert(
-        typeof a.note === 'string' && a.note.length <= 24000 && a.revision === hash(note),
+        typeof a.note === 'string' && a.note.length <= 24000 && a.revision === revision,
         'Note changed or too long',
       );
       this.store.set(key, a.note);
       return { note: a.note, revision: hash(a.note) };
     }
     assert(a.source && typeof a.source === 'object', 'File unavailable');
-    const onDisk = ['open', 'reference', 'replace', 'status'].includes(a.action);
+    const onDisk = ['open', 'reference', 'replace', 'status', 'mark_feedback', 'origin'].includes(
+      a.action,
+    );
     const project = 'workspaceId' in a.source && !('assetId' in a.source);
     try {
       const location = this.locate(session, a.source, onDisk);
@@ -286,6 +398,57 @@ export class OfficeDesk {
           'File changed on disk',
         );
       };
+      if (a.action === 'origin') {
+        assert(!project && officeFormat(name), 'Invalid comparison source');
+        const row = this.store.one('SELECT * FROM office_origins WHERE output_id=?', key);
+        assert(row, 'Comparison source unavailable');
+        const source: OfficeSource = row.asset_id
+          ? { assetId: row.asset_id }
+          : { workspaceId: row.workspace_id, path: row.relative_path };
+        const original = this.locate(session, source);
+        const bytes = this.read(original);
+        assert(
+          hash(bytes) === row.checksum,
+          'The source file changed. Compare with the exact original version.',
+        );
+        assert(officeFormat(original.name) === officeFormat(name), 'Invalid comparison source');
+        await validatePackage(original.name, bytes, true);
+        active();
+        assert(
+          this.locate(session, source).file === original.file &&
+            hash(this.read(original)) === row.checksum,
+          'The source file changed. Compare with the exact original version.',
+        );
+        return { name: original.name, bytes };
+      }
+      if (a.action === 'excerpt') {
+        assert((workspace?.id ?? undefined) === a.workspaceId, 'Workspace changed');
+        return this.vault.stageAttachments(
+          session,
+          excerptFiles(name, a.passages, a.language === 'zh'),
+          a.attached,
+        );
+      }
+      if (a.action === 'feedback_progress' || a.action === 'mark_feedback') {
+        assert(feedbackFile.test(name), 'Unsupported file type');
+        // Store only opaque entry fingerprints. Do not copy feedback, author names or project paths.
+        const setting = 'office-feedback:' + owner + ':' + hash(key);
+        const done = new Set<string>(JSON.parse(this.store.get(setting) ?? '[]'));
+        if (a.action === 'mark_feedback') {
+          assert(
+            typeof a.mark === 'string' &&
+              /^[0-9a-f]{64}$/.test(a.mark) &&
+              typeof a.done === 'boolean',
+            'Invalid feedback status',
+          );
+          assert(hash(this.read(location)) === a.base, 'File changed on disk');
+          if (a.done) done.add(a.mark);
+          else done.delete(a.mark);
+          if (done.size > 4096) done.delete(done.values().next().value!);
+          this.store.set(setting, JSON.stringify([...done]));
+        }
+        return [...done];
+      }
       if (a.action === 'status') {
         assert(project && !!officeFormat(name), 'Unsupported project file');
         const issue = diskIssue(location);
@@ -313,19 +476,28 @@ export class OfficeDesk {
         const bytes = this.read(location);
         const base = hash(bytes);
         if (a.action === 'reference' && a.base === base) return { base, unchanged: true };
-        const checkOwner = project && a.action === 'open';
+        const pdf = /\.pdf$/i.test(name);
+        if (a.action === 'open') assert(pdf || officeFormat(name), 'Unsupported file type');
+        if (pdf) assert(bytes.subarray(0, 1024).includes('%PDF-'), 'Invalid PDF');
+        const checkOwner = project && a.action === 'open' && !pdf;
         const issue = checkOwner ? diskIssue(location) : undefined;
-        const [inUse] = await Promise.all([
+        const [inUse, restricted] = await Promise.all([
           checkOwner && !issue && openInMacOffice(location.file),
-          (a.action === 'open' || officeFormat(name)) && validatePackage(name, bytes),
+          officeFormat(name) && validatePackage(name, bytes, true),
         ]);
         recheck();
         return {
           name,
           bytes,
           base,
-          issue: inUse ? 'busy' : issue,
-          versions: a.action === 'open' ? this.versions(location) : [],
+          ...(restricted ? { reviewOnly: true } : {}),
+          ...(!project &&
+          a.action === 'open' &&
+          this.store.one('SELECT 1 FROM office_origins WHERE output_id=?', key)
+            ? { hasOriginal: true }
+            : {}),
+          issue: restricted ? undefined : inUse ? 'busy' : issue,
+          versions: a.action === 'open' && !pdf && !restricted ? this.versions(location) : [],
         };
       }
       assert(officeFormat(name), 'Unsupported file type');
@@ -386,11 +558,6 @@ export class OfficeDesk {
         }
         return true;
       }
-      if (project && a.action === 'replace') {
-        const inUse = await openInMacOffice(location.file);
-        recheck();
-        assert(!inUse, fileMessages.busy);
-      }
       const head = this.versions(location)[0];
       assert((head?.id ?? null) === a.head, 'Version changed');
       if (a.action === 'checkpoint') {
@@ -418,6 +585,14 @@ export class OfficeDesk {
         ensureWritable();
         const original = this.read(location);
         assert(hash(original) === base, 'File changed on disk');
+        // Even if the caller supplies a different package for the checkpoint,
+        // the on-disk original must itself permit edits.
+        if (officeFormat(name) === 'docx') await validatePackage(name, original);
+        const inUse = await openInMacOffice(location.file);
+        ensureWritable();
+        assert(!inUse, fileMessages.busy);
+        // Another window may have saved or cleared this version during the checks.
+        assert((this.versions(location)[0]?.id ?? null) === a.head, 'Version changed');
         assert(
           head &&
             head.kind !== 'original' &&

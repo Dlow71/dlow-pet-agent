@@ -1,3 +1,4 @@
+import { legacyAttachmentDisplay, selectedFileContext } from './message-files';
 import type { ChatMessage, Session } from './index';
 
 /** A progress entry replaces at most one display row. Only Pi owns the native entries. */
@@ -92,7 +93,10 @@ export function projectBranch(branch: any[]): Pick<
   const native = branch.filter((entry) => entry.type === 'message');
   const positions = new Map(native.map((entry, index) => [entry.id, index]));
   let messageIndex = 0;
-  const messages = state.messages.map((message: ChatMessage) => {
+  const messages = state.messages.map((row: ChatMessage) => {
+    const message = legacyAttachmentDisplay(row);
+    if (message !== row && state.title === row.text.slice(0, 36))
+      state.title = message.text.slice(0, 36);
     let index = message.entryId ? positions.get(message.entryId) : undefined;
     if (!message.entryId) {
       for (let i = messageIndex; i < native.length; i++) {
@@ -107,7 +111,10 @@ export function projectBranch(branch: any[]): Pick<
                 .filter((part: any) => part.type === 'text')
                 .map((part: any) => part.text)
                 .join('\n');
-        if (text === message.text) {
+        if (
+          text === message.text ||
+          (message.attachments && text === message.text + selectedFileContext(message.attachments))
+        ) {
           index = i;
           break;
         }

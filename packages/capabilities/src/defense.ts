@@ -1,5 +1,5 @@
 import { defensePlan, type DefenseSlide } from '../../contracts/src/defense';
-import { readOffice, readOfficeArchive } from './office';
+import { slideFont, verifyPresentation } from './presentation-builder';
 
 export async function createDefense(slides: DefenseSlide[], labels: string[], zh: boolean) {
   if (
@@ -16,7 +16,21 @@ export async function createDefense(slides: DefenseSlide[], labels: string[], zh
   deck.layout = 'LAYOUT_WIDE';
   deck.author = 'Waven';
   deck.title = plan[0].title;
-  const fontFace = zh ? 'Microsoft YaHei' : 'Aptos';
+  const fontFace = slideFont(
+    zh || plan.some((p) => /[一-鿿]/u.test(p.title + p.takeaway + p.points.join(''))),
+  );
+  deck.theme = { headFontFace: fontFace, bodyFontFace: fontFace };
+  const expected = plan.map((page) => ({
+    title: page.title,
+    takeaway: page.takeaway,
+    bullets: page.points,
+    notes: [
+      page.notes,
+      '',
+      zh ? '对应资料' : 'Sources',
+      ...page.sources.map((n) => '[' + n + '] ' + labels[n - 1]),
+    ].join('\n'),
+  }));
   const num = (n: number) => String(n).padStart(2, '0');
   const units = (s: string) =>
     Array.from(s).reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 1 : 0.56), 0);
@@ -44,6 +58,7 @@ export async function createDefense(slides: DefenseSlide[], labels: string[], zh
         w,
         h,
         fontFace,
+        lang: zh ? 'zh-CN' : 'en-US',
         fontSize: size,
         bold,
         color,
@@ -107,33 +122,11 @@ export async function createDefense(slides: DefenseSlide[], labels: string[], zh
       11,
       muted,
     );
-    slide.addNotes(
-      [
-        page.notes,
-        '',
-        zh ? '对应资料' : 'Sources',
-        ...page.sources.map((n) => '[' + n + '] ' + labels[n - 1]),
-      ].join('\n'),
-    );
+    slide.addNotes(expected[i].notes);
   }
   const bytes = new Uint8Array(
     (await deck.write({ outputType: 'arraybuffer', compression: true })) as ArrayBuffer,
   );
-  const blocks: { text: string; slide: number }[] = [];
-  let cursor: number | null = 0;
-  do {
-    const result = await readOffice(bytes, cursor);
-    blocks.push(...(result.blocks as typeof blocks));
-    cursor = result.nextCursor as number | null;
-  } while (cursor !== null);
-  const parts = await readOfficeArchive(bytes);
-  for (const [i, s] of plan.entries()) {
-    const content = blocks.filter((b) => b.slide === i + 1).map((b) => b.text);
-    if (
-      ![s.title, s.takeaway, ...s.points].every((text) => content.includes(text)) ||
-      !parts.has('ppt/notesSlides/notesSlide' + (i + 1) + '.xml')
-    )
-      throw new Error('File verification failed');
-  }
+  await verifyPresentation(bytes, expected);
   return bytes;
 }

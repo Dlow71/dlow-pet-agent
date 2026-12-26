@@ -1,5 +1,5 @@
 // Standard Pi extension. No Host imports or privileged registration.
-const readOnly = new Set(['read', 'read_file', 'ls', 'find', 'grep', 'workspace_files', 'workspace_index', 'workspace_instructions', 'tool_search']);
+const readOnly = new Set(['read', 'read_file', 'read_feedback', 'ls', 'find', 'grep', 'workspace_files', 'workspace_index', 'workspace_instructions', 'tool_search']);
 export default function planMode(pi) {
   let state = { enabled: false, steps: [] };
   const save = ctx => { pi.appendEntry('dlow-plan', state); render(ctx); };

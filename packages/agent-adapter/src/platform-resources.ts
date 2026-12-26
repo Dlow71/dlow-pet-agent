@@ -8,7 +8,8 @@ export function nativePlatform(agentDir: string, bridge: ExtensionUiBridge, open
   let command: RegisteredCommand | undefined;
   const mcp = createMcpExtension({ logPath: join(agentDir, 'mcp.log'), openUrl });
   const extensions: InlineExtension[] = [
-    { name: 'dlow-native-codemode', factory: createCodemodeExtension() },
+    // Composing existing tools must not add an implicit provider route or paid model call.
+    { name: 'dlow-native-codemode', factory: createCodemodeExtension({ models: false }) },
     { name: 'dlow-native-tool-search', factory: createToolSearchExtension() },
     { name: 'dlow-native-mcp', factory: api => mcp(new Proxy(api, {
       get(target, key) {

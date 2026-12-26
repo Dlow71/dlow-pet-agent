@@ -1,3 +1,4 @@
+import { documentTools } from './document-tools';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { CapabilityId, CapabilitySettings } from '@dlow-pet/contracts';
 import { browserTools } from './browser-tools';
@@ -16,6 +17,8 @@ export interface CapabilityContext {
   enabled: CapabilitySettings;
   callHost: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<any>;
   operationId: (callId: string) => string;
+  projectId?: string;
+  readProjectDocument?: (path: string, signal?: AbortSignal) => Promise<Uint8Array>;
   browser?: ManagedBrowser;
   browserMode?: 'shared' | 'embedded';
 }
@@ -31,8 +34,10 @@ const string = { type: 'string' };
 export function createCapabilities(context: CapabilityContext): {
   plugins: CapabilityPlugin[];
   tools: AgentTool[];
+  clearDocumentCache: () => void;
   dispose: () => Promise<void>;
 } {
+  const cache: import('./office').ReviewCache = {};
   const browser = context.browser ?? new ManagedBrowser(context.callHost);
   const plugins: CapabilityPlugin[] = [];
   const register = (
@@ -44,7 +49,16 @@ export function createCapabilities(context: CapabilityContext): {
     const guard = (tool: AgentTool): AgentTool => ({
       ...tool,
       execute: async (callId, args, signal, onUpdate) => {
-        await context.callHost('check_capability', { capability }, signal);
+        const project =
+          capability === 'office' && context.projectId && (args as { path?: string })?.path;
+        await context.callHost(
+          'check_capability',
+          {
+            capability,
+            ...(project ? { workspaceId: context.projectId } : {}),
+          },
+          signal,
+        );
         signal?.throwIfAborted();
         return tool.execute(callId, args, signal, onUpdate);
       },
@@ -61,185 +75,8 @@ export function createCapabilities(context: CapabilityContext): {
     content: [{ type: 'text' as const, text: JSON.stringify(value) }],
     details: value,
   });
-  register('office', [
-    {
-      name: 'read_file',
-      label: 'Read a selected file',
-      description:
-        'Read a file selected in this conversation. DOCX/XLSX/PPTX returns paged paragraphs, cells or slide text. Text formats return bounded text. Use asset IDs from the user attachments or earlier artifacts, never guess paths.',
-      parameters: object({ assetId: string, cursor: { type: 'integer', minimum: 0 } }, ['assetId']),
-      execute: async (_id, args, signal) => {
-        const input = args as { assetId: string; cursor?: number };
-        const source = await context.callHost('read_asset', { assetId: input.assetId }, signal);
-        const bytes = Buffer.from(source.dataBase64, 'base64');
-        if (['docx', 'xlsx', 'pptx'].includes(source.asset.extension)) {
-          const { readOffice } = await import('./office');
-          return receipt(await readOffice(bytes, input.cursor ?? 0));
-        }
-        if (!['txt', 'md', 'csv', 'json'].includes(source.asset.extension))
-          throw new Error('Use a supported text or Office file');
-        const text = bytes.toString('utf8');
-        const cursor = input.cursor ?? 0;
-        return receipt({
-          name: source.asset.name,
-          text: text.slice(cursor, cursor + 12000),
-          nextCursor: cursor + 12000 < text.length ? cursor + 12000 : null,
-        });
-      },
-    },
-    {
-      name: 'edit_office',
-      label: 'Edit an Office copy',
-      description:
-        'Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. Preserve the original and save a new output copy. Read the file first. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX formulas are restricted to SUM/AVERAGE/MIN/MAX over a local range.',
-      parameters: object(
-        {
-          assetId: string,
-          outputName: string,
-          replacements: {
-            type: 'array',
-            maxItems: 40,
-            items: object(
-              {
-                find: string,
-                replace: string,
-                all: { type: 'boolean' },
-                part: string,
-                paragraph: { type: 'integer', minimum: 0 },
-              },
-              ['find', 'replace'],
-            ),
-          },
-          cells: {
-            type: 'array',
-            maxItems: 1000,
-            items: object(
-              {
-                sheet: string,
-                cell: string,
-                value: { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }] },
-                formula: object(
-                  {
-                    function: { type: 'string', enum: ['SUM', 'AVERAGE', 'MIN', 'MAX'] },
-                    range: string,
-                  },
-                  ['function', 'range'],
-                ),
-              },
-              ['sheet', 'cell'],
-            ),
-          },
-        },
-        ['assetId', 'outputName'],
-      ),
-      replay: 'never',
-      execute: async (id, args, signal) => {
-        const input = args as {
-          assetId: string;
-          outputName: string;
-          replacements?: import('./office').TextReplacement[];
-          cells?: import('./office').CellEdit[];
-        };
-        const source = await context.callHost('read_asset', { assetId: input.assetId }, signal);
-        const { editOffice } = await import('./office');
-        const edited = await editOffice(Buffer.from(source.dataBase64, 'base64'), input);
-        if (!input.outputName.toLowerCase().endsWith(`.${edited.type}`))
-          throw new Error('Keep the same Office output extension');
-        const artifact = await context.callHost(
-          'create_artifact',
-          {
-            name: input.outputName,
-            dataBase64: Buffer.from(edited.bytes).toString('base64'),
-            operationId: context.operationId(id),
-          },
-          signal,
-        );
-        return receipt({ artifact, changes: edited.changes, originalPreserved: true });
-      },
-    },
-    {
-      name: 'create_office',
-      label: 'Create an Office file',
-      description:
-        'Create a real editable DOCX, XLSX or PPTX using a simple built-in layout. DOCX takes paragraphs; XLSX takes rows; PPTX takes slides with titles and bullet points. This does not promise a custom template or complex document layout.',
-      parameters: object(
-        {
-          format: { type: 'string', enum: ['docx', 'xlsx', 'pptx'] },
-          outputName: string,
-          title: string,
-          paragraphs: { type: 'array', maxItems: 200, items: string },
-          rows: {
-            type: 'array',
-            maxItems: 1000,
-            items: {
-              type: 'array',
-              maxItems: 100,
-              items: { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }] },
-            },
-          },
-          sheetName: string,
-          slides: {
-            type: 'array',
-            maxItems: 20,
-            items: object(
-              { title: string, bullets: { type: 'array', maxItems: 10, items: string } },
-              ['title', 'bullets'],
-            ),
-          },
-        },
-        ['format', 'outputName', 'title'],
-      ),
-      replay: 'never',
-      execute: async (id, args, signal) => {
-        const input = args as Parameters<typeof import('./office').createOffice>[0] & {
-          outputName: string;
-        };
-        if (!input.outputName.toLowerCase().endsWith(`.${input.format}`))
-          throw new Error('Output name must match the requested Office format');
-        const { createOffice } = await import('./office');
-        const bytes = await createOffice(input);
-        return receipt(
-          await context.callHost(
-            'create_artifact',
-            {
-              name: input.outputName,
-              dataBase64: Buffer.from(bytes).toString('base64'),
-              operationId: context.operationId(id),
-            },
-            signal,
-          ),
-        );
-      },
-    },
-    {
-      name: 'write_text_file',
-      label: 'Save a text output',
-      description:
-        'Create a real TXT, Markdown, CSV or JSON output in the application vault. Outputs never overwrite an original user file.',
-      parameters: object({ outputName: string, text: { type: 'string', maxLength: 100000 } }, [
-        'outputName',
-        'text',
-      ]),
-      replay: 'never',
-      execute: async (id, args, signal) => {
-        const input = args as { outputName: string; text: string };
-        if (!/\.(txt|md|csv|json)$/i.test(input.outputName))
-          throw new Error('Use a text output extension');
-        return receipt(
-          await context.callHost(
-            'create_artifact',
-            {
-              name: input.outputName,
-              dataBase64: Buffer.from(input.text).toString('base64'),
-              operationId: context.operationId(id),
-            },
-            signal,
-          ),
-        );
-      },
-    },
-  ]);
-  register('browser', browserTools(context,browser));
+  register('office', documentTools(context, cache));
+  register('browser', browserTools(context, browser));
   register('canvas', [
     {
       name: 'canvas_image_config',
@@ -311,5 +148,18 @@ export function createCapabilities(context: CapabilityContext): {
     if (names.has(tool.name)) throw new Error(`Duplicate capability tool: ${tool.name}`);
     names.add(tool.name);
   }
-  return { plugins, tools, dispose: () => browser.dispose() };
+  const clearDocumentCache = () => {
+    cache.last = undefined;
+    cache.body = undefined;
+    cache.versions?.clear();
+  };
+  return {
+    plugins,
+    tools,
+    clearDocumentCache,
+    dispose: () => {
+      clearDocumentCache();
+      return browser.dispose();
+    },
+  };
 }

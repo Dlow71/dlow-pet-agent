@@ -50,6 +50,16 @@ export function createDlowPolicyExtension(state: PolicyState): InlineExtension {
       const content = event.content.map(part => part.type === 'text' && state.token
         ? { ...part, text: part.text.replaceAll(state.token, '[redacted]') } : part);
       if (catalog) content.push({ type: 'text', text: catalog });
+      // Pi drops structuredContent whenever a result hook replaces content.
+      // Preserve it for nested calls only, with the same redaction as text.
+      // Top-level transcripts retain just the one human/model-facing copy.
+      if (event.parentToolCallId && event.structuredContent !== undefined) {
+        const structured = event.structuredContent;
+        const structuredContent = state.token
+          ? JSON.parse(JSON.stringify(structured).replaceAll(state.token, '[redacted]'))
+          : structured;
+        return { content, structuredContent };
+      }
       return { content };
     });
   } };

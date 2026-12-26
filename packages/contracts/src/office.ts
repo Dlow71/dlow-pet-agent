@@ -1,14 +1,32 @@
 export type OfficeFormat = 'docx' | 'pptx' | 'xlsx';
+export type DeskFormat = OfficeFormat | 'pdf';
+export function deskFormat(name: string): DeskFormat | undefined {
+  return /\.pdf$/i.test(name) ? 'pdf' : officeFormat(name);
+}
 export type OfficeSource = { assetId: string } | { workspaceId: string; path: string };
+export type ResearchSource = { name: string; source: OfficeSource };
+export const sourceLimit = 12;
+/** Link from a tool result, pinned to the source seen during the read. */
+export type OfficeLink = {
+  source: OfficeSource;
+  name: string;
+  version?: string;
+  feedbackId?: string;
+  feedback?: boolean;
+};
 export type OfficeVersion = {
   id: string;
   created: number;
   kind: 'draft' | 'manual' | 'revision' | 'restore' | 'original';
   base: string;
+  checksum: string;
   size: number;
 };
 export type DiskIssue = 'busy' | 'changed' | 'readonly' | 'missing';
+export type OfficeOrigin = { source: OfficeSource; checksum: string };
 export type OfficeFile = {
+  hasOriginal?: boolean;
+  reviewOnly?: boolean;
   issue?: DiskIssue;
   name: string;
   bytes: Uint8Array;
@@ -26,10 +44,12 @@ export interface Passage {
   editable: boolean;
   display?: string;
   draft?: string;
+  /** An explicitly selected, previewed PDF crop. Base64 JPEG, reference only. */
+  image?: string;
 }
 export interface OfficeRequest {
   defense?: boolean;
-  format: OfficeFormat;
+  format: DeskFormat;
   instruction: string;
   language: 'zh' | 'en';
   passages: Passage[];
@@ -48,21 +68,42 @@ const short = (value: unknown, max: number): value is string =>
   value.length <= max &&
   !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value);
 
+const encodedLength = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+// Catch oversized groups while collecting passages, before a user writes a
+// detailed instruction. The final serialized request is checked independently.
+export function fitsReviewScope(passages: Passage[]) {
+  return (
+    passages.every((p) => p.text.length <= 12000) &&
+    encodedLength(
+      passages.map(({ label, text, editable, display }) => ({ label, text, editable, display })),
+    ) <= 63700
+  );
+}
+
 // Whitelist fields on both sides of IPC. Only temporary, one-based ordinals cross the model boundary.
-export function reviewRequest(value: OfficeRequest): OfficeRequest {
-  check(
-    value &&
-      ['docx', 'xlsx', 'pptx'].includes(value.format) &&
-      ['zh', 'en'].includes(value.language),
-  );
-  check(
-    short(value.instruction, 4000) &&
-      Array.isArray(value.passages) &&
-      value.passages.length > 0 &&
-      value.passages.length <= 80,
-  );
+export function reviewPassages(
+  value: Pick<OfficeRequest, 'format' | 'defense' | 'passages'>,
+): Passage[] {
+  check(value && ['docx', 'xlsx', 'pptx', 'pdf'].includes(value.format));
+  check(Array.isArray(value.passages) && value.passages.length > 0 && value.passages.length <= 80);
+  let imageBytes = 0,
+    images = 0;
   const passages = value.passages.map((p) => {
     check(p && short(p.label, 300) && short(p.text, 12000) && typeof p.editable === 'boolean');
+    check(value.format !== 'pdf' || !p.editable);
+    if (p.image !== undefined) {
+      check(
+        !p.editable &&
+          !value.defense &&
+          (value.format === 'docx' || value.format === 'pdf') &&
+          typeof p.image === 'string' &&
+          p.image.length <= 1_500_000 &&
+          p.image.length % 4 === 0 &&
+          /^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(p.image),
+      );
+      images++;
+      imageBytes += p.image.length;
+    }
     check(p.display === undefined || short(p.display, 2000));
     check(p.draft === undefined || (p.editable && short(p.draft, 12000)));
     return {
@@ -70,9 +111,17 @@ export function reviewRequest(value: OfficeRequest): OfficeRequest {
       text: p.text,
       editable: p.editable,
       ...(p.draft ? { draft: p.draft } : {}),
+      ...(p.image ? { image: p.image } : {}),
       ...(p.display ? { display: p.display } : {}),
     };
   });
+  check(images <= 3 && imageBytes <= 3_000_000 && passages.filter((p) => p.editable).length <= 24);
+  return passages;
+}
+
+export function reviewRequest(value: OfficeRequest): OfficeRequest {
+  check(value && ['zh', 'en'].includes(value.language) && short(value.instruction, 4000));
+  const passages = reviewPassages(value);
   const request = {
     ...(value.defense === true ? { defense: true } : {}),
     format: value.format,
@@ -81,8 +130,9 @@ export function reviewRequest(value: OfficeRequest): OfficeRequest {
     passages,
   };
   check(
-    passages.filter((p) => p.editable).length <= 24 &&
-      new TextEncoder().encode(JSON.stringify(request)).length <= 64000,
+    new TextEncoder().encode(
+      JSON.stringify(request, (key, value) => (key === 'image' ? undefined : value)),
+    ).length <= 64000,
   );
   return request;
 }

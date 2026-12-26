@@ -34,6 +34,13 @@ export function createWorkspaceTools(workspace: Workspace, unrestricted = false,
           }) : undefined;
           args.path = await workspacePath(skillRoot ?? workspace.root, selected);
         }
+        // The upstream text tools would decode an archive as UTF-8, or
+        // truncate it outright. Leave binary work to a format-aware tool.
+        if (['read', 'write', 'edit'].includes(name) && /\.(docx|xlsx|pptx|pdf)$/i.test(String(args.path))) {
+          throw new Error(name === 'read'
+            ? 'Binary document. Use the Office read_file tool on a project path or attachment. For Word or PDF comments use read_feedback.'
+            : 'Text tools cannot save a binary document. Use edit_office or create_office for a new Office copy. For a PDF, save notes separately.');
+        }
         return tool.execute(id, args as never, signal, update, undefined as never);
       },
     };
