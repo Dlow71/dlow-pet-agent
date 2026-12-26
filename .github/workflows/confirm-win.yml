@@ -1,0 +1,32 @@
+name: Verify the Windows Computer Use consent dialog
+on:
+  push:
+    branches: [codex/windows-consent-validation]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2022
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - name: Exercise the production Electron dialog on an isolated window
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          New-Item -Type Directory test-ui | Out-Null
+          Set-Content test-ui/package.json '{"name":"isolated-dialog","private":true,"dependencies":{"electron":"44.7.0"}}'
+          bun scripts/verify-computer-dialog.ts
+          if ($LASTEXITCODE) {throw 'Failed to extract dialog'}
+          Push-Location test-ui
+          bun install --ignore-scripts
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE) {throw 'Failed to install Electron'}
+          Pop-Location
+          ./scripts/verify-computer-dialog.ps1
