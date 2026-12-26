@@ -1,0 +1,59 @@
+name: Package Windows desktop
+on:
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Build a preview instead of the release installer
+        type: boolean
+        default: false
+  push:
+    branches: ['codex/release-build/**']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+      - run: bun install --frozen-lockfile
+      - name: Build preview installer
+        if: inputs.preview
+        run: bun run desktop:preview
+      - name: Build release installer
+        if: ${{ !inputs.preview }}
+        run: bun run desktop:release:unsigned --feed-url https://updates.dlowapi.me/dlowapi/
+      - name: Record installer hashes
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem apps/desktop/release -File -Filter '*-win-x64.exe')
+          if ($files.Count -ne 1) { throw 'Expected one x64 installer' }
+          $installer = $files[0].FullName
+          Get-FileHash -Algorithm SHA256 $installer
+          if ('${{ inputs.preview }}' -ne 'true') {
+            $blockmap = Get-Item -LiteralPath "$installer.blockmap" -ErrorAction Stop
+            if (!$blockmap.Length) { throw 'Empty release blockmap' }
+            Get-FileHash -Algorithm SHA256 $blockmap.FullName
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.preview && 'electron-preview-windows-x64' || 'waven-offline-win-x64' }}
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*-win-x64.exe
+            apps/desktop/release/*-win-x64.exe.blockmap
