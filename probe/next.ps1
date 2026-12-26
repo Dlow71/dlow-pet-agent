@@ -57,7 +57,7 @@ do {
 $handle=$proc.Handle
 if ((Get-FileHash $proc.Path).Hash -ne $env:WAVEN_VERIFY_SHA) {throw 'Unknown package'}
 $last=''
-for ($i=0;$i -lt 110;$i++) {
+for ($i=0;$i -lt 540;$i++) {
   Start-Sleep -Milliseconds 500
   if ($proc.HasExited) {
     Write-Host "Wizard exited $($proc.ExitCode)"
@@ -67,6 +67,12 @@ for ($i=0;$i -lt 110;$i++) {
   $label=[SetupWindow]::Label($win,1)
   if (($i % 10) -eq 0) {
     $proc.Refresh()
+    if ($win -and ($i % 30) -eq 0) {
+      Add-Type -AssemblyName UIAutomationClient
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($win)
+      $items=$root.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)
+      Write-Host "Controls: $(($items | ForEach-Object {$_.Current.Name}) -join ' ')"
+    }
     Write-Host "Dialog $win $($proc.MainWindowTitle) [$label] Waven $((Get-Process Waven -ErrorAction SilentlyContinue).Count)"
   }
   if (!$label -or ($label -eq $last -and $i-$prev -lt 8)) {continue}

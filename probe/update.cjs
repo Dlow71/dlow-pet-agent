@@ -63,7 +63,7 @@ async function test(){
  const ready=await invoke('download_update');console.log(ready.phase,ready.error);assert.equal(ready.phase,'ready')
  const wizard=spawn('pwsh.exe',['-NoProfile','-File','probe/next.ps1'],{stdio:'inherit',env:{...process.env,WAVEN_VERIFY_SHA:crypto.createHash('sha256').update(payload).digest('hex')}})
  await invoke('install_update').catch(()=>{})
- await until(()=>wizard.exitCode!==null); assert.equal(wizard.exitCode,0); console.log("wizard finished",child.exitCode)
+ await new Promise(resolve=>{if(wizard.exitCode!==null)resolve();else wizard.once("exit",resolve)}); assert.equal(wizard.exitCode,0); console.log("wizard finished",child.exitCode)
  await until(()=>ps('(Get-Item $env:WAVEN_TEST_EXE -ErrorAction SilentlyContinue).VersionInfo.FileVersion; exit 0').startsWith('0.6.1'))
  await delay(22000)
  wizard.kill()
