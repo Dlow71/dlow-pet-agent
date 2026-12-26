@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { compareTables, difference, targets } from '../apps/desktop/src/office/comparison';
 import { processFile } from '../apps/desktop/src/office/engine';
-import { createOffice, editOffice } from '../packages/capabilities/src/office';
+import { layoutChanges } from '../apps/desktop/src/office/layout-changes';
+import { createOffice, editOffice, readOffice } from '../packages/capabilities/src/office';
 
 test('Word paragraph anchors isolate insertion, deletion and replacement without shifting a repeated ending', async () => {
   const name = 'thesis.docx';
@@ -34,7 +35,12 @@ test('Word paragraph anchors isolate insertion, deletion and replacement without
   const { pieces } = await processFile({ name, bytes: after });
   const found = targets(comparison!.changes, pieces);
   expect(found.map((p) => p?.text)).toEqual(['New paragraph', 'Finding 16', undefined]);
-  expect(targets(comparison!.changes, pieces.slice(1)).every((p) => p === undefined)).toBe(true);
+  const withoutTitle = pieces.slice(1);
+  expect(targets(comparison!.changes, withoutTitle)).toEqual(found);
+  const withoutTarget = pieces.filter((p) => p !== found[1]);
+  expect(targets(comparison!.changes, withoutTarget)[1]).toBeUndefined();
+  const wrong = pieces.map((p) => (p === found[1] ? { ...p, text: 'Unrelated text' } : p));
+  expect(targets(comparison!.changes, wrong)[1]).toBeUndefined();
   const restored = await processFile({
     name,
     bytes: after,
@@ -116,4 +122,48 @@ test('large comparisons stay bounded and count all differences', () => {
   expect(result.total).toBe(6002);
   expect(result.truncated).toBe(true);
   expect(result.changes.length).toBe(5000);
+});
+
+test('Word format-only changes can be inspected without synthesizing text edits or targeting a duplicate', async () => {
+  const name = 'thesis.docx';
+  const before = await createOffice({
+    format: 'docx',
+    title: 'Study',
+    paragraphs: ['Same passage', 'Same passage'],
+  });
+  const { layoutId } = await readOffice(before, 0, undefined, { layout: true });
+  const next = await editOffice(before, {
+    formatting: {
+      layoutId: layoutId as string,
+      groups: [{ paragraphs: [2], set: { sizePt: 12, firstLineChars: 2, lineExactPt: 21 } }],
+    },
+  });
+  const { comparison } = await processFile({ name, bytes: next.bytes, compareWith: before });
+  expect(comparison!.total).toBe(1);
+  const change = comparison!.changes[0];
+  expect(change).toMatchObject({
+    before: 'Same passage',
+    after: 'Same passage',
+    kind: 'formatted',
+    bodyIndex: 2,
+  });
+  expect(change.formatting?.map((c) => c.key)).toContain('lineExactPt');
+  const { pieces } = await processFile({ name, bytes: next.bytes });
+  expect(targets([change], pieces)[0]?.sourceParagraph).toBe(3);
+  const missing = pieces.filter((p) => p.sourceParagraph !== 3);
+  expect(targets([change], missing)).toEqual([undefined]);
+  const rebased = pieces.filter((p) => p.sourceParagraph !== 1);
+  expect(targets([{ ...change, bodyIndex: 1 }], rebased)[0]?.sourceParagraph).toBe(2);
+  const result = layoutChanges(
+    [
+      { key: 'lineExactPt', before: 21 },
+      { key: 'lineMultiple', after: 1.5 },
+      { key: 'sizePt', before: null, after: 12 },
+    ],
+    (s) => s,
+  );
+  expect(result).toEqual([
+    { label: 'Line spacing', before: 'Exactly 21 pt', after: '1.5×' },
+    { label: 'Font size', before: 'Mixed formatting', after: '12 pt' },
+  ]);
 });

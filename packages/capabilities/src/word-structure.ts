@@ -1,4 +1,5 @@
 import type { Element as XmlElement } from '@xmldom/xmldom';
+import { fieldParagraphs, layoutReader, pageSections } from './word-layout';
 import type { DocumentBlock } from './document-page';
 import { elements, parse } from './office-xml';
 import { inspectWord } from './word-feedback';
@@ -109,7 +110,13 @@ function tables(paragraph: XmlElement) {
   return locations;
 }
 
-export function wordIndex(parts: Map<string, Uint8Array>, includeNotes: boolean) {
+export function wordIndex(
+  parts: Map<string, Uint8Array>,
+  includeNotes: boolean,
+  withLayout = false,
+) {
+  const reader = withLayout ? layoutReader(parts.get('word/styles.xml')) : undefined;
+  let layout: ReturnType<typeof pageSections> | undefined;
   const blocks: DocumentBlock[] = [];
   const style = styles(parts.get('word/styles.xml'));
   const { feedback } = inspectWord(parts, false, (part, paragraphs, lines) => {
@@ -121,6 +128,10 @@ export function wordIndex(parts: Map<string, Uint8Array>, includeNotes: boolean)
           ? 'endnote'
           : undefined;
     if (noteKind && !includeNotes) return;
+    const main = reader && part === 'word/document.xml';
+    const doc = paragraphs[0].ownerDocument!;
+    const fields = main ? fieldParagraphs(doc) : undefined;
+    if (main) layout = pageSections(doc);
     const positions = tables(paragraphs[0]);
     const ns = paragraphs[0].namespaceURI!;
     for (const [paragraph, p] of paragraphs.entries()) {
@@ -164,11 +175,12 @@ export function wordIndex(parts: Map<string, Uint8Array>, includeNotes: boolean)
         ...(text ? { text } : {}),
         ...(noteKind ? { kind: noteKind, noteId } : style(p)),
         ...cell,
+        ...(main ? reader(p, fields!.has(p)).info : {}),
         ...(figures.length ? { figures } : {}),
         ...(refs.length ? { references: refs } : {}),
       });
       if (blocks.length > 10000) throw new Error('Document contains more than 10000 text blocks');
     }
   });
-  return { blocks, feedback };
+  return { blocks, feedback, layout };
 }

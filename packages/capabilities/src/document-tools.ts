@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { CapabilityContext } from './index';
 import type { ReviewCache } from './office';
+import { wordFormatOptions, type FormatRequest } from './word-format-options';
 import { documentCursor, documentQuery, plainTextPage } from './document-page';
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
@@ -48,6 +49,7 @@ type Query = Source & {
   includeNotes?: boolean;
   outline?: boolean;
   checks?: boolean;
+  layout?: boolean;
 };
 
 function receipt(value: object, link?: OfficeLink) {
@@ -122,13 +124,14 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
       name: 'read_file',
       label: 'Read a file / 读取文档',
       description:
-        'Read an attachment (assetId) or selected project file (relative path). Use a literal query to narrow results before paging with nextCursor. Office and PDF return blocks with part, zero-based paragraph, page, slide, sheet, cell, value or formula. With a query, PDF and text files return matching lines. Long paragraphs return excerpts. Fragment offsets are UTF-16. Reuse version to avoid mixed revisions. Use read_feedback for annotations. XLSX formulas show stored results by default. Set recalculate=true to check them locally and compare savedValue. DOCX outline=true returns styled headings only. For submission review, DOCX checks=true alone returns counts and locations of field risks, comments, revisions and identity metadata flags without names or text. It cannot certify anonymity or layout. Tables include 1-based table, row and column. Set includeNotes=true to include Word footnotes and endnotes or PPTX speaker notes. Read image descriptions as text only. Chart series contain plotted cache values, not live workbook values. Check warnings and hidden flags.',
+        'Read an attachment (assetId) or selected project file (relative path). Use a literal query to narrow results before paging with nextCursor. Office and PDF return blocks with part, zero-based paragraph, page, slide, sheet, cell, value or formula. With a query, PDF and text files return matching lines. Long paragraphs return excerpts. Fragment offsets are UTF-16. Reuse version to avoid mixed revisions. Use read_feedback for annotations. XLSX formulas show stored results by default. Set recalculate=true to check them locally and compare savedValue. DOCX outline=true returns styled headings only. DOCX layout=true includes text, layoutId, page settings in mm and common body format per paragraph. Inspect both the template and draft before formatting. Missing or mixed properties and actual page rendering need review. For submission review, DOCX checks=true alone returns counts and locations of field risks, comments, revisions and identity metadata flags without names or text. It cannot certify anonymity or layout. Tables include 1-based table, row and column. Set includeNotes=true to include Word footnotes and endnotes or PPTX speaker notes. Read image descriptions as text only. Chart series contain plotted cache values, not live workbook values. Check warnings and hidden flags.',
       parameters: object({
         ...reader.properties,
         recalculate: { type: 'boolean' },
         includeNotes: { type: 'boolean' },
         outline: { type: 'boolean' },
         checks: { type: 'boolean' },
+        layout: { type: 'boolean' },
       }),
       outputSchema: result({
         type: string,
@@ -138,6 +141,8 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
         text: string,
         feedback: { type: 'object' },
         checks: { type: 'object' },
+        layoutId: string,
+        layout: { type: 'object' },
         nextCursor,
       }),
       execute: async (_id, args, signal) => {
@@ -151,6 +156,8 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
           throw new Error('Notes require DOCX or PPTX');
         if (input.outline && extension !== 'docx')
           throw new Error('An outline requires a DOCX file');
+        if (input.layout && (extension !== 'docx' || input.checks))
+          throw Error('Choose a DOCX source. Use layout separately from checks.');
         if (input.checks) {
           if (extension !== 'docx' || cursor || input.query || input.outline || input.includeNotes)
             throw new Error('Use checks alone with a DOCX source');
@@ -168,6 +175,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
           recalculate: input.recalculate,
           includeNotes: input.includeNotes,
           outline: input.outline,
+          layout: input.layout,
         };
         if (extension === 'pdf') {
           const { readPdf } = await import('./office');
@@ -219,11 +227,35 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
         originalPreserved: { type: 'boolean' },
       }),
       description:
-        'Choose one assetId or project path (up to 8 MiB). Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. Preserve the original and save a new output copy. Read the file first. Match one unique phrase or set all for a global edit. Use part, zero-based paragraph and optional UTF-16 offset to disambiguate. PPTX speaker notes require an explicit notes part and paragraph. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX cells take one of value, formula (SUM/AVERAGE/MIN/MAX range) or expression (local A1 arithmetic starting with = and supported functions). Formula caches are recalculated locally.',
+        'Choose one assetId or project path (up to 8 MiB). Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. For DOCX layout only, use formatting alone with the target layoutId and up to 500 zero-based body paragraph numbers across groups. Copy only intended properties from a sample format into set. Use one line spacing and one first-line indent unit per group. Skip formatBlocked and mixed properties. Read the result with layout=true. Preserve the original and save a new output copy. Read the file first. Match one unique phrase or set all for a global edit. Use part, zero-based paragraph and optional UTF-16 offset to disambiguate. PPTX speaker notes require an explicit notes part and paragraph. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX cells take one of value, formula (SUM/AVERAGE/MIN/MAX range) or expression (local A1 arithmetic starting with = and supported functions). Formula caches are recalculated locally.',
       parameters: object(
         {
           ...location,
           outputName: string,
+          formatting: object(
+            {
+              layoutId: string,
+              groups: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 40,
+                items: object(
+                  {
+                    paragraphs: {
+                      type: 'array',
+                      minItems: 1,
+                      maxItems: 500,
+                      items: integer,
+                      uniqueItems: true,
+                    },
+                    set: { ...object(wordFormatOptions), minProperties: 1 },
+                  },
+                  ['paragraphs', 'set'],
+                ),
+              },
+            },
+            ['layoutId', 'groups'],
+          ),
           replacements: {
             type: 'array',
             maxItems: 40,
@@ -271,6 +303,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
       execute: async (id, args, signal) => {
         const input = args as Source & {
           outputName: string;
+          formatting?: FormatRequest;
           replacements?: import('./office').TextReplacement[];
           cells?: import('./office').CellEdit[];
         };
@@ -305,6 +338,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
           {
             artifact,
             changes: edited.changes,
+            ...(input.formatting ? { formattedParagraphs: edited.changes } : {}),
             originalPreserved: true,
             recalculated: edited.recalculated,
             chartUpdates: edited.chartUpdates,

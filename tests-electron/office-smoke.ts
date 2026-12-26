@@ -614,7 +614,7 @@ try {
   exchange = {
     completion: 'End of copy protocol test.',
     actions: [
-      { name: 'read_file', args: { assetId: wordId, checks:true } },
+      { name: 'read_file', args: { assetId: wordId, checks: true } },
       { name: 'read_file', args: { assetId: wordId } },
       {
         name: 'edit_office',
@@ -639,10 +639,14 @@ try {
     .locator('.message-assistant')
     .filter({ hasText: 'End of copy protocol test.' })
     .waitFor();
-  await page.locator('.tool-review-shortcut').filter({hasText:/查看交稿检查|Open checks/}).last().click();
+  await page
+    .locator('.tool-review-shortcut')
+    .filter({ hasText: /查看交稿检查|Open checks/ })
+    .last()
+    .click();
   await page.locator('.os-submission').waitFor();
   await page.locator('.os-top button').first().click();
-  await page.locator('.office-studio').waitFor({state:'hidden'});
+  await page.locator('.office-studio').waitFor({ state: 'hidden' });
   const copyCard = page.locator('.file-card').filter({ hasText: 'reviewed-copy.docx' });
   await copyCard.locator('button').first().click();
   const toggle = page.locator('.os-top [aria-expanded]');
@@ -688,14 +692,82 @@ try {
   });
   assert.deepEqual(Buffer.from(openOriginal.bytes), Buffer.from(attachments[0].bytes));
   assert.equal(requests.length, count + 6);
-  const checksReply=JSON.parse(requests[count+3]).messages.at(-1);
-  assert.equal(checksReply.role,'tool');
+  const checksReply = JSON.parse(requests[count + 3]).messages.at(-1);
+  assert.equal(checksReply.role, 'tool');
   assert(JSON.stringify(checksReply.content).includes('missingBookmarks'));
   assert(!JSON.stringify(checksReply.content).includes('Study visits'));
   await page.locator('.os-top button').first().click();
   await page.locator('.office-studio').waitFor({ state: 'hidden' });
   console.log(
     'Verified a real Pi Word copy, on-demand comparison, partial undo and original bytes.',
+  );
+
+  // Keep the application, Pi, files and rendering real. Only the provider's
+  // response is scripted. Verify the layout handle against the first tool turn.
+  const layoutStart = requests.length;
+  const inputLayout = await readOffice(attachments[0].bytes, 0, undefined, { layout: true });
+  const set = { align: 'both', sizePt: 13, firstLineChars: 2, lineMultiple: 1.5, eastAsia: '宋体' };
+  exchange = {
+    completion: 'End of format protocol test.',
+    actions: [
+      { name: 'read_file', args: { assetId: wordId, layout: true, query: 'Study visits' } },
+      {
+        name: 'edit_office',
+        args: {
+          assetId: wordId,
+          outputName: 'format-copy.docx',
+          formatting: {
+            layoutId: inputLayout.layoutId,
+            groups: [{ paragraphs: [2], set }],
+          },
+        },
+      },
+    ],
+  };
+  await ipc('send_message', {
+    sessionId,
+    requestId: randomUUID(),
+    message: 'Format only the Study visits paragraph. Preserve the original.',
+    attachmentIds: [wordId],
+  });
+  await page.locator('.message-assistant').filter({ hasText: exchange.completion }).waitFor();
+  assert.equal(requests.length, layoutStart + 3);
+  const layoutReply = JSON.parse(requests[layoutStart + 1]).messages.at(-1);
+  assert.equal(layoutReply.role, 'tool');
+  assert(JSON.stringify(layoutReply.content).includes(String(inputLayout.layoutId)));
+  const formatted = (await ipc('get_snapshot')).assets.find(
+    (a: any) => a.name === 'format-copy.docx',
+  );
+  assert(formatted?.hasOriginal);
+  const savedDoc = await ipc('office_action', {
+    sessionId,
+    source: { assetId: formatted.id },
+    action: 'open',
+  });
+  const reopened = await readOffice(new Uint8Array(savedDoc.bytes), 0, undefined, {
+    layout: true,
+    query: 'Study visits',
+  });
+  const block = (reopened.blocks as any[]).find((b) => b.paragraph === 2);
+  assert.equal(block.text, 'Study visits [1]');
+  for (const [key, value] of Object.entries(set)) assert.equal(block.format[key], value);
+  await page
+    .locator('.file-card')
+    .filter({ hasText: 'format-copy.docx' })
+    .locator('button')
+    .first()
+    .click();
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await compare.click();
+  await diffs.locator('.os-format-diff').waitFor();
+  assert.equal(await diffs.count(), 1);
+  assert.match(await diffs.innerText(), /1\.5×/);
+  assert.match(await diffs.innerText(), /13 (磅|pt)/);
+  assert.equal(await diffs.locator('del,ins').count(), 0);
+  await page.locator('.os-top button').first().click();
+  await page.locator('.office-studio').waitFor({ state: 'hidden' });
+  console.log(
+    'Verified Pi layout read, isolated formatting copy, exact properties and the format-only comparison.',
   );
 
   // Exercise the actual renderer → host → bundled Pi bridge. A text-only

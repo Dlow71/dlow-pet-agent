@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import type { DocumentFeedback } from '../../contracts/src/feedback';
 import { pdfFeedback, pdfTextPage } from './pdf-feedback';
 import { inspectWord } from './word-feedback';
+import type { FormatRequest } from './word-format-options';
 import { wordIndex } from './word-structure';
 import { feedbackPage, feedbackPreview } from './feedback';
 import { documentPage, documentCursor, type DocumentBlock } from './document-page';
@@ -30,6 +31,7 @@ interface OfficeIndex {
   type: OfficeType;
   feedback?: DocumentFeedback;
   reviewOnly?: boolean;
+  layout?: ReturnType<typeof wordIndex>['layout'];
   blocks: DocumentBlock[];
 }
 export type ReviewCache = {
@@ -124,6 +126,7 @@ export async function readOffice(
     recalculate?: boolean;
     includeNotes?: boolean;
     outline?: boolean;
+    layout?: boolean;
   } = {},
 ): Promise<Record<string, unknown>> {
   documentCursor(cursor);
@@ -132,7 +135,8 @@ export async function readOffice(
   const key = cache
     ? reviewKey(
         bytes,
-        options.recalculate ? 'computed' : options.includeNotes ? 'office-notes' : 'office',
+        (options.recalculate ? 'computed' : options.includeNotes ? 'office-notes' : 'office') +
+          (options.layout ? '-layout' : ''),
         project,
       )
     : '';
@@ -141,7 +145,7 @@ export async function readOffice(
     const index: WorksheetIndex = new Map();
     const archive = await readOfficeArchive(bytes, project, index);
     signal?.throwIfAborted();
-    data = officeIndex(archive, !!options.includeNotes, index);
+    data = officeIndex(archive, !!options.includeNotes, index, !!options.layout);
     if (options.recalculate) {
       if (data.type !== 'xlsx') throw new Error('Recalculation requires an XLSX workbook');
       if (data.blocks.some((b) => b.formula !== undefined)) {
@@ -167,6 +171,7 @@ export async function readOffice(
     }
   }
   const { type, feedback, reviewOnly, blocks } = data;
+  if (options.layout && type !== 'docx') throw Error('Layout inspection requires DOCX');
   if (options.outline && type !== 'docx') throw new Error('An outline requires a DOCX file');
   const subset = options.outline
     ? blocks.filter(
@@ -176,6 +181,12 @@ export async function readOffice(
   return {
     type,
     ...(options.outline ? { outline: true, sourceBlocks: blocks.length } : {}),
+    ...(options.layout
+      ? {
+          layoutId: createHash('sha256').update(bytes).digest('hex').slice(0, 24),
+          layout: data.layout,
+        }
+      : {}),
     ...(feedback
       ? { feedback: feedbackPreview(feedback, !cursor && !query && !options.outline) }
       : {}),
@@ -188,11 +199,16 @@ function officeIndex(
   parts: Map<string, Uint8Array>,
   includeNotes: boolean,
   index: WorksheetIndex,
+  layout = false,
 ): OfficeIndex {
   const type = typeOf(parts);
   const blocks: Record<string, unknown>[] = [];
   if (type === 'docx')
-    return { type, ...wordIndex(parts, includeNotes), reviewOnly: wordWriteRestricted(parts) };
+    return {
+      type,
+      ...wordIndex(parts, includeNotes, layout),
+      reviewOnly: wordWriteRestricted(parts),
+    };
   if (includeNotes && type !== 'pptx') throw new Error('Notes require DOCX or PPTX');
   if (type === 'pptx') {
     for (const block of presentationText(parts, includeNotes)) {
@@ -265,7 +281,7 @@ function guardReviewedRange(paragraph: XmlElement, start: number, end: number) {
 /** Preserve all untouched package parts; replacements retain the surrounding run formatting. */
 export async function editOffice(
   bytes: Uint8Array,
-  input: { replacements?: TextReplacement[]; cells?: CellEdit[] },
+  input: { replacements?: TextReplacement[]; cells?: CellEdit[]; formatting?: FormatRequest },
 ): Promise<{
   bytes: Uint8Array;
   changes: number;
@@ -284,7 +300,17 @@ export async function editOffice(
     chartReview = false;
   if (type === 'docx' && wordWriteRestricted(parts))
     throw new Error('This Word document is restricted to read-only review');
-  if (type === 'docx' || type === 'pptx') {
+  if (input.formatting !== undefined) {
+    if (
+      type !== 'docx' ||
+      !input.formatting ||
+      input.replacements !== undefined ||
+      input.cells !== undefined
+    )
+      throw Error('Use formatting alone on a DOCX file');
+    const { formatWord } = await import('./word-format');
+    changes = formatWord(parts, bytes, input.formatting);
+  } else if (type === 'docx' || type === 'pptx') {
     const original = type === 'docx' ? inspectWord(parts, true).feedback : undefined;
     if (original?.partial) throw new Error('Could not preserve review marks');
     const replacements = input.replacements ?? [];

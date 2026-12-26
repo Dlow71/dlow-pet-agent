@@ -38,3 +38,37 @@
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
+.os-comparison .os-format-context summary {
+  line-height: 1.7;
+  color: var(--text);
+}
+.os-format-context:not([open]) summary span:last-child,
+.os-format-context[open] summary span:first-child {
+  display: none;
+}
+.os-format-context[open] summary span:last-child {
+  color: var(--accent-text);
+}
+.os-format-diff {
+  margin: 2px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.os-format-diff > div {
+  display: grid;
+  grid-template-columns: minmax(0, 29%) minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 5px;
+  line-height: 1.55;
+  border-block-start: 1px solid var(--border);
+}
+.os-format-diff dt {
+  color: var(--text-muted);
+}
+.os-format-diff dd {
+  margin: 0;
+}
+.os-format-diff dd bdi:last-child {
+  color: var(--accent-text);
+  font-weight: 600;
+}

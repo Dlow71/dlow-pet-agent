@@ -15,11 +15,12 @@ const body = 'word/document.xml';
 const unsafe = () => new Error('Could not preserve review marks');
 type WordReview = ReturnType<typeof inspectWord>;
 
-export function reviewParts(bytes: Uint8Array, onlyFeedback = true) {
+export function reviewXml(bytes: Uint8Array, includeStyles = false) {
   let size = 0;
   const xml = unzipSync(bytes, {
     filter(entry) {
       if ((size += entry.originalSize) > 96 * 1024 * 1024) throw unsafe();
+      if (includeStyles && entry.name === 'word/styles.xml') return true;
       return (
         /^(?:word\/_rels\/document\.xml\.rels|(?:.*\/)?[^/]+\.xml)$/i.test(entry.name) &&
         !/^(?:word\/(?:theme\/|fonts\/|charts\/|media\/|styles|fontTable|settings|numbering)|docProps\/)/i.test(
@@ -28,7 +29,11 @@ export function reviewParts(bytes: Uint8Array, onlyFeedback = true) {
       );
     },
   });
-  return inspectWord(new Map(Object.entries(xml)), onlyFeedback);
+  return new Map(Object.entries(xml));
+}
+
+export function reviewParts(bytes: Uint8Array, onlyFeedback = true) {
+  return inspectWord(reviewXml(bytes), onlyFeedback);
 }
 
 // Dense reviews spend most of a save re-serializing untouched anchors.

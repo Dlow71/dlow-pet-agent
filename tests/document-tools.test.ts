@@ -292,3 +292,61 @@ test('ambiguous edits require a deliberate scope and untouched slide parts stay 
   const all = await editOffice(source, { replacements: [{ ...input, all: true }] });
   expect(all.changes).toBe(4);
 });
+
+test('Pi can apply selected template properties to a versioned body paragraph and verify a separate Word attachment', async () => {
+  const { base, call, saved, clear } = await localProject();
+  const path = 'draft.docx',
+    original = await reviewedWord();
+  await writeFile(join(base, path), original);
+  const school = 'template.docx';
+  const template = await createOffice({
+    format: 'docx',
+    title: 'School',
+    paragraphs: ['Sample paragraph'],
+  });
+  const index = await readOffice(template, 0, undefined, { layout: true });
+  const set = {
+    sizePt: 12,
+    firstLineChars: 2,
+    lineMultiple: 1.5,
+    eastAsia: '宋体',
+    latin: 'Times New Roman',
+  };
+  const schoolFile = await editOffice(template, {
+    formatting: { layoutId: index.layoutId as string, groups: [{ paragraphs: [1], set }] },
+  });
+  await writeFile(join(base, school), schoolFile.bytes);
+  const style = await call('read_file', { path: school, layout: true, query: 'Sample paragraph' });
+  expect(style.layout.sections[0]).toMatchObject({ widthMm: 210, heightMm: 297 });
+  const read = await call('read_file', { path, layout: true, query: 'monthly' });
+  expect(read.blocks.length).toBe(1);
+  expect(read.blocks[0].paragraph).toBe(1);
+  const formatting = {
+    layoutId: read.layoutId,
+    groups: [{ paragraphs: [read.blocks[0].paragraph], set: style.blocks[0].format }],
+  };
+  const outputName = 'layout.docx';
+  const applied = await call('edit_office', {
+    path,
+    version: read.version,
+    outputName,
+    formatting,
+  });
+  expect(applied.formattedParagraphs).toBe(1);
+  const verified = await call('read_file', {
+    assetId: applied.artifact.id,
+    query: 'monthly',
+    layout: true,
+  });
+  expect(verified.blocks[0].format).toMatchObject(set);
+  expect(verified.blocks[0].text).toEqual(read.blocks[0].text);
+  expect(await readFile(join(base, path))).toEqual(Buffer.from(original));
+  expect(await readFile(join(base, school))).toEqual(Buffer.from(schoolFile.bytes));
+  await expect(call('read_file', { path, layout: true, checks: true })).rejects.toThrow(
+    'separately',
+  );
+  await writeFile(join(base, path), await reviewedWord('cross'));
+  clear();
+  await expect(call('edit_office', { path, outputName, formatting })).rejects.toThrow('version');
+  expect(saved.size).toBe(1);
+});

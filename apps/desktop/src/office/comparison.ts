@@ -1,7 +1,19 @@
-import type { Piece } from './document';
+import { wordParagraph, type Piece } from './document';
+import {
+  formatKeys,
+  type FormatKey,
+} from '../../../../packages/capabilities/src/word-format-options';
+import type { WordLayout } from '../../../../packages/capabilities/src/word-layout';
 import type { OfficeFormat } from '../../../../packages/contracts/src/office';
 
+export type LayoutDifference = {
+  key: FormatKey | 'styleId';
+  before?: string | number | null;
+  after?: string | number | null;
+};
+
 export type Change = {
+  formatting?: LayoutDifference[];
   before?: string;
   after?: string;
   label: string;
@@ -10,12 +22,18 @@ export type Change = {
   bodyIndex?: number;
   previousResult?: string;
   result?: string;
-  kind: 'added' | 'removed' | 'edited' | 'result';
+  kind: 'added' | 'removed' | 'edited' | 'result' | 'formatted';
   notes?: boolean;
 };
-export type Comparison = { changes: Change[]; total: number; truncated: boolean };
+export type Comparison = {
+  changes: Change[];
+  total: number;
+  truncated: boolean;
+  layoutUnavailable?: boolean;
+};
 
 type Line = {
+  layout?: WordLayout;
   label: string;
   text: string;
   key?: string;
@@ -51,9 +69,25 @@ function group(pieces: Piece[]) {
 }
 
 async function wordLines(bytes: Uint8Array) {
-  const { reviewParts } = await import('./word-review');
+  const [{ reviewXml }, { inspectWord }, { layoutReader }] = await Promise.all([
+    import('./word-review'),
+    import('../../../../packages/capabilities/src/word-feedback'),
+    import('../../../../packages/capabilities/src/word-layout'),
+  ]);
+  const xml = reviewXml(bytes, true);
   const groups: Table = new Map();
-  for (const [part, rows] of reviewParts(bytes, false).stories) {
+  let formats: (WordLayout | undefined)[] | undefined;
+  const { stories } = inspectWord(xml, false, (part, paragraphs, lines) => {
+    if (part !== 'word/document.xml') return;
+    try {
+      const read = layoutReader(xml.get('word/styles.xml'));
+      formats = paragraphs.map((p, i) => (lines[i]?.text.trim() ? read(p).info : undefined));
+    } catch {
+      // A malformed or oversized style sheet should not hide text differences.
+      formats = undefined;
+    }
+  });
+  for (const [part, rows] of stories) {
     const main = part === 'word/document.xml';
     const prefix = main ? '' : part.replace(/^word\//, '').replace(/\.xml$/, '') + ' · ';
     groups.set(
@@ -61,11 +95,23 @@ async function wordLines(bytes: Uint8Array) {
       rows.map(({ text }, index) => ({
         label: prefix + '¶ ' + (index + 1),
         text,
-        ...(main ? { bodyIndex: index } : {}),
+        ...(main ? { bodyIndex: index, layout: formats?.[index] } : {}),
       })),
     );
   }
-  return groups;
+  return { groups, available: !!formats };
+}
+function compareLayout(a?: WordLayout, b?: WordLayout) {
+  if (!a || !b) return;
+  const changed: LayoutDifference[] = [];
+  if (a.styleId !== b.styleId)
+    changed.push({ key: 'styleId', before: a.styleId, after: b.styleId });
+  for (const key of formatKeys) {
+    const before = a.mixed?.includes(key) ? null : a.format[key];
+    const after = b.mixed?.includes(key) ? null : b.format[key];
+    if (before !== after) changed.push({ key, before, after });
+  }
+  return changed.length ? changed : undefined;
 }
 
 // Align unchanged paragraphs using unique common anchors in document order.
@@ -109,9 +155,16 @@ export function align(left: Line[], right: Line[]) {
   let a = lead,
     b = lead;
   const pairs: [Line | undefined, Line | undefined][] = [];
+  // Equal words can still have different formatting. Keep these pairs in
+  // reading order, including repeated text next to an insertion.
+  function same(x: number, y: number) {
+    if (left[x].layout && right[y].layout) pairs.push([left[x], right[y]]);
+  }
+  for (let n = 0; n < lead; n++) same(n, n);
   for (const { i, j } of anchors.reverse()) {
     // Repeated text surrounding a unique anchor is still safe to align locally.
     while (a < i && b < j && left[a].text === right[b].text) {
+      same(a, b);
       a++;
       b++;
     }
@@ -123,9 +176,12 @@ export function align(left: Line[], right: Line[]) {
     }
     while (a < x || b < y)
       pairs.push([a < x ? left[a++] : undefined, b < y ? right[b++] : undefined]);
+    while (x < i && y < j) same(x++, y++);
+    if (i < l && j < r) same(i, j);
     a = i + 1;
     b = j + 1;
   }
+  for (let n = 0; n < left.length - l; n++) same(l + n, r + n);
   return pairs;
 }
 
@@ -138,14 +194,16 @@ export function compareTables(before: Table, after: Table, word = false): Compar
       b = after.get(id) ?? [];
     const pairs = word ? align(a, b) : [[a[0], b[0]]];
     for (const [old, next] of pairs) {
-      if (old?.text === next?.text && old?.result === next?.result) continue;
+      const formatting = word ? compareLayout(old?.layout, next?.layout) : undefined;
+      if (old?.text === next?.text && old?.result === next?.result && !formatting) continue;
       if (!old?.text.trim() && !next?.text.trim() && !old?.result && !next?.result) continue;
       total++;
       size +=
         (old?.text.length ?? 0) +
         (next?.text.length ?? 0) +
         (old?.result?.length ?? 0) +
-        (next?.result?.length ?? 0);
+        (next?.result?.length ?? 0) +
+        (formatting ? JSON.stringify(formatting).length : 0);
       if (total > 5000 || size > 3_000_000) continue;
       const label = (next ?? old)!.label;
       changes.push({
@@ -158,7 +216,16 @@ export function compareTables(before: Table, after: Table, word = false): Compar
         after: next?.text,
         previousResult: old?.result,
         result: next?.result,
-        kind: !next ? 'removed' : !old ? 'added' : old.text === next.text ? 'result' : 'edited',
+        ...(formatting ? { formatting } : {}),
+        kind: !next
+          ? 'removed'
+          : !old
+            ? 'added'
+            : old.text !== next.text
+              ? 'edited'
+              : formatting
+                ? 'formatted'
+                : 'result',
       });
     }
   }
@@ -171,8 +238,14 @@ export async function compareFiles(
   current: Uint8Array,
   read: (data: Uint8Array) => Promise<Piece[]>,
 ) {
-  if (format === 'docx')
-    return compareTables(await wordLines(previous), await wordLines(current), true);
+  if (format === 'docx') {
+    const before = await wordLines(previous),
+      after = await wordLines(current);
+    return {
+      ...compareTables(before.groups, after.groups, true),
+      ...(!before.available || !after.available ? { layoutUnavailable: true } : {}),
+    };
+  }
   return compareTables(group(await read(previous)), group(await read(current)));
 }
 
@@ -183,7 +256,7 @@ export function targets(changes: Change[], pieces: Piece[]) {
   return changes.map((c) => {
     const found =
       c.bodyIndex !== undefined
-        ? pieces[c.bodyIndex]
+        ? wordParagraph(pieces, c.bodyIndex + 1)
         : c.key !== undefined
           ? index.get(c.key)
           : undefined;

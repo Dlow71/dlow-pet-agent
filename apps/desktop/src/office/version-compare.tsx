@@ -5,6 +5,7 @@ import type { OfficeFile, OfficeVersion } from '../../../../packages/contracts/s
 import { difference, targets, type Change, type Comparison } from './comparison';
 import { plan, select, type Piece } from './document';
 import { processFile } from './jobs';
+import { layoutChanges } from './layout-changes';
 import './version-compare.css';
 
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
 };
 const badges = {
   edited: 'Edited text',
+  formatted: 'Format change',
   added: 'Added content',
   removed: 'Removed content',
   result: 'Updated result',
@@ -41,6 +43,19 @@ function canUndo(piece: Piece | undefined, c: Change) {
 
 function TextDelta({ change: c }: { change: Change }) {
   const { t } = useTranslation();
+  if (c.kind === 'formatted') {
+    const text = c.after ?? '';
+    if (text.length < 45) return <p dir="auto">{text}</p>;
+    return (
+      <details className="os-format-context">
+        <summary>
+          <span dir="auto">{Array.from(text.slice(0, 110)).slice(0, 42).join('')}…</span>
+          <span>{t('Collapse paragraph')}</span>
+        </summary>
+        <p dir="auto">{text}</p>
+      </details>
+    );
+  }
   if (c.kind === 'result') return <code>{c.after}</code>;
   if (!c.before || !c.after || c.before.length + c.after.length > 24000)
     return (
@@ -85,6 +100,7 @@ export function VersionCompare({
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(30);
   const [showResults, setShowResults] = useState(false);
+  const [showFormat, setShowFormat] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
     setResult(undefined);
@@ -112,20 +128,32 @@ export function VersionCompare({
   const items = useMemo(() => {
     if (!changes) return [];
     const index = targets(changes, current.pieces);
-    return changes.map((change, i) => ({ change, piece: index[i], i }));
-  }, [changes, current.pieces]);
+    return changes.map((change, i) => ({
+      change,
+      piece: index[i],
+      i,
+      rows: change.formatting ? layoutChanges(change.formatting, t) : undefined,
+    }));
+  }, [changes, current.pieces, t]);
+  const formatted = items.filter((x) => x.change.kind === 'formatted').length;
   const calculated = items.filter((x) => x.change.kind === 'result').length;
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return items.filter(
-      ({ change: c }) =>
+      ({ change: c, rows }) =>
+        (showFormat || c.kind !== 'formatted' || formatted === items.length) &&
         (showResults || c.kind !== 'result' || calculated === items.length) &&
         (!needle ||
-          [c.label, c.before, c.after, c.result, c.previousResult].some((s) =>
-            s?.toLowerCase().includes(needle),
-          )),
+          [
+            c.label,
+            c.before,
+            c.after,
+            c.result,
+            c.previousResult,
+            ...(rows?.flatMap((r) => [r.label, r.before, r.after]) ?? []),
+          ].some((s) => s?.toLowerCase().includes(needle))),
     );
-  }, [items, query, calculated, showResults]);
+  }, [items, query, calculated, showResults, formatted, showFormat]);
   return (
     <section className="os-comparison">
       <div className="os-line">
@@ -159,7 +187,9 @@ export function VersionCompare({
           <small>
             {t(
               /\.docx$/i.test(current.name)
-                ? 'Compares accepted text by paragraph. Check formatting and review marks in the document.'
+                ? result.diff.layoutUnavailable
+                  ? 'Only accepted text could be compared. Check formatting manually.'
+                  : 'Compares accepted text and common body formatting. A dash means no clear value. Check pagination, mixed formatting and review marks separately.'
                 : /\.xlsx$/i.test(current.name)
                   ? 'Compares indexed cells, formulas and their results. Look at charts and hidden sheets separately.'
                   : 'Compares indexed slide text and speaker notes. Check layouts, hidden slides and charts separately.',
@@ -169,6 +199,16 @@ export function VersionCompare({
             <small className="os-warning">
               {t('Only part of this comparison fits in the preview.')}
             </small>
+          )}
+          {formatted > 0 && formatted !== items.length && (
+            <label className="os-line">
+              <input
+                type="checkbox"
+                checked={showFormat}
+                onChange={(e) => setShowFormat(e.target.checked)}
+              />
+              {t('Include format-only changes · {{count}}', { count: formatted })}
+            </label>
           )}
           {calculated > 0 && calculated !== items.length && (
             <label className="os-line">
@@ -184,6 +224,15 @@ export function VersionCompare({
             <div className="os-search">
               <Search size={14} />
               <input
+                type="search"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && !e.nativeEvent.isComposing && query) {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setQuery('');
+                    setLimit(30);
+                  }
+                }}
                 aria-label={t('Search changes')}
                 placeholder={t('Search changes')}
                 value={query}
@@ -194,8 +243,13 @@ export function VersionCompare({
               />
             </div>
           )}
-          {!!items.length && !visible.length && <small>{t('No matches')}</small>}
-          {visible.slice(0, limit).map(({ change: c, piece, i }) => {
+          {!!items.length && !visible.length && <small role="status">{t('No matches')}</small>}
+          {visible.length > 0 && visible.length < items.length && (
+            <small role="status">
+              {t('{{found}} of {{total}} returned', { found: visible.length, total: items.length })}
+            </small>
+          )}
+          {visible.slice(0, limit).map(({ change: c, piece, i, rows }) => {
             const display = (s: string) => (c.notes ? s.replace('Notes', t('Speaker notes')) : s);
             const label =
               (c.previousLabel ? display(c.previousLabel) + ' → ' : '') + display(c.label);
@@ -219,6 +273,20 @@ export function VersionCompare({
                   </small>
                 </div>
                 <TextDelta change={c} />
+                {c.formatting && (
+                  <dl className="os-format-diff">
+                    {rows?.map(({ label, before, after }) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>
+                          <bdi>{before}</bdi>
+                          {' → '}
+                          <bdi>{after}</bdi>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 {(c.previousResult !== undefined || c.result !== undefined) && (
                   <small className="os-change-result">
                     {t('Displayed value')} · <bdi>{c.previousResult ?? '—'}</bdi> →{' '}
@@ -232,7 +300,9 @@ export function VersionCompare({
                     onClick={() => restore(piece, c.before!)}
                   >
                     <Undo2 size={13} />
-                    {t('Preview undo for this change')}
+                    {t(
+                      c.formatting ? 'Preview undo for text only' : 'Preview undo for this change',
+                    )}
                   </button>
                 )}
               </article>
