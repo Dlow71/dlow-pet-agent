@@ -6,12 +6,18 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class TestButton {
-  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long position);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint action, int x, int y, uint data, UIntPtr extra);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint procId);
-  public static bool Click(IntPtr hwnd,int id) {
+  public static bool Click(int x,int y,int id) {
+      IntPtr hwnd = WindowFromPoint((long)(uint)x | ((long)y<<32));
       uint pid;
       GetWindowThreadProcessId(hwnd,out pid);
-      return id==pid && PostMessage(hwnd,0xF5,IntPtr.Zero,IntPtr.Zero);
+      if (id != pid || !SetCursorPos(x,y)) return false;
+      mouse_event(2,0,0,0,UIntPtr.Zero);
+      mouse_event(4,0,0,0,UIntPtr.Zero);
+      return true;
   }
 }
 '@
@@ -20,7 +26,6 @@ $desktop=[System.Windows.Automation.AutomationElement]::RootElement
 $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
 foreach($button in 'Deny','允许本次任务'){
   $label=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$button)
-  $label=[System.Windows.Automation.AndCondition]::new($label,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))
   $limit=[DateTime]::UtcNow.AddSeconds(26)
   $clicked=$false
   while (!$clicked -and [DateTime]::UtcNow -lt $limit) {
@@ -29,12 +34,12 @@ foreach($button in 'Deny','允许本次任务'){
     foreach ($root in $desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$condition)){
       $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$label)
       if ($null -ne $target) {
-        $hwnd = $target.Current.NativeWindowHandle
-        if ($hwnd -ne 0) {
-          if (![TestButton]::Click([IntPtr]$hwnd,$proc.Id)) { throw 'Button must belong to the test process' }
-        } else {
-          $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        }
+        $box = $target.Current.BoundingRectangle
+        Write-Host "Target: $($target.Current.ClassName) $($target.Current.ControlType.ProgrammaticName) $box"
+        if ($box.IsEmpty -or $box.Width -le 0) { continue }
+        $x = [int]($box.Left + $box.Width/2)
+        $y = [int]($box.Top + $box.Height/2)
+        if (![TestButton]::Click($x,$y,$proc.Id)) { continue }
         Write-Host "Native dialog button pressed in isolated test: $button"
         $clicked=$true
         break
