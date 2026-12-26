@@ -1,8 +1,10 @@
+import { buildPaths } from './build-storage';
 import { readdir, readFile, writeFile, mkdir, copyFile, cp } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 
 const root = resolve(import.meta.dir, '..');
-const destination = resolve(root, 'apps/desktop/resources/licenses/npm');
+const { resources } = buildPaths(root);
+const destination = resolve(resources, 'licenses/npm');
 await mkdir(destination, { recursive: true });
 const seen = new Set<string>();
 const inventory: Record<string, unknown>[] = [];
@@ -58,7 +60,7 @@ async function collectModules(modules: string, runtime = false): Promise<void> {
   }
 }
 // Collect actual shipped modules first, even if absent from the workspace Bun cache.
-await collectModules(resolve(root, 'apps/desktop/resources/node_modules'), true);
+await collectModules(resolve(resources, 'node_modules'), true);
 for (const item of await readdir(resolve(root, 'node_modules/.bun'), { withFileTypes: true })) {
   if (!item.isDirectory() || item.name === 'node_modules') continue;
   await collectModules(resolve(root, 'node_modules/.bun', item.name, 'node_modules'));

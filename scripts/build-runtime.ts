@@ -1,3 +1,4 @@
+import { buildPaths } from './build-storage';
 import { build } from 'esbuild';
 import { mkdir, copyFile, chmod, writeFile, readFile, readdir, unlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -5,7 +6,7 @@ import { resolve, dirname } from 'node:path';
 import { existsSync } from 'node:fs';
 
 const root = resolve(import.meta.dir, '..');
-const output = resolve(root, 'apps/desktop/resources');
+const output = buildPaths(root).resources;
 await mkdir(output, { recursive: true });
 await import('./prepare-marketplace');
 await writeFile(resolve(output, 'pi-host-sdk.mjs'), "export { ProjectTrustStore } from '@earendil-works/pi-coding-agent';\n");

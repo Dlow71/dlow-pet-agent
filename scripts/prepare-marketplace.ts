@@ -2,7 +2,8 @@ import { readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createPackageArchive } from '../apps/desktop/electron/package-archive';
-const root = resolve(import.meta.dir, '..'), output = join(root, 'apps/desktop/resources/marketplace');
+import { buildPaths } from './build-storage';
+const root = resolve(import.meta.dir, '..'), output = join(buildPaths(root).resources, 'marketplace');
 mkdirSync(join(output, 'packages'), { recursive: true });
 const index = JSON.parse(readFileSync(join(root, 'assets/marketplace/curated.json'), 'utf8'));
 for (const item of index.packages) {

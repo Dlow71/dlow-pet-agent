@@ -1,4 +1,4 @@
-import { browserCache } from './build-storage';
+import { browserCache, buildPaths } from './build-storage';
 import { createRequire } from 'node:module';
 import { existsSync, constants } from 'node:fs';
 import { cp, mkdir, writeFile, readdir, readlink, rm } from 'node:fs/promises';
@@ -10,7 +10,7 @@ const require = createRequire(resolve(root, 'packages/capabilities/package.json'
 const packageFile = require.resolve('playwright-core/package.json');
 const packageRoot = dirname(packageFile);
 const cache = browserCache(root);
-const output = resolve(root, 'apps/desktop/resources');
+const output = buildPaths(root).resources;
 const environment = {
   ...process.env,
   PLAYWRIGHT_BROWSERS_PATH: cache,

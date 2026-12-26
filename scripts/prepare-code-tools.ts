@@ -13,8 +13,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { buildPaths } from './build-storage';
 
-const output = resolve(import.meta.dir, '../apps/desktop/resources/code-tools');
+const root = resolve(import.meta.dir, '..');
+const output = join(buildPaths(root).resources, 'code-tools');
+const local = join(buildPaths(root, []).resources, 'code-tools');
 await mkdir(output, { recursive: true });
 const arch = process.arch === 'arm64' ? 'aarch64' : process.arch === 'x64' ? 'x86_64' : '';
 const target =
@@ -39,12 +42,25 @@ for (const tool of [
   const binaryName = `${tool.name}${process.platform === 'win32' ? '.exe' : ''}`;
   const metadata = join(output, `${tool.name}.json`);
   const binary = join(output, binaryName);
-  if (existsSync(metadata) && existsSync(binary)) {
-    const saved = JSON.parse(await readFile(metadata, 'utf8'));
+  const cache = existsSync(metadata) && existsSync(binary) ? output : local;
+  const cached = join(cache, binaryName);
+  const description = join(cache, `${tool.name}.json`);
+  if (existsSync(description) && existsSync(cached)) {
+    const saved = JSON.parse(await readFile(description, 'utf8'));
+    const bytes = await readFile(cached);
     const sha256 = createHash('sha256')
-      .update(await readFile(binary))
+      .update(bytes)
       .digest('hex');
     if (saved.version === tool.version && saved.target === target && saved.sha256 === sha256) {
+      // Seed a fresh package only with the matching binary and its own notices.
+      if (cache !== output) {
+        await writeFile(binary, bytes, { mode: 0o755 });
+        await writeFile(metadata, JSON.stringify(saved, null, 2));
+        for (const name of await readdir(cache)) {
+          if (name.startsWith(tool.name + '-') && /^(LICENSE|COPYING)/.test(name.slice(tool.name.length + 1)))
+            await copyFile(join(cache, name), join(output, name));
+        }
+      }
       manifests.push(saved);
       continue;
     }

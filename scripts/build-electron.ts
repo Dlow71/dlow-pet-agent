@@ -1,3 +1,4 @@
+import { buildPaths } from './build-storage';
 import { build } from 'esbuild';
 import { mkdir, writeFile, cp, chmod, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -40,13 +41,14 @@ export async function collectReleaseProvenance(
 async function buildElectron() {
   const root = resolve(import.meta.dir, '..'),
     desktop = resolve(root, 'apps/desktop'),
-    out = resolve(desktop, 'electron-dist');
+    { app, resources } = buildPaths(root),
+    out = resolve(app, 'electron-dist');
   const isPreview = process.env.DLOW_ELECTRON_RELEASE !== '1';
   const releaseProvenance = await collectReleaseProvenance(root, !isPreview);
   await mkdir(out, { recursive: true });
   await build({
     entryPoints: [resolve(desktop, 'electron/terminal-service.ts')],
-    outfile: resolve(desktop, 'resources/terminal-service.mjs'),
+    outfile: resolve(resources, 'terminal-service.mjs'),
     bundle: true,
     platform: 'node',
     format: 'esm',
@@ -54,7 +56,7 @@ async function buildElectron() {
     external: ['node-pty', 'koffi'],
   });
   const ptySource = await realpath(resolve(desktop, 'node_modules/node-pty'));
-  const ptyOutput = resolve(desktop, 'resources/node_modules/node-pty');
+  const ptyOutput = resolve(resources, 'node_modules/node-pty');
   await cp(ptySource, ptyOutput, {
     recursive: true,
     filter: (path) => {
@@ -128,11 +130,11 @@ async function buildElectron() {
       ...(releaseProvenance ? { releaseProvenance } : {}),
     }),
   );
-  await cp(resolve(root, 'assets/skills'), resolve(desktop, 'resources/skills'), { recursive: true });
-  await cp(resolve(root, 'assets/branding/window-icon.png'), resolve(desktop, 'resources/icon.png'));
-  await cp(resolve(root, 'assets/branding/app-icon.png'), resolve(desktop, 'resources/app-icon.png'));
-  await cp(resolve(root, 'vendor/zcode-model-option-map/LICENSE'), resolve(desktop, 'resources/licenses/ZCode-LICENSE.txt'));
-  await cp(resolve(root, 'vendor/zcode-model-option-map/UPSTREAM-NOTICE.md'), resolve(desktop, 'resources/licenses/ZCode-NOTICE.md'));
+  await cp(resolve(root, 'assets/skills'), resolve(resources, 'skills'), { recursive: true });
+  await cp(resolve(root, 'assets/branding/window-icon.png'), resolve(resources, 'icon.png'));
+  await cp(resolve(root, 'assets/branding/app-icon.png'), resolve(resources, 'app-icon.png'));
+  await cp(resolve(root, 'vendor/zcode-model-option-map/LICENSE'), resolve(resources, 'licenses/ZCode-LICENSE.txt'));
+  await cp(resolve(root, 'vendor/zcode-model-option-map/UPSTREAM-NOTICE.md'), resolve(resources, 'licenses/ZCode-NOTICE.md'));
   console.log('Built Electron main process and sandboxed preload.');
 }
 

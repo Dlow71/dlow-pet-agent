@@ -2,7 +2,31 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, realpathSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { browserCache, buildStorage, packageStorage } from '../scripts/build-storage';
+import { browserCache, buildStorage, packageStorage, buildPaths } from '../scripts/build-storage';
+
+test('package inputs, node_modules replacement and frontend stay in a single disposable job tree', () => {
+  const disk = mkdtempSync(join(tmpdir(), 'waven-package-inputs-'));
+  try {
+    const checkout = join(disk, 'checkout');
+    const job = join(disk, 'package staging with spaces');
+    const args = ['--package-stage', job];
+    expect(() => buildPaths(checkout, args)).toThrow('staging directory');
+    expect(existsSync(job)).toBe(false);
+    mkdirSync(job);
+    expect(buildPaths(checkout, args)).toEqual({
+      app: join(job, 'app'),
+      resources: join(job, 'resources'),
+      dependencies: join(job, 'runtime-staging'),
+    });
+    expect(buildPaths(checkout, [])).toEqual({
+      app: join(checkout, 'apps', 'desktop'),
+      resources: join(checkout, 'apps', 'desktop', 'resources'),
+      dependencies: join(checkout, '.local', 'runtime-staging'),
+    });
+  } finally {
+    rmSync(disk, { recursive: true, force: true });
+  }
+});
 
 test('a build disk isolates platform caches, preview builds and releases without recreating a missing mount', () => {
   const temp = mkdtempSync(join(tmpdir(), 'waven-build-storage-'));

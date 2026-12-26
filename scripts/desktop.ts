@@ -1,4 +1,4 @@
-import { packageStorage } from './build-storage';
+import { buildPaths, packageStorage } from './build-storage';
 import { spawn, execFileSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
 import { mkdir, mkdtemp, cp, writeFile, readFile, rm } from 'node:fs/promises';
@@ -77,9 +77,12 @@ if (isRelease) {
 const electronPackage = join(desktop, 'node_modules/electron');
 if (!existsSync(join(electronPackage, 'path.txt')))
   await run('node', [join(electronPackage, 'install.js')]);
-await run(process.execPath, ['scripts/build-runtime.ts']);
-await run(process.execPath, ['scripts/build-electron.ts']);
+async function compileHost(flags: string[] = []) {
+  await run(process.execPath, ['scripts/build-runtime.ts', ...flags]);
+  await run(process.execPath, ['scripts/build-electron.ts', ...flags]);
+}
 if (mode === 'dev') {
+  await compileHost();
   const vite = spawn(process.execPath, ['run', '--cwd', desktop, 'dev'], {
     cwd: root,
     stdio: 'inherit',
@@ -116,15 +119,25 @@ if (mode === 'dev') {
     stop();
   }
 } else {
-  await run(process.execPath, ['run', '--cwd', desktop, 'build']);
   // Build from a fresh dependency tree; a previous package must never leak removed
   // modules or stale UI files into the next installer.
   const stagingRoot = resolve(
     parseOption('--staging-dir') ?? storage?.staging ?? join(root, '.local/electron-staging'),
   );
   await mkdir(stagingRoot, { recursive: true });
-  const staging = await mkdtemp(join(stagingRoot, 'app-'));
+  const work = await mkdtemp(join(stagingRoot, 'app-'));
   try {
+    // With a build disk, compile into this one job's tree on that disk. Don't
+    // overwrite a running dev host or copy a second frontend from the checkout.
+    const isolated = !!(storage || parseOption('--staging-dir'));
+    const flags = isolated ? ['--package-stage', work] : [];
+    const { app, resources } = buildPaths(root, flags);
+    const staging = isolated ? app : work;
+    await compileHost(flags);
+    await run(process.execPath, [
+      'run', '--cwd', desktop, 'build',
+      ...(isolated ? ['--outDir', join(staging, 'dist')] : []),
+    ]);
     const source = JSON.parse(await readFile(join(desktop, 'package.json'), 'utf8'));
     const dependencies = Object.fromEntries(
       ['@napi-rs/keyring', 'electron-updater', 'koffi']
@@ -149,8 +162,10 @@ if (mode === 'dev') {
         2,
       ),
     );
-    await cp(join(desktop, 'electron-dist'), join(staging, 'electron-dist'), { recursive: true });
-    await cp(join(desktop, 'dist'), join(staging, 'dist'), { recursive: true });
+    if (!isolated) {
+      await cp(join(desktop, 'electron-dist'), join(staging, 'electron-dist'), { recursive: true });
+      await cp(join(desktop, 'dist'), join(staging, 'dist'), { recursive: true });
+    }
     await run(
       process.execPath,
       ['install', '--production', '--linker=hoisted', '--ignore-scripts'],
@@ -190,13 +205,13 @@ if (mode === 'dev') {
       ],
       extraResources: [
         {
-          from: join(desktop, 'resources'),
+          from: resources,
           to: 'runtime',
           filter: ['**/*', '!web/**', '!node_modules{,/**/*}', ...(lite ? ['!browser-runtime{,/**/*}', '!browser-runtime.json'] : [])],
         },
         // Keep the entire hoisted tree, including worker/WASM transitive assets.
         {
-          from: join(desktop, 'resources/node_modules'),
+          from: join(resources, 'node_modules'),
           to: 'runtime/node_modules',
           filter: ['**/*', '!**/*.pdb'],
         },
@@ -239,7 +254,7 @@ if (mode === 'dev') {
         onlyLoadAppFromAsar: true,
       },
     };
-    const configFile = join(root, '.local/electron-builder.json');
+    const configFile = join(isolated ? work : join(root, '.local'), 'electron-builder.json');
     await writeFile(configFile, JSON.stringify(configuration, null, 2));
     const builder = join(desktop, 'node_modules/electron-builder/cli.js');
     const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: signed ? 'true' : 'false' };
@@ -282,6 +297,6 @@ if (mode === 'dev') {
         resolve(packagedResources, '../..'),
       ]);
   } finally {
-    await rm(staging, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true });
   }
 }

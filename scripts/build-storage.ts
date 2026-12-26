@@ -1,6 +1,28 @@
 import { isAbsolute, join } from 'node:path';
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 
+// Only the packager passes this private argument, pointing to its own fresh
+// directory. Ordinary development and tests keep the checkout's build paths.
+export function buildPaths(checkout: string, args = process.argv.slice(2)) {
+  const index = args.indexOf('--package-stage');
+  if (index === -1) {
+    const app = join(checkout, 'apps', 'desktop');
+    return {
+      app,
+      resources: join(app, 'resources'),
+      dependencies: join(checkout, '.local', 'runtime-staging'),
+    };
+  }
+  const stage = args[index + 1];
+  if (!stage || !isAbsolute(stage) || !statSync(stage, { throwIfNoEntry: false })?.isDirectory())
+    throw new Error('Missing package staging directory');
+  return {
+    app: join(stage, 'app'),
+    resources: join(stage, 'resources'),
+    dependencies: join(stage, 'runtime-staging'),
+  };
+}
+
 /** An explicitly configured disk must be mounted. Never recreate a missing
  * volume directory on the startup disk, or change ordinary checkout builds. */
 export function buildStorage(

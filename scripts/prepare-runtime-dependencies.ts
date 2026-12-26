@@ -1,10 +1,12 @@
+import { buildPaths } from './build-storage';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dir, '..');
-const output = join(root, 'apps/desktop/resources/node_modules');
+const { resources, dependencies: stagingRoot } = buildPaths(root);
+const output = join(resources, 'node_modules');
 const adapter = await Bun.file(join(root, 'packages/agent-adapter/package.json')).json();
 const capabilities = await Bun.file(join(root, 'packages/capabilities/package.json')).json();
 const pi = JSON.parse(await readFile(
@@ -26,7 +28,6 @@ if (pi.version !== '1.6.1' || Object.entries(dependencies).some(([name, version]
   !/^\d+\.\d+\.\d+$/.test(version) || (name.startsWith('@earendil-works/pi-') && version !== pi.version),
 )) throw new Error('Standalone runtime dependencies must match the pinned Pi 1.6.1 toolchain.');
 
-const stagingRoot = join(root, '.local/runtime-staging');
 await mkdir(stagingRoot, { recursive: true });
 const staging = await mkdtemp(join(stagingRoot, 'production-'));
 try {
