@@ -1,0 +1,39 @@
+name: Verify Windows setup progress on CNB download
+on:
+  push:
+    branches: [codex/windows-feedback-validation]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          cache: false
+      - name: Build and run the installer and verify visible progress
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          CGO_ENABLED: '0'
+        shell: pwsh
+        run: |
+          $hash = '6bdb155246a5a5d0beaff3ac8b1a9995645c8abb2b553ff1875b127a68b1c376'
+          $target = Join-Path $env:RUNNER_TEMP 'Waven-Setup-0.6.0-win-x64.exe'
+          Push-Location installers/windows
+          go build -trimpath -ldflags "-H=windowsgui -s -w -X main.digest=$hash -X main.length=363597119 -X main.address=https://cnb.cool/dlowapi/waven/-/releases/download/v0.6.0/Waven-0.6.0-win-x64.exe -X main.version=0.6.0" -o $target .
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          Pop-Location
+          ./scripts/test-windows-setup.ps1 -Version '0.6.0' -PackageHash $hash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: progress-check
+          retention-days: 5
+          path: |
+            progress-*.png
+            ${{ runner.temp }}/Waven-Setup-0.6.0-win-x64.exe
