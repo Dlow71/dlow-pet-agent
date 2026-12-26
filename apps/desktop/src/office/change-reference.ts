@@ -48,11 +48,9 @@ export function changeReference(
   const lines = [source + ' → ' + t('Working copy')];
   // Keep omitted context private. Never silently attach the folded part
   // of a paragraph, and never truncate the actual change.
-  if (kind === 'formatted') {
-    if (after) lines.push(paragraphPreview(after));
-  } else if (kind === 'result') {
+  if (kind === 'result') {
     if (after) lines.push(after);
-  } else {
+  } else if (kind !== 'formatted') {
     let oldText = before,
       newText = after;
     if (before && after && before.length + after.length <= 24000) {
@@ -65,6 +63,7 @@ export function changeReference(
   }
   for (const row of layoutChanges(formatting ?? [], t))
     lines.push(row.label + ' · ' + row.before + ' → ' + row.after);
+  if (kind === 'formatted' && after) lines.push(paragraphPreview(after));
   if (previousResult !== undefined || result !== undefined)
     lines.push(t('Displayed value') + ' · ' + (previousResult ?? '—') + ' → ' + (result ?? '—'));
   const text = lines.join('\n');

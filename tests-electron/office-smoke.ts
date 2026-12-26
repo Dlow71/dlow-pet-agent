@@ -389,6 +389,45 @@ try {
         (await page.evaluate(() => innerWidth < 900))
       )
         await toggle.click();
+      await reader.locator('.os-reading').evaluate((area) => {
+        const lines = Array.from(area.querySelectorAll('[data-text-index]'));
+        const last = lines.at(-1)!.firstChild!;
+        window
+          .getSelection()!
+          .setBaseAndExtent(lines[0].firstChild!, 0, last, last.textContent!.length);
+        area.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      });
+      await reader.locator('.os-reader-edit').click();
+      const pages = pane.locator('.os-scope-pages');
+      await pages.waitFor();
+      assert.equal(await ranges.count(), 4);
+      await pages.locator('button').last().click();
+      assert.deepEqual(await ranges.locator('p').allTextContents(), ['[1] Sample']);
+      await ranges.getByRole('button', { name: /^(Manual revision|手动修改)$/ }).click();
+      assert.equal(await pane.locator('textarea').inputValue(), '[1] Sample');
+      await pane.getByRole('button', { name: /^(Cancel|取消)$/ }).click();
+      await pages.waitFor();
+      assert.equal(await pages.locator('small').innerText(), '2 / 2');
+      await ranges.getByRole('button', { name: /^(Remove|移除)$/ }).click();
+      assert.equal(await pages.count(), 0);
+      assert.deepEqual(await ranges.locator('p').allTextContents(), [
+        'Title',
+        'Abstract',
+        'Study visits [1]',
+        'References',
+      ]);
+      await pane.locator('.os-to-instructions').click();
+      assert(await pane.locator('textarea').evaluate((input) => document.activeElement === input));
+      for (let i = 0; i < 4; i++)
+        await ranges
+          .first()
+          .getByRole('button', { name: /^(Remove|移除)$/ })
+          .click();
+      if (
+        (await toggle.getAttribute('aria-expanded')) === 'true' &&
+        (await page.evaluate(() => innerWidth < 900))
+      )
+        await toggle.click();
       await reader.locator('.os-reader-bar button').first().click();
       await reader.waitFor({ state: 'detached' });
       assert(await originalLayout?.evaluate((el) => el.isConnected));
@@ -670,7 +709,7 @@ try {
     await page.locator('.os-pane:visible textarea').inputValue(),
     /Summarize the selected differences|按位置整理修改说明/,
   );
-  await quoted.locator('button.os-link').click();
+  await quoted.locator('.os-selection-heading button.os-link').click();
   await citeTitle.waitFor();
   assert.equal(await diffs.count(), 1);
   assert(await citeTitle.isChecked());

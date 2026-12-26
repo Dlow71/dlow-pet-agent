@@ -42,11 +42,16 @@
   padding-right: 150px;
 }
 .os-top b,
-.os-line small {
+.os-line small[title] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+.os-line small:not([title]) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .os-top b {
   font-size: 14px;
@@ -335,11 +340,64 @@
 }
 .os-scope,
 .os-scroll {
-  overflow: auto;
-  max-height: 32vh;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.os-scroll {
+  overflow: auto;
+}
+.os-scope-pages,
+.os-selection-heading {
+  justify-content: space-between;
+}
+.os-selection-summary {
+  gap: 6px;
+}
+.os-selection-summary span,
+.os-selection-summary .os-to-instructions {
+  white-space: nowrap;
+}
+.os-selection-summary small {
+  text-align: end;
+  line-height: 1.45;
+}
+.os-selection-heading :is(button.os-link, strong) {
+  flex: 1 1 100px;
+  min-width: 0;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.os-selection-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.os-scope .os-selection-text p {
+  max-height: none;
+  white-space: pre-wrap;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.os-selection-text[data-expanded='false'] p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.office-studio .os-rail .os-selection-text[data-expanded='true'] button {
+  order: -1;
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  align-self: stretch;
+  justify-content: flex-start;
+}
+.os-destinations small {
+  flex-basis: 100%;
+  line-height: 1.55;
 }
 .os-block {
   display: flex;
@@ -444,6 +502,9 @@
   background: var(--bg-raised);
   padding: 10px 0;
   border-top: 1px solid var(--border);
+}
+.os-bottom.os-ask-footer {
+  position: static;
 }
 .os-bottom .os-primary {
   margin-left: auto;

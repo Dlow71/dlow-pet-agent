@@ -166,6 +166,14 @@ export const officeChinese: Record<string, string> = {
   'Summarize the selected differences with their locations. Distinguish text and formatting changes from displayed calculation results. Cite the excerpts and flag what still needs checking. Do not infer that the original was updated.':
     '请按位置整理修改说明。区分内容修改、格式调整和计算结果显示值的变化。引用所选摘录，列出仍需核实的事项，不要推断已写回原件。',
   'Summarize changes': '整理修改说明',
+  'Asking sends the full selected excerpts, including collapsed text, and your instructions. Review changes before applying.':
+    '提问会发送所选摘录的完整内容（包括折叠文字）和你的要求。确认建议后才会修改。',
+  'Asking sends the shown crops, full selected excerpts and instructions to the model.':
+    '提问会向模型发送你选的局部截图、完整摘录（包括折叠文字）和你的要求。',
+  'Expand excerpt': '展开摘录',
+  'Collapse excerpt': '收起摘录',
+  Prompt: '写要求',
+  'All {{count}} selections are included, across all pages.': '本轮包含所有页的 {{count}} 条选区。',
   'Show all changes': '显示全部差异',
   'Original file': '原件',
   'Initial file': '初始文件',

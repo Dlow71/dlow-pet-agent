@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { ReviewSelections, canLocate, useSelectionPage } from './review-selections';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
   FileDiff,
   BookOpen,
-  X,
+  ArrowDownToLine,
   PencilLine,
   Send,
   ScanText,
@@ -85,10 +86,6 @@ const titles = {
   pptx: ['Defense slides', 'Verify claims'],
 };
 
-function canLocate(p: Slice) {
-  return !p.external || !!(p.feedback || p.comparison || p.pdfPage);
-}
-
 function Sources({
   ids,
   scope,
@@ -149,6 +146,8 @@ export function Review({
   const [feedback, setFeedback] = useState('');
   const [rewrite, setRewrite] = useState<{ id: number; text: string }>();
   const [prompt, setPrompt] = useState<string>();
+  const promptField = useRef<HTMLTextAreaElement>(null);
+  const pagination = useSelectionPage(scope.length);
   const [editing, edit] = useState<{ index: number; value: string }>();
   const count = scope.filter((p) => p.editable).length;
   const hasFeedback = scope.some((p) => p.feedback);
@@ -407,11 +406,29 @@ export function Review({
   }
   return (
     <>
-      <div className="os-heading">
+      <div className="os-heading os-selection-summary">
         <ScanText size={17} />
-        {t('Selection')}
+        <span>{t('Selection')}</span>
+        {!!scope.length && (
+          <button
+            className="os-link os-to-instructions"
+            onClick={() => {
+              promptField.current?.focus({ preventScroll: true });
+              promptField.current?.scrollIntoView({ block: 'center' });
+            }}
+          >
+            <ArrowDownToLine size={13} />
+            {t('Prompt')}
+          </button>
+        )}
         <small>
-          {count} {t('Editable')} · {scope.length - count} {t('Reference')}
+          <span>
+            {count} {t('Editable')}
+          </span>{' '}
+          ·{' '}
+          <span>
+            {scope.length - count} {t('Reference')}
+          </span>
         </small>
       </div>
       {format !== 'pdf' && !reviewOnly && !reading && (
@@ -459,53 +476,16 @@ export function Review({
           </button>
         </div>
       ) : (
-        <div className="os-scope">
-          {scope.map((p, i) => (
-            <article key={p.key} className="os-block">
-              <div className="os-line">
-                {canLocate(p) ? (
-                  <button className="os-link" onClick={() => locate(p)}>
-                    {i + 1} · {p.label}
-                  </button>
-                ) : (
-                  <strong dir="auto">
-                    {i + 1} · {p.label}
-                  </strong>
-                )}
-                <small>{t(p.editable ? 'Editable' : 'Reference')}</small>
-                {p.editable && (
-                  <button
-                    aria-label={t('Manual revision')}
-                    title={t('Manual revision')}
-                    disabled={pending}
-                    onClick={() => {
-                      setManual(true);
-                      edit({ index: i, value: p.text });
-                    }}
-                  >
-                    <PencilLine size={13} />
-                  </button>
-                )}
-                <button disabled={pending} aria-label={t('Remove')} onClick={() => remove(i)}>
-                  <X size={14} />
-                </button>
-              </div>
-              {p.image && (
-                <img
-                  className="os-review-crop"
-                  alt={t('Selected PDF region')}
-                  src={'data:image/jpeg;base64,' + p.image}
-                />
-              )}
-              <p>{p.text}</p>
-              {p.display && (
-                <small>
-                  {t('Displayed value')} · {p.display}
-                </small>
-              )}
-            </article>
-          ))}
-        </div>
+        <ReviewSelections
+          pagination={pagination}
+          scope={scope}
+          locate={locate}
+          remove={remove}
+          edit={(i) => {
+            setManual(true);
+            edit({ index: i, value: scope[i].text });
+          }}
+        />
       )}
       {scope.length > 0 && (
         <div className="os-line os-destinations">
@@ -551,6 +531,8 @@ export function Review({
         ))}
       </div>
       <textarea
+        ref={promptField}
+        aria-label={t('Ask about this selection')}
         value={instruction}
         disabled={pending}
         onChange={(e) => setPrompt(e.target.value)}
@@ -561,8 +543,8 @@ export function Review({
       <small>
         {t(
           images
-            ? 'Only the shown crops, listed text and instruction go to the model when you ask.'
-            : 'Only the listed passages and instruction go to the selected model. Changes require review.',
+            ? 'Asking sends the shown crops, full selected excerpts and instructions to the model.'
+            : 'Asking sends the full selected excerpts, including collapsed text, and your instructions. Review changes before applying.',
         )}
       </small>
       {visionMissing && (
@@ -570,7 +552,7 @@ export function Review({
           {t('Enable image input for a vision-capable model in Settings before sending images')}
         </small>
       )}
-      <div className="os-line os-bottom">
+      <div className="os-line os-bottom os-ask-footer">
         {connect ? (
           <small>{t('Manual edits work offline.')}</small>
         ) : (
