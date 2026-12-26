@@ -1,12 +1,45 @@
 import { unzipSync } from 'fflate';
 import { officeFormat } from '../../../../packages/contracts/src/office';
-import { cellName, coordinate, plan, type Indexed, type Piece, type Task } from './document';
+import { refreshedChart } from '../../../../packages/contracts/src/chart-cache';
+export { refreshedChart } from '../../../../packages/contracts/src/chart-cache';
+import { coordinate, plan, type Indexed, type Piece, type Task } from './document';
 
 const incomplete = () => new Error('Incomplete document index');
 const conflict = () => new Error('Review scope changed');
 const verification = () => new Error('File verification failed');
 
-async function word({ bytes, edits, tracked }: Task): Promise<Indexed> {
+async function word({
+  bytes,
+  edits,
+  tracked,
+  feedbackOnly,
+  reviewOnly,
+  preferQuickReview,
+}: Task): Promise<Indexed> {
+  const { allowCommentEdits, reviewParts, saveSimpleReview, verifyReview } =
+    await import('./word-review');
+  if (reviewOnly && edits) throw new Error('This Word document is restricted to read-only review');
+  const review = reviewParts(bytes, !reviewOnly || !!feedbackOnly);
+  const feedback = review.feedback;
+  if (feedbackOnly) return { pieces: [], feedback };
+  // With hundreds of ranges the editor builds a large layout tree. Let the
+  // reader see notes immediately and explicitly enter layout editing later.
+  const quickReview =
+    !reviewOnly &&
+    preferQuickReview &&
+    !edits &&
+    feedback.entries.length >= 300 &&
+    review.stories.has('word/document.xml');
+  if (reviewOnly || quickReview) {
+    const pieces: Piece[] = (review.stories.get('word/document.xml') ?? []).map((line, i) => ({
+      at: { kind: 'docx', story: 'body', paragraph: String(i + 1) },
+      key: 'readonly-' + i,
+      label: '¶ ' + (i + 1),
+      text: line.text,
+      readOnly: true,
+    }));
+    return { pieces, feedback, ...(quickReview ? { quickReview: true } : {}) };
+  }
   const { createYrsSession, saveYrsDocx } = await import('@betteroffice/docx/yrs');
   const doc = await createYrsSession();
   try {
@@ -32,7 +65,8 @@ async function word({ bytes, edits, tracked }: Task): Promise<Indexed> {
         });
       }
     }
-    if (!edits) return { pieces };
+    allowCommentEdits(review, pieces);
+    if (!edits) return { pieces, feedback };
     const batch = plan(pieces, edits);
     const sessionId = doc.paragraphIdentities().sessionId;
     const proposals = batch.operations.map(({ part, offset, before, after }, i) => {
@@ -70,10 +104,39 @@ async function word({ bytes, edits, tracked }: Task): Promise<Indexed> {
       )
         throw conflict();
     }
-    const saved = await saveYrsDocx(doc);
-    const opened = await word({ bytes: saved.bytes, name: 'review.docx' });
+    const edited = new Map<string, string>();
+    for (const { part, offset, before, after } of batch.operations) {
+      if (part.at.kind !== 'docx') throw conflict();
+      const range = part.commentRanges?.find(
+        (r) => r.offset === offset && r.length === before.length,
+      );
+      if (!range) continue;
+      const { story, paragraph: paraId } = part.at;
+      // Yrs uses markup offsets: a tracked replacement includes both old and new runs.
+      for (const id of range.ids) {
+        doc.setCommentRanges(id, [
+          {
+            story,
+            start: { paraId, offset },
+            end: { paraId, offset: offset + after.length + (tracked ? before.length : 0) },
+          },
+        ]);
+        edited.set('c-' + id, after);
+      }
+    }
+    const simple =
+      !tracked &&
+      feedback.entries.length >= 300 &&
+      edited.size === batch.operations.length &&
+      batch.operations.every(({ part, offset }) =>
+        part.commentRanges?.some((r) => r.offset === offset && r.ids.length === 1),
+      );
+    const output =
+      (simple ? saveSimpleReview(bytes, edited) : undefined) ?? (await saveYrsDocx(doc)).bytes;
+    const opened = await word({ bytes: output, name: 'review.docx' });
     batch.verify(opened.pieces);
-    return { ...opened, bytes: saved.bytes };
+    verifyReview(feedback, opened.feedback!, edited);
+    return { ...opened, bytes: output };
   } finally {
     doc.destroy();
   }
@@ -108,6 +171,22 @@ async function slides({ bytes, edits }: Task): Promise<Indexed> {
           label: 'P' + page + ' · ¶ ' + (pieces.length + 1),
           text,
           readOnly: !p.editable || !!(p.fields.length + p.lineBreaks.length),
+        });
+      }
+    }
+    // Keep notes separate from visible slide stories. A whole-slide
+    // selection, regular search or slide title query must not include notes.
+    for (const [index, slide] of view.slides.entries()) {
+      if (slide.hidden || !slide.notes?.trim()) continue;
+      const page = index + 1;
+      for (const [line, text] of slide.notes.split(/\r\n?|\n/).entries()) {
+        if (!text.trim()) continue;
+        pieces.push({
+          at: { kind: 'speakerNote', slide: slide.id, page },
+          key: JSON.stringify(['speakerNote', slide.id, line]),
+          label: 'P' + page + ' · Notes ¶ ' + (line + 1),
+          text,
+          readOnly: true,
         });
       }
     }
@@ -214,16 +293,14 @@ async function workbook({ bytes, edits }: Task): Promise<Indexed> {
 
 async function reference(task: Task): Promise<Indexed> {
   let sections: string[];
+  let feedback: Indexed['feedback'];
   const pdf = /\.pdf$/i.test(task.name);
   if (pdf) {
-    const { getDocumentProxy, extractText } = await import('unpdf');
-    const file = await getDocumentProxy(task.bytes);
-    try {
-      if (file.numPages > 300) throw incomplete();
-      sections = (await extractText(file)).text;
-    } finally {
-      await file.loadingTask.destroy();
-    }
+    const { pdfFeedback } = await import('../../../../packages/capabilities/src/pdf-feedback');
+    const result = await pdfFeedback(task.bytes);
+    feedback = result.feedback;
+    sections = result.pages;
+    if (task.feedbackOnly) return { pieces: [], feedback };
   } else {
     if (task.bytes.length > 2 * 1024 * 1024) throw incomplete();
     sections = new TextDecoder('utf-8', { fatal: true }).decode(task.bytes).split(/\r?\n/);
@@ -242,42 +319,8 @@ async function reference(task: Task): Promise<Indexed> {
       if (pieces.length > 50000) throw incomplete();
     }
   }
-  if (!pieces.length) throw new Error('No readable text');
-  return { pieces };
-}
-
-// Recalculation can update numeric chart caches. Derive the only permitted XML
-// from the old chart and the reopened cells. Every other byte must still match.
-export function refreshedChart(xml: string, values: Map<string, number>) {
-  return xml.replace(
-    /<c:numRef>\s*<c:f>([^<]+)<\/c:f>\s*<c:numCache>[\s\S]*?<\/c:numCache>\s*<\/c:numRef>/g,
-    (series, formula: string) => {
-      const range = /^(.*?)!\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/.exec(formula);
-      if (!range) return series;
-      const sheet = range[1]
-        .replaceAll('&apos;', "'")
-        .replaceAll('&amp;', '&')
-        .replace(/^'|'$/g, '')
-        .replaceAll("''", "'");
-      const first = coordinate(range[2] + range[3]),
-        last = coordinate(range[4] + range[5]);
-      const dx = last.col - first.col,
-        dy = last.row - first.row;
-      if ((dx && dy) || dx < 0 || dy < 0) return series;
-      return series.replace(
-        /(<c:pt idx="(\d+)">\s*<c:v>)([^<]*)(<\/c:v>\s*<\/c:pt>)/g,
-        (raw: string, start: string, index: string, original: string, end: string) => {
-          const i = Number(index);
-          if (i > dx + dy) return raw;
-          const key = sheet + '!' + cellName(first.row + (dy ? i : 0), first.col + (dx ? i : 0));
-          const value = values.get(key);
-          return value === undefined || !Number.isFinite(value) || value === Number(original)
-            ? raw
-            : start + String(value) + end;
-        },
-      );
-    },
-  );
+  if (!pieces.length && !pdf) throw new Error('No readable text');
+  return { pieces, feedback };
 }
 
 function verifyParts(source: Uint8Array, output: Uint8Array, scoped: boolean, pieces: Piece[]) {
@@ -323,9 +366,26 @@ function verifyParts(source: Uint8Array, output: Uint8Array, scoped: boolean, pi
 export async function processFile(task: Task): Promise<Indexed> {
   const format = officeFormat(task.name);
   if (!format) return reference(task);
-  const result = await { xlsx: workbook, pptx: slides, docx: word }[format](task);
+  if (task.compareWith) {
+    const { compareFiles } = await import('./comparison');
+    const comparison = await compareFiles(
+      format,
+      task.compareWith,
+      task.bytes,
+      async (bytes) => (await processFile({ name: task.name, bytes })).pieces,
+    );
+    return { pieces: [], comparison };
+  }
+  const bytes =
+    format === 'docx' && task.previous
+      ? (await import('./word-review')).protectManualComments(task.previous, task.bytes)
+      : task.bytes;
+  const result = await { xlsx: workbook, pptx: slides, docx: word }[format]({ ...task, bytes });
   if (result.pieces.length > 50000) throw incomplete();
   if (result.bytes) verifyParts(task.bytes, result.bytes, true, result.pieces);
-  else if (task.previous) verifyParts(task.previous, task.bytes, false, result.pieces);
+  else if (task.previous) {
+    verifyParts(task.previous, bytes, false, result.pieces);
+    if (bytes !== task.bytes) result.bytes = bytes;
+  }
   return result;
 }

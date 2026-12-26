@@ -1,0 +1,176 @@
+.tool-bundle {
+  container: tool-results / inline-size;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  max-width: var(--chat-content-max-width);
+  margin: 12px auto 24px;
+}
+.tool-bundle > .tool-group {
+  width: auto;
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.tool-bundle > .tool-group[open] {
+  flex: 1 1 100%;
+}
+.tool-bundle > .tool-group[open] ~ * {
+  display: none;
+}
+.tool-bundle > .tool-review-shortcut {
+  font-size: 0.8rem;
+}
+.tool-bundle > .tool-group > summary {
+  max-width: calc(100% + 8px);
+}
+.tool-step > summary > strong,
+.tool-document-open > bdi,
+.tool-document-marks span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-step > summary :is(svg, time) {
+  flex-shrink: 0;
+}
+.tool-review-shortcut,
+.tool-document button {
+  color: var(--accent-text);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  padding: 5px 8px;
+  text-align: start;
+}
+.tool-review-shortcut,
+.tool-document-open {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tool-document-open {
+  width: 100%;
+}
+.tool-document-open > bdi {
+  margin-right: auto;
+  font-weight: 550;
+  color: var(--text);
+}
+.tool-document-open :is(span, svg) {
+  flex: none;
+}
+.tool-review-shortcut:hover,
+.tool-document button:hover {
+  background: var(--bg-subtle);
+}
+.tool-document {
+  font-size: 0.8rem;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-bottom: 10px;
+}
+.tool-document p,
+.tool-document details > summary {
+  margin: 2px 8px 6px;
+  color: var(--text-dim);
+  font-size: 0.733333rem;
+}
+.tool-document details > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.tool-document-marks {
+  max-height: min(265px, 35vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 4px 0;
+}
+.tool-document-marks button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding-block: 8px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.tool-document-marks span {
+  font-size: 0.733333rem;
+  color: var(--text-dim);
+}
+.tool-document-marks bdi {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+@container tool-results (max-width: 490px) {
+  .tool-step > summary {
+    gap: 5px;
+  }
+  .tool-step > summary .tool-category {
+    max-width: 30%;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .tool-step-snippet {
+    display: none;
+  }
+}
+@container tool-results (max-width: 352px) {
+  .tool-step > summary .tool-category {
+    display: none;
+  }
+  .tool-group > summary {
+    gap: 4px;
+  }
+}
+.message-files {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.message-file {
+  display: inline-flex;
+  min-width: 0;
+  max-width: min(100%, 234px);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+}
+.message-file button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+}
+.message-file button:first-child {
+  min-width: 0;
+}
+.message-file button:last-child,
+.message-file svg {
+  flex-shrink: 0;
+}
+.message-file button:hover:not(:disabled) {
+  color: var(--accent-text);
+  background: var(--bg-subtle);
+}
+.message-file bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tool-document .tool-document-warning {
+  font-weight: 600;
+  color: var(--text);
+}

@@ -1,7 +1,11 @@
-import type { OfficeFormat, Passage } from '../../../../packages/contracts/src/office';
+import { validateCell } from '../../../../packages/contracts/src/workbook';
+export { validateCell, coordinate, cellName } from '../../../../packages/contracts/src/workbook';
+import type { DocumentFeedback } from '../../../../packages/contracts/src/feedback';
+import type { DeskFormat, Passage, OfficeSource } from '../../../../packages/contracts/src/office';
 
 export type Address =
   | { kind: 'docx'; paragraph: string; story: string; level?: number }
+  | { kind: 'speakerNote'; slide: string; page: number }
   | { kind: 'pptx'; slide: string; page: number; shape: string; story: string; start: number }
   | {
       kind: 'xlsx';
@@ -20,6 +24,8 @@ export interface Piece {
   label: string;
   text: string;
   readOnly?: boolean;
+  /** Only these exact anchors are writable in an otherwise protected paragraph. */
+  commentRanges?: { offset: number; length: number; ids: string[] }[];
   display?: string;
 }
 export interface Slice extends Passage {
@@ -27,6 +33,12 @@ export interface Slice extends Passage {
   offset: number;
   /** An external source has no address in the working document. */
   external?: string;
+  feedback?: boolean;
+  feedbackId?: string;
+  /** Local link from a reviewer note to its editable Word excerpt. */
+  reviewAnchor?: string;
+  feedbackOrigin?: { name: string; source: OfficeSource };
+  pdfPage?: number;
 }
 export type Patch = { selection: Slice; replacement: string };
 export type Task = {
@@ -35,12 +47,22 @@ export type Task = {
   edits?: Patch[];
   tracked?: boolean;
   previous?: Uint8Array;
+  compareWith?: Uint8Array;
+  feedbackOnly?: boolean;
+  reviewOnly?: boolean;
+  preferQuickReview?: boolean;
 };
-export type Indexed = { pieces: Piece[]; bytes?: Uint8Array };
+export type Indexed = {
+  comparison?: import('./comparison').Comparison;
+  quickReview?: boolean;
+  pieces: Piece[];
+  bytes?: Uint8Array;
+  feedback?: DocumentFeedback;
+};
 export type Editor = {
   save: () => Promise<Uint8Array>;
   capture: (index: Piece[]) => Promise<Slice[]>;
-  reveal: (piece: Piece) => Promise<void>;
+  reveal: (piece: Piece, comment?: string) => Promise<void>;
 };
 export type EditorProps = {
   bytes: Uint8Array;
@@ -49,7 +71,16 @@ export type EditorProps = {
   change: () => void;
   save: () => void;
   zh: boolean;
+  showFeedback?: (id?: string) => void;
+  readText?: (paragraph?: string) => void;
 };
+
+function canEdit(piece: Piece, offset: number, length: number) {
+  return (
+    !piece.readOnly ||
+    !!piece.commentRanges?.some((r) => r.offset === offset && r.length === length)
+  );
+}
 
 export function select(piece: Piece, offset = 0, length = piece.text.length): Slice {
   const text = piece.text.slice(offset, offset + length);
@@ -59,7 +90,7 @@ export function select(piece: Piece, offset = 0, length = piece.text.length): Sl
     offset,
     text,
     label: piece.label,
-    editable: !piece.readOnly,
+    editable: canEdit(piece, offset, length),
     display: piece.display,
   };
 }
@@ -74,7 +105,7 @@ export function plan(pieces: Piece[], edits: Patch[]) {
     const end = s.offset + s.text.length;
     if (
       !part ||
-      part.readOnly ||
+      !canEdit(part, s.offset, s.text.length) ||
       !s.editable ||
       s.external ||
       replacements.has(s.key) ||
@@ -116,40 +147,7 @@ export function plan(pieces: Piece[], edits: Patch[]) {
   };
 }
 
-// Allow local A1 arithmetic only. Interpret ordinary strings literally, never as formulas.
-export function validateCell(value: string, wasFormula: boolean) {
-  const fail = () => {
-    throw new Error('Unsupported formula');
-  };
-  if (value.length > 8192 || value.trim() !== value || /^[+@']|^-(?!\d)/.test(value)) fail();
-  if (!value.startsWith('=')) {
-    if (wasFormula) fail();
-    return;
-  }
-  const token =
-    /\s*(?:'[^'[\]|:\\]+'!|[\p{L}_][\p{L}\d_.]*!|(?:SUM|SUMIF|SUMIFS|AVERAGE|MIN|MAX|ROUND|ABS|IF|IFERROR|COUNT|COUNTA|COUNTIF|AND|OR|NOT|SUMPRODUCT|INDEX|MATCH|VLOOKUP|XLOOKUP|DATE|YEAR|MONTH|DAY|LEN|TEXT)(?=\s*\()|\$?[A-Z]{1,3}\$?[1-9]\d{0,6}(?![\p{L}\d_.(])|TRUE|FALSE|"[^"]*"|\d+(?:\.\d+)?|[()+\-*/%^&,:=<>])/iuy;
-  if (value === '=') fail();
-  for (let pos = 1; pos < value.length; pos = token.lastIndex) {
-    token.lastIndex = pos;
-    if (!token.test(value)) fail();
-  }
-}
-
-export function cellName(row: number, col: number) {
-  let name = '';
-  for (let c = col + 1; c > 0; c = Math.floor((c - 1) / 26))
-    name = String.fromCharCode(65 + ((c - 1) % 26)) + name;
-  return name + (row + 1);
-}
-export function coordinate(cell: string) {
-  const match = /^([A-Z]+)(\d+)$/.exec(cell);
-  if (!match) throw new Error('Cannot locate selection');
-  return {
-    row: Number(match[2]) - 1,
-    col: [...match[1]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1,
-  };
-}
-export function warnings(format: OfficeFormat, before: string, after: string) {
+export function warnings(format: DeskFormat, before: string, after: string) {
   const changed = (re: RegExp) =>
     JSON.stringify(before.match(re)) !== JSON.stringify(after.match(re));
   const result: string[] = [];

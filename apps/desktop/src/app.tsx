@@ -1,4 +1,4 @@
-import { officeFormat, type OfficeSource } from '../../../packages/contracts/src/office';
+import { deskFormat, type OfficeLink, type OfficeSource } from '../../../packages/contracts/src/office';
 import { CanvasWorkspacePanel } from './components/canvas-workspace';
 import { AutomationsPanel } from './components/automations-panel';
 import './components/canvas-workspace.css';
@@ -292,19 +292,24 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
       else document.querySelector<HTMLButtonElement>('.side-panel-launcher')?.focus();
     });
   };
-  const [prompt, setPrompt] = useState<{ id: string; text: string; sessionId: string }>();
+  const [prompt, setPrompt] = useState<{ id: string; text: string; sessionId: string; merge?: boolean }>();
   const [toast, setToast] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
+  const [layoutOnly, setLayoutOnly] = useState<string[]>([]);
+  const toggleLayout = useCallback((id: string) => {
+    setLayoutOnly(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]);
+  }, []);
   const [previewFile, setPreviewFile] = useState<Asset>();
   const [office, setOffice] = useState<{
     sessionId: string;
     workspace?: Workspace | null;
     source: OfficeSource;
+    link?: OfficeLink;
   }>();
   const openOffice = (source: OfficeSource) =>
     setOffice({ sessionId: state.activeSessionId, workspace: currentSession?.workspace, source });
   const openFile = (asset: Asset) => {
-    if (native && state.settings.capabilities.office && officeFormat(asset.name))
+    if (native && state.settings.capabilities.office && deskFormat(asset.name))
       openOffice({ assetId: asset.id });
     else setPreviewFile(asset);
   };
@@ -342,7 +347,72 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   }, []);
   const activeSession = useRef(state.activeSessionId);
   activeSession.current = state.activeSessionId;
+  const activeWorkspace = useRef(currentSession?.workspace?.id);
+  activeWorkspace.current = currentSession?.workspace?.id;
   useEffect(() => setSelectedFiles([]), [state.activeSessionId]);
+  // A message can outlive the 200 entries in the recent file list. Resolve the
+  // reference on click, never read all historical attachments on each refresh.
+  const [recalled, setRecalled] = useState<Asset[]>([]);
+  const pendingLink = useRef(false);
+  const selection = useRef(selectedFiles);
+  selection.current = selectedFiles;
+  useEffect(() => {
+    setLayoutOnly((items) =>
+      items.some((id) => !selectedFiles.includes(id))
+        ? items.filter((id) => selectedFiles.includes(id))
+        : items,
+    );
+    setRecalled((items) =>
+      items.some((item) => !selectedFiles.includes(item.id))
+        ? items.filter((item) => selectedFiles.includes(item.id))
+        : items,
+    );
+  }, [selectedFiles]);
+  const openResult = useCallback(
+    async (link: OfficeLink, attach = false, localPicture = false) => {
+      if (pendingLink.current) return;
+      pendingLink.current = true;
+      const sessionId = state.activeSessionId;
+      try {
+        const result = await command<{ asset?: Asset; workspace?: Workspace | null } | null>(
+          'resolve_file_reference',
+          { sessionId, source: link.source },
+        );
+        if (activeSession.current !== sessionId) return;
+        if (!result)
+          return setToast(
+            t(
+              'workspaceId' in link.source
+                ? 'Switch back to the original project to open this document.'
+                : 'This file belongs to another conversation.',
+            ),
+          );
+        const { asset, workspace } = result;
+        if (attach && asset) {
+          const ids = selection.current;
+          if (ids.includes(asset.id)) return setToast(t('Already attached'));
+          if (ids.length >= 4)
+            return setToast(
+              t('Select up to four files, 8 MiB each, then describe what to change.'),
+            );
+          setRecalled((items) => [...items.filter((item) => item.id !== asset.id), asset]);
+          if (localPicture) setLayoutOnly((items) => [...new Set([...items, asset.id])]);
+          setSelectedFiles([...ids, asset.id]);
+          return;
+        }
+        if (asset && (!state.settings.capabilities.office || !deskFormat(asset.name)))
+          return setPreviewFile(asset);
+        if (!state.settings.capabilities.office)
+          return setToast(t('Enable Office files in Built-in tools first.'));
+        setOffice({ sessionId, workspace, source: link.source, link });
+      } catch {
+        if (activeSession.current === sessionId) setToast(t('File unavailable'));
+      } finally {
+        pendingLink.current = false;
+      }
+    },
+    [state.activeSessionId, state.settings.capabilities.office, t],
+  );
   const chooseFiles = async (kind?: 'office') => {
     if (importing) return;
     const sessionId = state.activeSessionId;
@@ -350,11 +420,14 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     try {
       const files = await host.act<Asset[]>('choose_files', { sessionId, kind });
       if (files?.length && activeSession.current === sessionId) {
-        if (files.length === 1 && officeFormat(files[0].name)) {
+        if (files.length === 1 && deskFormat(files[0].name)) {
           openFile(files[0]);
           return;
         }
-        setSelectedFiles(files.map((file) => file.id));
+        const ids = [...new Set([...selection.current, ...files.map((file) => file.id)])];
+        if (ids.length > 4)
+          setToast(t('Up to four files fit in a message. The other files are available in Files.'));
+        setSelectedFiles(ids.slice(0, 4));
         navigate('chat');
       }
     } catch {
@@ -383,12 +456,16 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 active={settingsCategory === null}
                 busy={busy}
                 selectedFiles={selectedFiles}
+                layoutOnly={layoutOnly}
+                toggleLayout={toggleLayout}
                 clearFiles={() => setSelectedFiles([])}
                 selectFiles={(sessionId, ids) => {
                   if (activeSession.current === sessionId) setSelectedFiles(ids);
                 }}
                 importing={importing}
                 onPreview={openFile}
+                onDocument={native ? openResult : undefined}
+                recalled={recalled}
                 onBrowserOpened={browserOpened}
               />);
   const startPrompt = (text: string) => {
@@ -657,7 +734,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                     <h1>{t('Real files. Ready to use.')}</h1>
                     <p>
                       {t(
-                        'Read and edit Word, Excel and PowerPoint files without installing Office. Originals stay untouched.',
+                        'Edit Word, Excel and PowerPoint copies and review Word or PDF comments. Originals stay untouched.',
                       )}
                     </p>
                   </div>
@@ -697,7 +774,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                     <p>{t('Select up to four files, 8 MiB each, then describe what to change.')}</p>
                   </div>
                 )}
-                <p className="fine-print">DOCX · XLSX · PPTX · TXT · MD · CSV · JSON</p>
+                <p className="fine-print">DOCX · XLSX · PPTX · PDF · TXT · MD · CSV · JSON</p>
               </>
             )}
             {tab === 'reminders' && (
@@ -838,6 +915,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           <OfficeStudio
             key={JSON.stringify(office.source)}
             source={office.source}
+            link={office.link}
             sessionId={office.sessionId}
             workspace={office.workspace}
             state={state}
@@ -846,8 +924,27 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 ? () => setSettingsCategory('model')
                 : undefined
             }
+            attached={selectedFiles}
+            onChat={(assets, instruction) => {
+              if (office.sessionId !== activeSession.current) throw new Error('Conversation changed');
+              if (office.workspace?.id !== activeWorkspace.current) throw new Error('Workspace changed');
+              const files = new Set([...selection.current, ...assets.map(item => item.id)]);
+              if (files.size > 4) throw new Error('Up to four attachments per message. Remove a file from the chat draft or select fewer crops.');
+              setRecalled(items => [...items.filter(item => !assets.some(a => a.id === item.id)), ...assets]);
+              setSelectedFiles([...files]);
+              setPrompt({
+                id: crypto.randomUUID(),
+                sessionId: office.sessionId,
+                text: [t('Review the attached excerpts.'), instruction].filter(Boolean).join('\n'),
+                merge: true,
+              });
+              setOffice(undefined);
+              navigate('chat');
+              setToast(t('Added to your draft. Nothing sent.'));
+            }}
             close={() => setOffice(undefined)}
-            openDeck={(assetId) => setOffice({ ...office, source: { assetId } })}
+            configure={() => setSettingsCategory('model')}
+            openDeck={(assetId) => setOffice({ ...office, link: undefined, source: { assetId } })}
           />
         )}
         {previewFile && (
@@ -894,14 +991,18 @@ function Chat({
   active,
   busy,
   selectedFiles,
+  layoutOnly,
+  toggleLayout,
   clearFiles,
   selectFiles,
   importing,
   onPreview,
+  onDocument,
+  recalled,
   onBrowserOpened,
 }: {
   host: Host;
-  prompt?: { id: string; text: string; sessionId: string };
+  prompt?: { id: string; text: string; sessionId: string; merge?: boolean };
   consumePrompt: () => void;
   openSettings: (category?: 'general' | 'model' | 'skills' | 'account' | 'mcp') => void;
   openWorkspace: () => void;
@@ -911,16 +1012,21 @@ function Chat({
   active: boolean;
   busy: boolean;
   selectedFiles: string[];
+  layoutOnly: string[];
+  toggleLayout: (id: string) => void;
   clearFiles: () => void;
   selectFiles: (sessionId: string, ids: string[]) => void;
   importing: boolean;
   onPreview: (asset: Asset) => void;
+  onDocument?: (link: OfficeLink, attach?: boolean, layoutOnly?: boolean) => void;
+  recalled: Asset[];
   onBrowserOpened: () => void;
 }) {
   const { t } = useTranslation();
   const [welcomeMode, setWelcomeMode] = useState<'chat' | 'code' | 'docs'>('chat');
   const state = host.state!;
   const session = state.sessions.find((item) => item.id === state.activeSessionId);
+  const selectedAsset = (id: string) => state.assets.find(item => item.id === id) ?? recalled.find(item => item.id === id);
   const otherRun = busy && state.run?.sessionId !== state.activeSessionId;
   const workspace = session?.workspace;
   const [openingLink, setOpeningLink] = useState(false);
@@ -1043,9 +1149,12 @@ function Chat({
   const currentModelSource = useRef(modelSource);
   currentModelSource.current = modelSource;
   const modelRequest = useRef(0);
+  const usedPrompt = useRef('');
   useEffect(() => {
-    if (prompt?.sessionId !== state.activeSessionId) return;
-    input.current?.setText(prompt.text);
+    if (prompt?.sessionId !== state.activeSessionId || usedPrompt.current === prompt.id) return;
+    usedPrompt.current = prompt.id;
+    if (prompt.merge) input.current?.restoreSubmission(prompt.text, undefined, `dlow-${prompt.sessionId}`);
+    else input.current?.setText(prompt.text);
     consumePrompt();
   }, [prompt?.id, state.activeSessionId]);
   useEffect(() => {
@@ -1196,17 +1305,27 @@ function Chat({
       openSettings('model');
       return false;
     }
-    if (
-      selectedFiles.some((id) =>
-        ['png', 'jpg', 'jpeg', 'webp'].includes(
-          state.assets.find((asset) => asset.id === id)?.extension ?? '',
-        ),
-      ) &&
-      !state.settings.provider.vision
-    ) {
+    const layoutOnlyIds = selectedFiles.filter((id) => layoutOnly.includes(id));
+    const attachmentKey = JSON.stringify([selectedFiles, layoutOnlyIds]);
+    if (layoutOnlyIds.length && !state.settings.capabilities.office) {
+      restore();
+      host.setError(t('Enable Office files to use Layout only.'));
+      return false;
+    }
+    const visionFiles = selectedFiles.filter(
+      (id) =>
+        !layoutOnlyIds.includes(id) &&
+        ['png', 'jpg', 'jpeg', 'webp'].includes(selectedAsset(id)?.extension ?? ''),
+    );
+    if (visionFiles.length && !state.settings.provider.vision) {
       restore();
       host.setError(
-        t('Enable image input for a vision-capable model in Settings before sending images'),
+        t(
+          state.settings.capabilities.office &&
+            visionFiles.every((id) => selectedAsset(id)?.extension !== 'webp')
+            ? 'This model cannot view images. Choose “Use in file” to insert PNG or JPEG in Word or PowerPoint.'
+            : 'Enable image input for a vision-capable model in Settings before sending images',
+        ),
       );
       return false;
     }
@@ -1214,12 +1333,12 @@ function Chat({
       !request.current ||
       request.current.text !== text ||
       request.current.session !== state.activeSessionId ||
-      request.current.attachments !== selectedFiles.join(',')
+      request.current.attachments !== attachmentKey
     )
       request.current = {
         text,
         session: state.activeSessionId,
-        attachments: selectedFiles.join(','),
+        attachments: attachmentKey,
         id: crypto.randomUUID(),
       };
     setSending(true);
@@ -1230,6 +1349,7 @@ function Chat({
         message: text.trim() || t('Please review these attachments.'),
         requestId: request.current.id,
         attachmentIds: selectedFiles,
+        ...(layoutOnlyIds.length ? { layoutOnlyIds } : {}),
       });
       if (receipt && ['failed', 'interrupted', 'cancelled'].includes(receipt.status)) {
         // A terminal receipt is durable. An explicit resubmit needs a fresh ID.
@@ -1322,9 +1442,9 @@ function Chat({
               <div className="welcome-document-actions">
                 <button type="button" className="button primary" onClick={openDocument}
                   disabled={importing || uploading || sending}
-                  title={t('Open a DOCX, XLSX or PPTX as a local working copy')}>
+                  title={t('Edit DOCX, XLSX or PPTX copies and review PDF comments')}>
                   {importing ? <LoaderCircle className="spin" size={15} /> : <FileText size={15} />}
-                  {t('Open Office file')}
+                  {t('Open a document')}
                 </button>
                 <button type="button" className="button" onClick={openWorkspace}>
                   <FolderOpen size={15} />{t('Project files')}
@@ -1348,6 +1468,7 @@ function Chat({
           cwd={session?.workspace?.root}
           onOpenLink={openLink}
           onEdit={editMessage}
+          onDocument={onDocument}
         />
       </div>
       {session?.historyUnavailable && (
@@ -1428,10 +1549,12 @@ function Chat({
             <ComposerAttachments
               host={host}
               assets={selectedFiles.flatMap((id) => {
-                const asset = state.assets.find((item) => item.id === id);
+                const asset = selectedAsset(id);
                 return asset ? [asset] : [];
               })}
               previews={imagePreviews}
+              layoutOnly={layoutOnly}
+              toggleLayout={toggleLayout}
               disabled={uploading || sending}
               onPreview={onPreview}
               onRemove={(id) =>

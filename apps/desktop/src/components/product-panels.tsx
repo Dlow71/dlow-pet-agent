@@ -57,7 +57,7 @@ export function FileCards({
       {assets.map((asset) => {
         const editable =
           native && host.state?.settings.capabilities.office && officeFormat(asset.name);
-        const label = t(editable ? 'Office editor' : 'Preview text');
+        const label = t(editable ? 'Office editor' : asset.extension==='pdf' ? 'Review PDF' : 'Preview text');
         return (
           <article className="file-card" key={asset.id}>
             <span className={`file-format ${asset.extension}`}>
@@ -67,7 +67,7 @@ export function FileCards({
             <div className="file-card-info">
               <strong title={asset.name}>{asset.name}</strong>
               <span>
-                {t(asset.kind === 'artifact' ? 'Generated output' : 'Selected file')} ·{' '}
+                {t(asset.hasOriginal ? 'Revised copy' : asset.kind === 'artifact' ? 'Generated output' : 'Selected file')} ·{' '}
                 {(asset.size / 1024).toFixed(1)} KB
               </span>
             </div>

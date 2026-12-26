@@ -10,6 +10,9 @@ import {
   Globe,
   LoaderCircle,
   Pencil,
+  Plus,
+  Image,
+  FileText,
   Search,
   Terminal,
   TriangleAlert,
@@ -20,9 +23,17 @@ import type { ChatMessage } from '@dlow-pet/contracts';
 import { MarkdownBody } from 'pi-web/components';
 import type { Host } from '../use-host';
 import { ToolBadge } from './tool-progress';
+import { ReviewShortcut, ToolDocument, toolDocument, type OpenDocument } from './tool-documents';
 
 const toolLabels: Record<string, [string, typeof Wrench]> = {
   read: ['Read file', FileSearch],
+  read_file: ['Read document', FileSearch],
+  read_feedback: ['Read feedback', FileSearch],
+  load_capability: ['Load tools', Wrench],
+  create_office: ['Create document', FilePenLine],
+  edit_office: ['Edit a copy', FilePenLine],
+  write_text_file: ['Save text file', FilePenLine],
+  codemode: ['Run local script', Terminal],
   read_workspace_file: ['Read file', FileSearch],
   write: ['Write file', FilePenLine],
   edit: ['Edit file', FilePenLine],
@@ -54,10 +65,12 @@ function durationOf(message: ChatMessage): number | undefined {
 }
 
 function ToolGroup({
+  onDocument,
   messages,
   live,
   run,
 }: {
+  onDocument?: OpenDocument;
   messages: ChatMessage[];
   live: Host['tool'];
   run: NonNullable<Host['state']>['run'];
@@ -77,102 +90,120 @@ function ToolGroup({
     (message) => message.tool?.status === 'failed' || message.status === 'failed',
   ).length;
   const done = messages.filter((message) => message.tool?.status === 'completed').length;
-  const evidence = messages.map(m => m.tool?.evidence).filter(Boolean).at(-1);
-  const evidenceLabel = (value: typeof evidence) => value === 'observed' ? t('Expected text appeared')
-    : value === 'downloaded' ? t('File integrity verified') : t('Action sent, outcome unconfirmed');
+  const evidence = messages
+    .map((m) => m.tool?.evidence)
+    .filter(Boolean)
+    .at(-1);
+  const evidenceLabel = (value: typeof evidence) =>
+    value === 'observed'
+      ? t('Expected text appeared')
+      : value === 'downloaded'
+        ? t('File integrity verified')
+        : t('Action sent, outcome unconfirmed');
   const timed = messages.every((message) => durationOf(message) != null);
   const duration = timed
     ? messages.reduce((sum, message) => sum + durationOf(message)!, 0)
     : undefined;
   const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} ${t('sec')}`;
   return (
-    <details className="tool-group" data-running={running > 0} data-failed={failed > 0}>
-      <summary>
-        {running ? (
-          <LoaderCircle size={15} className="spin" />
-        ) : failed ? (
-          <TriangleAlert size={15} />
-        ) : (
-          <Wrench size={15} />
-        )}
-        <span className="tool-group-title">
-          {t('{{count}} tool calls', { count: messages.length })}
-        </span>
-        {running > 0 && (
-          <span className="tool-group-status">
-            {t('{{running}} running · {{done}} completed', { running, done })}
+    <div className="tool-bundle">
+      <details className="tool-group" data-running={running > 0} data-failed={failed > 0}>
+        <summary>
+          {running ? (
+            <LoaderCircle size={15} className="spin" />
+          ) : failed ? (
+            <TriangleAlert size={15} />
+          ) : (
+            <Wrench size={15} />
+          )}
+          <span className="tool-group-title">
+            {t('{{count}} tool calls', { count: messages.length })}
           </span>
-        )}
-        {failed > 0 && (
-          <span className="tool-group-failure">{t('{{count}} failed', { count: failed })}</span>
-        )}
-        {!running && evidence && <span className="tool-group-status">{evidenceLabel(evidence)}</span>}
-        {duration != null && <time title={t('Total tool time')}>{seconds(duration)}</time>}
-        <ChevronRight size={14} className="tool-group-chevron" />
-      </summary>
-      <div className="tool-steps">
-        {messages.map((message) => {
-          const tool = message.tool;
-          const status = statusOf(message);
-          const [label, Icon] = toolLabels[tool?.name ?? ''] ?? [
-            tool?.name ?? 'Local tool',
-            Wrench,
-          ];
-          const output =
-            status === 'running' && live && live.callId === tool?.callId && live.output
-              ? live.output
-              : message.text;
-          const snippet = output.trimStart().slice(0, 120).split('\n', 1)[0];
-          const elapsed = durationOf(message);
-          return (
-            <details className="tool-step" data-status={status} key={message.id}>
-              <summary>
-                <span className="tool-step-status">
-                  {status === 'running' ? (
-                    <LoaderCircle size={13} className="spin" />
-                  ) : status === 'failed' ? (
-                    <TriangleAlert size={13} />
-                  ) : tool?.evidence === 'dispatched' ? (
-                    <Circle size={11} />
-                  ) : status === 'completed' ? (
-                    <Check size={13} />
-                  ) : (
-                    <Circle size={11} />
-                  )}
-                </span>
-                <Icon size={14} />
-                <strong title={tool?.name}>{t(label)}</strong>
-                <ToolBadge tool={tool} />
-                <span className="tool-step-snippet">
-                  {(tool?.evidence && evidenceLabel(tool.evidence)) || snippet ||
-                    t(
-                      status === 'running'
-                        ? 'Working…'
-                        : status === 'interrupted'
-                          ? 'Interrupted'
-                          : 'Saved output',
+          {running > 0 && (
+            <span className="tool-group-status">
+              {t('{{running}} running · {{done}} completed', { running, done })}
+            </span>
+          )}
+          {failed > 0 && (
+            <span className="tool-group-failure">{t('{{count}} failed', { count: failed })}</span>
+          )}
+          {!running && evidence && (
+            <span className="tool-group-status">{evidenceLabel(evidence)}</span>
+          )}
+          {duration != null && <time title={t('Total tool time')}>{seconds(duration)}</time>}
+          <ChevronRight size={14} className="tool-group-chevron" />
+        </summary>
+        <div className="tool-steps">
+          {messages.map((message) => {
+            const tool = message.tool;
+            const status = statusOf(message);
+            const [label, Icon] = toolLabels[tool?.name ?? ''] ?? [
+              tool?.name ?? 'Local tool',
+              Wrench,
+            ];
+            const output =
+              status === 'running' && live && live.callId === tool?.callId && live.output
+                ? live.output
+                : message.text;
+            const record = onDocument && toolDocument(message, t);
+            const snippet = record?.summary ?? output.trimStart().slice(0, 120).split('\n', 1)[0];
+            const elapsed = durationOf(message);
+            return (
+              <details className="tool-step" data-status={status} key={message.id}>
+                <summary>
+                  <span className="tool-step-status">
+                    {status === 'running' ? (
+                      <LoaderCircle size={13} className="spin" />
+                    ) : status === 'failed' ? (
+                      <TriangleAlert size={13} />
+                    ) : tool?.evidence === 'dispatched' ? (
+                      <Circle size={11} />
+                    ) : status === 'completed' ? (
+                      <Check size={13} />
+                    ) : (
+                      <Circle size={11} />
                     )}
-                </span>
-                {elapsed != null && <time>{seconds(elapsed)}</time>}
-                <ChevronRight size={12} />
-              </summary>
-              {tool?.script && (
-                <details className="tool-script">
-                  <summary>{t('Script')}</summary>
-                  <pre>{tool.script}</pre>
-                </details>
-              )}
-              {tool?.category === 'codemode' && (
-                <span className="tool-category">{t('Output')}</span>
-              )}
-              <pre>
-                {output || t(status === 'running' ? 'Waiting for output…' : 'No text output')}
-              </pre>
-            </details>
-          );
-        })}
-      </div>
-    </details>
+                  </span>
+                  <Icon size={14} />
+                  <strong title={tool?.name}>{t(label)}</strong>
+                  <ToolBadge tool={tool} />
+                  <span className="tool-step-snippet">
+                    {(tool?.evidence && evidenceLabel(tool.evidence)) ||
+                      snippet ||
+                      t(
+                        status === 'running'
+                          ? 'Working…'
+                          : status === 'interrupted'
+                            ? 'Interrupted'
+                            : 'Saved output',
+                      )}
+                  </span>
+                  {elapsed != null && <time>{seconds(elapsed)}</time>}
+                  <ChevronRight size={12} />
+                </summary>
+                {tool?.script && (
+                  <details className="tool-script">
+                    <summary>{t('Script')}</summary>
+                    <pre>{tool.script}</pre>
+                  </details>
+                )}
+                {tool?.category === 'codemode' && (
+                  <span className="tool-category">{t('Output')}</span>
+                )}
+                {record && onDocument ? (
+                  <ToolDocument record={record} output={output} open={onDocument} />
+                ) : (
+                  <pre>
+                    {output || t(status === 'running' ? 'Waiting for output…' : 'No text output')}
+                  </pre>
+                )}
+              </details>
+            );
+          })}
+        </div>
+      </details>
+      {onDocument && <ReviewShortcut messages={messages} open={onDocument} />}
+    </div>
   );
 }
 
@@ -185,6 +216,7 @@ export const ConversationMessages = memo(function ConversationMessages({
   run,
   cwd,
   onOpenLink,
+  onDocument,
   onEdit,
 }: {
   messages: ChatMessage[];
@@ -195,6 +227,7 @@ export const ConversationMessages = memo(function ConversationMessages({
   run: NonNullable<Host['state']>['run'];
   cwd?: string;
   onOpenLink: (href: string, options?: { external: boolean }) => void;
+  onDocument?: OpenDocument;
   onEdit?: (text: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -251,7 +284,15 @@ export const ConversationMessages = memo(function ConversationMessages({
   return groups.map((group) => {
     const message = group[0];
     if (message.role === 'tool')
-      return <ToolGroup key={message.id} messages={group} live={live} run={run} />;
+      return (
+        <ToolGroup
+          key={message.id}
+          messages={group}
+          live={live}
+          run={run}
+          onDocument={onDocument}
+        />
+      );
     return (
       <MessageRow
         key={message.id}
@@ -263,6 +304,7 @@ export const ConversationMessages = memo(function ConversationMessages({
         fork={fork}
         copy={copy}
         onOpenLink={onOpenLink}
+        onDocument={onDocument}
         onEdit={onEdit}
       />
     );
@@ -278,6 +320,7 @@ const MessageRow = memo(function MessageRow({
   fork,
   copy,
   onOpenLink,
+  onDocument,
   onEdit,
 }: {
   message: ChatMessage;
@@ -288,6 +331,7 @@ const MessageRow = memo(function MessageRow({
   fork: (message: ChatMessage) => void;
   copy: (message: ChatMessage) => void;
   onOpenLink: (href: string, options?: { external: boolean }) => void;
+  onDocument?: OpenDocument;
   onEdit?: (text: string) => void;
 }) {
   const { t } = useTranslation();
@@ -296,6 +340,38 @@ const MessageRow = memo(function MessageRow({
       className={`message message-${message.role} ${message.status === 'failed' ? 'message-error' : ''}`}
     >
       <div className="message-content">
+        {message.role === 'user' && !!message.attachments?.length && (
+          <div className="message-files">
+            {message.attachments.map(({ id, name, extension,layoutOnly }, i) => {
+              const Icon = /^(png|jpe?g|webp|gif)$/i.test(extension) ? Image : FileText;
+              const link = { source: { assetId: id }, name };
+              return (
+                <div className="message-file" key={id + '-' + i}>
+                  <button
+                    type="button"
+                    title={name}
+                    disabled={!onDocument}
+                    onClick={() => onDocument?.(link)}
+                  >
+                    <Icon size={15} />
+                    <bdi>{name}</bdi>
+                    {layoutOnly && <small>{t('Layout only')}</small>}
+                  </button>
+                  {onDocument && (
+                    <button
+                      type="button"
+                      title={t('Attach again')}
+                      aria-label={t('Attach {{name}} again', { name })}
+                      onClick={() => onDocument(link, true,layoutOnly)}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
         <div className="message-text">
           {message.role === 'assistant' && message.text ? (
             <MarkdownBody

@@ -1,3 +1,11 @@
+import { ScopeChoice } from './scope-choice';
+import { prepareScope, type ScopeChange } from './review-scope';
+import { VersionCompare } from './version-compare';
+import { TextView } from './text-view';
+import { WordReader } from './word-reader';
+import { FeedbackPanel, type FeedbackJump } from './feedback-panel';
+import type { PageTarget, PdfReference } from './pdf-view';
+import type { FeedbackEntry } from '../../../../packages/contracts/src/feedback';
 import { DefensePanel } from './defense-panel';
 import { useDocumentGuard } from '../components/use-document-guard';
 import { defensePlan, type DefenseSlide } from '../../../../packages/contracts/src/defense';
@@ -22,32 +30,38 @@ import {
   History,
   LoaderCircle,
   PanelRight,
+  PencilLine,
+  MessageSquareText,
   Save,
   X,
   FileText,
   Presentation,
   Sheet,
 } from 'lucide-react';
-import type { HostSnapshot, Workspace } from '@dlow-pet/contracts';
+import type { Asset, HostSnapshot, Workspace } from '@dlow-pet/contracts';
 import {
+  deskFormat,
   officeFormat,
   reviewAnswer,
+  reviewPassages,
   reviewChange,
   type OfficeChange,
   reviewRequest,
   type OfficeAnswer,
   type OfficeSource,
+  type OfficeLink,
   type OfficeVersion,
   type OfficeFile,
   type DiskIssue,
 } from '../../../../packages/contracts/src/office';
 import { command } from '../host';
-import { type Editor, type Piece, type Slice, warnings } from './document';
+import { select, type Editor, type Piece, type Indexed, type Slice, warnings } from './document';
 import { processFile } from './jobs';
 import { Library } from './library';
 import { Review, type Proposal } from './review';
 import { Navigator } from './navigator';
 import './studio.css';
+import './feedback.css';
 
 configureFontCdn({ baseUrl: false, remote: 'off' });
 const loadEditor = {
@@ -55,6 +69,7 @@ const loadEditor = {
   pptx: () => import('./slide-view'),
   xlsx: () => import('./sheet-view'),
 };
+const PdfView = lazy(() => import('./pdf-view'));
 const editors = {
   docx: lazy(loadEditor.docx),
   xlsx: lazy(loadEditor.xlsx),
@@ -78,14 +93,26 @@ class CanvasBoundary extends Component<
 
 type Props = {
   source: OfficeSource;
+  link?: OfficeLink;
   state: HostSnapshot;
   sessionId: string;
   workspace?: Workspace | null;
   connect?: () => void;
+  configure?: () => void;
   close: () => void;
   openDeck: (id: string) => void;
+  attached: string[];
+  onChat: (assets: Asset[], prompt: string) => void;
 };
-type Snapshot = OfficeFile & { pieces: Piece[]; loaded: Uint8Array; generation: number };
+type Snapshot = OfficeFile &
+  Pick<Indexed, 'pieces' | 'feedback' | 'quickReview'> & {
+    indexed?: boolean;
+    // Hash of the currently verified bytes. The opened source's hash (base)
+    // remains stable while the working copy, drafts and history change.
+    checksum: string;
+    loaded: Uint8Array;
+    generation: number;
+  };
 const actions = {
   draft: 'Auto draft',
   manual: 'Saved version',
@@ -93,16 +120,20 @@ const actions = {
   restore: 'Restored version',
   revision: 'AI revision',
 };
-const tabs = ['Review', 'Navigate', 'Sources', 'Versions'] as const;
+const tabs = ['Review', 'Navigate', 'Sources', 'Feedback', 'Versions'] as const;
 type Tab = (typeof tabs)[number];
 
 export default function Studio({
   source,
+  link,
   state,
   sessionId,
   workspace,
   connect,
+  configure,
   close,
+  attached,
+  onChat,
   openDeck,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -141,6 +172,18 @@ export default function Studio({
   const rail = useRef<HTMLElement>(null);
   const scrollpane = useRef<HTMLDivElement>(null);
   const [openedLibrary, setOpenedLibrary] = useState(false);
+  const [openedFeedback, setOpenedFeedback] = useState(false);
+  const [jump, setJump] = useState<FeedbackJump>();
+  const [companion, setCompanion] = useState<PdfReference>();
+  const [pageTarget, setPageTarget] = useState<PageTarget>();
+  const [textTarget, setTextTarget] = useState<{
+    key: string;
+    comment?: string;
+    changed?: { offset: number; text: string };
+  }>();
+  const [readingSize, setReadingSize] = useState(17);
+  const [reading, setReading] = useState(false);
+  const readerRef = useRef<(paragraph?: string) => void>(() => {});
   const [noteDirty, setNoteDirty] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
@@ -152,12 +195,17 @@ export default function Studio({
   const [available, setAvailable] = useState(false);
   const [fallback, setFallback] = useState(false);
   const [scope, setScope] = useState<Slice[]>([]);
+  const [pendingScope, setPendingScope] = useState<
+    ScopeChange & { after?: (next: Slice[]) => void }
+  >();
+  const choice = pendingScope?.base === scope ? pendingScope : undefined;
   const [slides, setSlides] = useState<DefenseSlide[]>();
   const [deckId, setDeckId] = useState('');
   const [issue, setIssue] = useState<DiskIssue>();
   const [manual, setManual] = useState(false);
   const [proposal, setProposal] = useState<Proposal>();
   const [undo, setUndo] = useState<Snapshot>();
+  const [comparison, setComparison] = useState<OfficeVersion | 'origin' | 'base'>();
   const [resume, setResume] = useState<OfficeVersion>();
   const reviewing = manual || !!requestId || !!slides || !!proposal;
   useLayoutEffect(() => {
@@ -176,7 +224,7 @@ export default function Studio({
   }, [compact, reviewing]);
   useLayoutEffect(() => {
     if (scrollpane.current) scrollpane.current.scrollTop = 0;
-  }, [tab, manual, !!requestId, !!slides, !!proposal, doc?.generation]);
+  }, [tab, manual, !!requestId, !!slides, !!proposal, doc?.generation, comparison, choice]);
   const active = useRef(true);
   const editor = useRef<Editor | undefined>(undefined);
   const generation = useRef(0);
@@ -186,8 +234,20 @@ export default function Studio({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saveRef = useRef<(auto: boolean) => void>(() => {});
   const abort = useRef<AbortController | null>(null);
-  const format = officeFormat(doc?.name ?? '') ?? 'docx';
-  const Icon = { docx: FileText, xlsx: Sheet, pptx: Presentation }[format];
+  const format = deskFormat(doc?.name ?? '') ?? 'docx';
+  const pdf = format === 'pdf';
+  const readOnly = pdf || !!doc?.reviewOnly;
+  const textMode = readOnly || !!doc?.quickReview;
+  const indexing = !!doc?.quickReview && !doc.indexed && !fallback;
+  const [locating, setLocating] = useState(false);
+  const locateSequence = useRef(0);
+  const pendingLocation = useRef<{ piece: Piece; comment?: string } | undefined>(undefined);
+  const shownFeedback = companion?.feedback ?? doc?.feedback;
+  const marks = useMemo(
+    () => shownFeedback?.entries.filter((e) => !e.parentId).length ?? 0,
+    [shownFeedback],
+  );
+  const Icon = { docx: FileText, xlsx: Sheet, pptx: Presentation, pdf: FileText }[format];
   const invoke = <T,>(action: string, data = {}) =>
     command<T>('office_action', { action, sessionId, source, ...data });
   const priorDraft = useRef('');
@@ -206,7 +266,7 @@ export default function Studio({
   }
   const probeSequence = useRef(0);
   async function checkDisk(manualCheck = false) {
-    if (paused || !doc || !('path' in source)) return;
+    if (paused || !doc || readOnly || !('path' in source)) return;
     const n = ++probeSequence.current;
     try {
       const problem = await invoke<DiskIssue | null>('status', { base: doc.base });
@@ -221,7 +281,7 @@ export default function Studio({
     }
   }
   useEffect(() => {
-    if (paused || !doc || !('path' in source)) return;
+    if (paused || !doc || readOnly || !('path' in source)) return;
     const recheck = () => {
       void checkDisk();
     };
@@ -232,10 +292,16 @@ export default function Studio({
     };
   }, [doc?.base, paused]);
   function go(next: Tab) {
+    if (next === 'Versions' || next === 'Navigate') setCompanion(undefined);
     if (next === 'Versions') void checkDisk();
     setTab(next);
     show(true);
     if (next === 'Sources') setOpenedLibrary(true);
+    if (next === 'Feedback') setOpenedFeedback(true);
+  }
+  function showFeedback(id?: string) {
+    if (id) setJump({ id });
+    go('Feedback');
   }
   function cancel() {
     if (request.current) void invoke('cancel', { id: request.current }).catch(() => {});
@@ -243,21 +309,85 @@ export default function Studio({
     setRequestId('');
   }
   function resetScope() {
-    setScope((list) => (list.some((p) => !p.external) ? list.filter((p) => p.external) : list));
+    setPendingScope(undefined);
+    setScope((list) =>
+      list.some((p) => !p.external || p.feedback)
+        ? list.filter((p) => p.external && !p.feedback)
+        : list,
+    );
     setProposal(undefined);
     setSlides(undefined);
     setStatus('');
   }
-  function load(file: OfficeFile, pieces: Piece[]) {
+  function load(
+    file: OfficeFile,
+    { pieces, feedback, quickReview }: Indexed,
+    keepPreview = false,
+    checksum = file.base,
+  ) {
     generation.current++;
+    setComparison(undefined);
     clearTimeout(timer.current);
     editor.current = undefined;
     setAvailable(false);
     setFallback(false);
+    setReading(false);
     setDirty(false);
-    setDoc({ ...file, pieces, generation: generation.current, loaded: file.bytes });
+    pendingLocation.current = undefined;
+    locateSequence.current++;
+    setLocating(false);
+    setTextTarget(undefined);
+    setDoc({
+      ...file,
+      pieces,
+      feedback,
+      quickReview: keepPreview || quickReview,
+      indexed: keepPreview,
+      generation: generation.current,
+      loaded: file.bytes,
+      checksum,
+    });
     resetScope();
   }
+  // Keep the quick reader interactive while an isolated worker checks the
+  // editable paragraph identities. No editor canvas or model is needed here.
+  useEffect(() => {
+    if (!doc?.quickReview || doc.indexed || doc.reviewOnly) return;
+    const controller = new AbortController();
+    const { generation: stamp, pieces: before } = doc;
+    void processFile({ name: doc.name, bytes: doc.bytes }, controller.signal)
+      .then((full) => {
+        if (controller.signal.aborted || generation.current !== stamp) return;
+        const map = new Map(before.map((p, i) => [p.key, i]));
+        const rebind = (key: string) => {
+          const index = map.get(key);
+          if (index === undefined) return;
+          const part = full.pieces[index];
+          if (part?.text.replaceAll('\ufffc', '') === before[index].text) return part.key;
+        };
+        setTextTarget((old) => {
+          const key = old && rebind(old.key);
+          return key ? { ...old, key } : undefined;
+        });
+        setScope((items) =>
+          items.map((p) => {
+            if (p.external) return p;
+            const key = rebind(p.key);
+            return key ? { ...p, key } : { ...p, external: 'snapshot' };
+          }),
+        );
+        setDoc((old) =>
+          old?.generation === stamp ? { ...old, pieces: full.pieces, indexed: true } : old,
+        );
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted && generation.current === stamp) {
+          setFallback(true);
+          report(error);
+        }
+      });
+    return () => controller.abort();
+  }, [doc?.generation]);
   useEffect(() => {
     const controller = new AbortController();
     abort.current = controller;
@@ -276,13 +406,49 @@ export default function Studio({
         if (controller.signal.aborted) return;
         const kind = officeFormat(file.name);
         if (kind && kind !== expected) void loadEditor[kind]().catch(() => {});
-        const indexed = await processFile(file, controller.signal);
+        const indexed = await processFile({ ...file, preferQuickReview: true }, controller.signal);
         if (controller.signal.aborted) return;
         setIssue(file.issue);
-        load(file, indexed.pieces);
+        load(file, indexed);
+        if (
+          file.reviewOnly ||
+          indexed.quickReview ||
+          indexed.feedback?.format === 'pdf' ||
+          indexed.feedback?.entries.some((e) => e.kind === 'comment')
+        ) {
+          setTab('Feedback');
+          setOpenedFeedback(true);
+        }
+        if (file.hasOriginal && !link?.feedback && !file.reviewOnly) setTab('Versions');
+        // A result in chat can outlive several revisions. An annotation ID
+        // is only meaningful on the exact file that produced the result.
+        if (link?.version && !file.base.startsWith(link.version)) {
+          setError(
+            t(
+              'The file changed after this result. Check the latest document before relying on a location.',
+            ),
+          );
+        } else if (link?.feedback && indexed.feedback) {
+          const entry = indexed.feedback.entries.find((e) => e.id === link.feedbackId);
+          const parent = entry?.parentId
+            ? indexed.feedback.entries.find((e) => e.id === entry.parentId)
+            : undefined;
+          const target = parent ?? entry;
+          showFeedback(target?.id);
+          if (link.feedbackId && !target)
+            setError(t('This mark is unavailable. Check the original file.'));
+          else if (target?.pdf) setPageTarget({ ...target.pdf, id: target.id });
+          else if (target?.word?.part === 'word/document.xml') {
+            const piece = indexed.pieces[target.word.paragraph - 1];
+            if (piece && (indexed.quickReview || file.reviewOnly))
+              setTextTarget({ key: piece.key, comment: target.id });
+            else if (piece && !compact.matches)
+              pendingLocation.current = { piece, comment: target.id };
+          }
+        }
         const last = file.versions[0];
         if (last?.kind === 'draft') priorDraft.current = last.id;
-        if (last && last.kind !== 'original') setResume(last);
+        if (last && last.kind !== 'original' && last.checksum !== file.base) setResume(last);
       } catch (e) {
         if (!controller.signal.aborted) report(e);
       } finally {
@@ -326,31 +492,32 @@ export default function Studio({
 
   // Export remains available even when the local version store is full.
   async function serialize(file: Snapshot) {
-    if (!dirty) return { bytes: file.bytes, pieces: file.pieces };
+    if (!dirty) return { bytes: file.bytes, pieces: file.pieces, feedback: file.feedback };
     if (!editor.current) throw new Error('Editor unavailable');
     const bytes = await editor.current.save();
-    const { pieces } = await processFile(
+    const indexed = await processFile(
       { name: file.name, bytes, previous: file.bytes },
       abort.current?.signal,
     );
-    return { bytes, pieces };
+    return { bytes: indexed.bytes ?? bytes, pieces: indexed.pieces, feedback: indexed.feedback };
   }
   // Keep the editor mounted on a manual save, so undo, cursor and scroll position survive.
-  async function save(auto: boolean) {
-    if (paused || !doc || manual || proposal || slides || (!dirty && auto)) return;
+  async function save(auto: boolean, afterSave?: (pieces: Piece[]) => void) {
+    if (paused || !doc || readOnly || manual || proposal || slides || (!dirty && auto)) return;
     if (saving.current || request.current) {
       if (auto) schedule();
       return;
     }
     await run(async (fresh) => {
-      const { bytes, pieces } = await serialize(doc);
+      const { bytes, pieces, feedback } = await serialize(doc);
       fresh();
       const versions = await call<OfficeVersion[]>('checkpoint', bytes, auto ? 'draft' : 'manual');
-      setDoc({ ...doc, bytes, pieces, versions });
+      setDoc({ ...doc, bytes, pieces, feedback, versions, checksum: versions[0].checksum });
       fresh();
       setDirty(false);
       setResume(undefined);
       setStatus(t(auto ? 'Draft saved' : 'Version saved'));
+      afterSave?.(pieces);
     }, auto);
   }
   saveRef.current = (auto) => void save(auto);
@@ -365,6 +532,7 @@ export default function Studio({
   function changed() {
     if (!editor.current) return;
     editing.current++;
+    setReading(false);
     setDirty(true);
     setUndo(undefined);
     setResume(undefined);
@@ -372,13 +540,49 @@ export default function Studio({
     cancel();
     schedule();
   }
+  // Keep the layout engine mounted and inert behind the reader. It retains
+  // its undo history and scroll position. Only use a verified text index.
+  readerRef.current = (paragraph) => {
+    if (!doc || paused || busy || reviewing || textMode || fallback) return;
+    const enter = (pieces: Piece[]) => {
+      const target = pieces.find((p) => p.at.kind === 'docx' && p.at.paragraph === paragraph);
+      setTextTarget(target ? { key: target.key } : undefined);
+      setReading(true);
+      if (narrow) setDrawer(false);
+    };
+    if (dirty) {
+      if (saving.current) return report(new Error('Save changes before selecting'));
+      clearTimeout(timer.current);
+      void save(true, enter);
+    } else enter(doc.pieces);
+  };
+  function exitReader(piece?: Piece) {
+    setReading(false);
+    if (!piece) return;
+    const comment = piece.key === textTarget?.key ? textTarget.comment : undefined;
+    if (!editor.current) {
+      pendingLocation.current = { piece, comment };
+      return;
+    }
+    const stamp = generation.current;
+    requestAnimationFrame(() => {
+      if (active.current && stamp === generation.current) void reveal(piece, comment);
+    });
+  }
   const surface = useMemo(() => {
-    if (!doc) return null;
+    if (!doc || textMode) return null;
     const View = editors[format],
       stamp = doc.generation;
     const fail = () => {
       if (stamp === generation.current) {
+        const target = pendingLocation.current?.piece;
+        if (target) setTextTarget({ key: target.key });
+        pendingLocation.current = undefined;
+        locateSequence.current++;
+        setLocating(false);
+        editor.current = undefined;
         setFallback(true);
+        setReading(false);
         setAvailable(false);
         go('Navigate');
       }
@@ -388,6 +592,10 @@ export default function Studio({
         <Suspense fallback={<LoaderCircle className="spin" />}>
           <View
             bytes={doc.loaded}
+            showFeedback={showFeedback}
+            readText={(paragraph) => {
+              if (stamp === generation.current) readerRef.current(paragraph);
+            }}
             zh={zh}
             ready={(api) => {
               if (stamp === generation.current) {
@@ -404,36 +612,57 @@ export default function Studio({
         </Suspense>
       </CanvasBoundary>
     );
-  }, [doc?.generation, format, zh]);
+  }, [doc?.generation, format, zh, textMode]);
 
-  function add(incoming: Slice[], focus = false) {
+  function installScope(change: ScopeChange, after?: (next: Slice[]) => void) {
+    if (change.base !== scope) return report(new Error('Review scope changed'));
+    setScope(change.next);
+    setStatus(t('Selection updated'));
+    after?.(change.next);
+  }
+  function add(incoming: Slice[], focus = false, after?: (next: Slice[]) => void) {
     if (manual || proposal || slides || request.current)
       return report(new Error('Finish the current review first'));
-    if (!incoming.length) return report(new Error('Select text first'));
-    const merged = new Map(scope.map((s) => [s.key, s]));
-    for (const s of incoming) {
-      const previous = merged.get(s.key);
-      // Never silently upgrade a reference or expand a previously selected sentence.
-      if (
-        previous &&
-        !s.external &&
-        (previous.editable !== s.editable ||
-          previous.offset !== s.offset ||
-          previous.text !== s.text)
-      ) {
-        if (incoming.length === 1)
-          return report(new Error('Remove the existing selection for this passage first'));
-        continue;
-      }
-      merged.set(s.key, s);
+    let change: ScopeChange;
+    try {
+      change = prepareScope(scope, incoming);
+    } catch (error) {
+      return report(error);
     }
-    const next = [...merged.values()];
-    if (next.length > 80 || next.filter((p) => p.editable).length > 24)
-      return report(new Error('Selection too large'));
     setError('');
-    setScope(next);
-    setStatus(t('Selection updated'));
+    if (change.conflicts.length) {
+      setPendingScope({ ...change, after });
+      go('Review');
+      return change.next;
+    }
+    setPendingScope(undefined);
+    installScope(change, after);
     if (focus) go('Review');
+    return change.next;
+  }
+  function undoChange(piece: Piece, previous: string) {
+    if (dirty || reviewing || !doc) return;
+    const selected = select(piece);
+    add([selected], true, (next) => {
+      const id = next.findIndex((p) => p.key === piece.key) + 1;
+      setProposal({
+        manual: true,
+        selected: [id],
+        answer: {
+          summary: t('Preview undo for this change'),
+          sources: [],
+          changes: [
+            {
+              id,
+              before: selected.text,
+              after: previous,
+              reason: t('Restore this passage from the compared version.'),
+              sources: [],
+            },
+          ],
+        },
+      });
+    });
   }
   async function capture(editable: boolean) {
     if (!doc || !editor.current) return report(new Error('Editor unavailable'));
@@ -450,16 +679,103 @@ export default function Studio({
       report(e);
     }
   }
-  async function locate(piece: Piece | Slice) {
-    if ('external' in piece && piece.external) return;
-    const target = doc?.pieces.find((p) => p.key === piece.key);
-    if (!target || !editor.current || dirty) return report(new Error('Cannot locate selection'));
+  function enterEditor(entry?: FeedbackEntry) {
+    if (!doc?.quickReview || !doc.indexed || busy || reviewing || doc.reviewOnly) return;
+    const target = entry?.word
+      ? doc.pieces[entry.word.paragraph - 1]
+      : doc.pieces.find((p) => p.key === textTarget?.key);
+    if (target)
+      pendingLocation.current = { piece: target, comment: entry?.id ?? textTarget?.comment };
+    setDoc({ ...doc, quickReview: false });
+    if (entry) setJump({ id: entry.id });
+    if (narrow) setDrawer(false);
+  }
+  useEffect(() => {
+    const pending = pendingLocation.current;
+    if (!available || !pending || !editor.current) return;
+    pendingLocation.current = undefined;
+    void reveal(pending.piece, pending.comment);
+  }, [available]);
+  async function reveal(piece: Piece, comment?: string) {
+    if (!editor.current) return;
+    const n = ++locateSequence.current;
+    if (narrow) setDrawer(false);
+    const timer = window.setTimeout(() => {
+      if (active.current && n === locateSequence.current) setLocating(true);
+    }, 240);
     try {
-      await editor.current.reveal(target);
-      if (narrow) setDrawer(false);
+      await editor.current.reveal(piece, comment);
     } catch (e) {
-      report(e);
+      if (active.current && n === locateSequence.current) report(e);
+    } finally {
+      clearTimeout(timer);
+      if (active.current && n === locateSequence.current) setLocating(false);
     }
+  }
+  async function locate(piece: Piece | Slice, comment?: string) {
+    if ('external' in piece && piece.pdfPage && (pdf || piece.external === companion?.base)) {
+      setPageTarget({ page: piece.pdfPage, id: piece.feedbackId });
+      if (narrow) setDrawer(false);
+      return;
+    }
+    if ('external' in piece && piece.external) {
+      if (piece.feedback) {
+        setJump({
+          id: piece.feedbackId,
+          external: piece.feedbackOrigin ? piece.external : undefined,
+          origin: piece.feedbackOrigin,
+          pdfPage: piece.pdfPage,
+        });
+        go('Feedback');
+      }
+      return;
+    }
+    if (reading || doc?.reviewOnly || doc?.quickReview || fallback) {
+      setCompanion(undefined);
+      setTextTarget({ key: piece.key, comment });
+      if (narrow) setDrawer(false);
+      return;
+    }
+    if (pdf) {
+      setPageTarget({ page: Number(piece.key.split('-')[0]) + 1 });
+      if (narrow) setDrawer(false);
+      return;
+    }
+    setCompanion(undefined);
+    const target = doc?.pieces.find((p) => p.key === piece.key);
+    if (!target || dirty) return report(new Error('Cannot locate selection'));
+    if (!editor.current) {
+      pendingLocation.current = { piece: target, comment };
+      if (narrow) setDrawer(false);
+      setLocating(true);
+      return;
+    }
+    await reveal(target, comment);
+  }
+  function previewPdf(file?: PdfReference, e?: { pdf?: FeedbackEntry['pdf']; id?: string }) {
+    setCompanion(file);
+    setPageTarget(e?.pdf ? { ...e.pdf, id: e.id } : undefined);
+    if (file && narrow) setDrawer(false);
+  }
+  function locateFeedback(e: FeedbackEntry, piece?: Piece) {
+    if (pdf && e.pdf) {
+      setPageTarget({ ...e.pdf, id: e.id });
+      if (narrow) setDrawer(false);
+    } else if (piece) void locate(piece, e.pdf ? undefined : e.id);
+  }
+  function takeToChat(instruction: string) {
+    if (!doc || dirty || reviewing || paused || !scope.length) return;
+    if (noteDirty) return report(new Error('Save the project note before going to chat.'));
+    void run(async (fresh) => {
+      const assets = await invoke<Asset[]>('excerpt', {
+        workspaceId: workspace?.id,
+        attached,
+        passages: reviewPassages({ format, passages: scope }),
+        language: zh ? 'zh' : 'en',
+      });
+      fresh();
+      onChat(assets, instruction.trim());
+    });
   }
   async function ask(instruction: string, defense = false) {
     if (saving.current || request.current || dirty) return;
@@ -537,7 +853,7 @@ export default function Studio({
     });
   }
   function apply(tracked: boolean) {
-    if (!doc || !proposal || dirty) return;
+    if (!doc || !proposal || dirty || readOnly) return;
     const edits = proposal.answer.changes
       .filter((c) => proposal.selected.includes(c.id))
       .map((c) => ({ selection: scope[c.id - 1], replacement: c.after }));
@@ -560,9 +876,34 @@ export default function Studio({
       fresh();
       setUndo(doc);
       setResume(undefined);
-      load({ ...doc, bytes, versions }, result.pieces);
+      setCompanion(undefined);
+      load({ ...doc, bytes, versions }, result, !!doc.quickReview, versions[0].checksum);
+      if (reading) {
+        setReading(true);
+        setTextTarget({
+          key: edits[0].selection.key,
+          changed: { offset: edits[0].selection.offset, text: edits[0].replacement },
+        });
+      }
       setStatus(t('Verified and applied'));
-      go('Review');
+      // Return to the cited note, leaving its checklist decision to the reader.
+      const note =
+        scope.find((item) => item.feedbackId && item.reviewAnchor === edits[0]?.selection.key) ??
+        scope.find((item) => item.feedbackId && !item.reviewAnchor && !item.image);
+      if (note) {
+        const piece = result.pieces.find((p) => p.key === edits[0]?.selection.key);
+        if (piece?.at.kind === 'docx') {
+          const comment = note.feedbackOrigin ? undefined : note.feedbackId;
+          if (reading || doc.quickReview) setTextTarget({ key: piece.key, comment });
+          else pendingLocation.current = { piece, comment };
+        }
+        setJump({
+          id: note.feedbackId,
+          external: note.feedbackOrigin ? note.external : undefined,
+          origin: note.feedbackOrigin,
+        });
+        go('Feedback');
+      } else go('Review');
     });
   }
 
@@ -572,13 +913,13 @@ export default function Studio({
       const bytes = version
         ? await invoke<Uint8Array>('history', { version: version.id })
         : undo!.bytes;
-      const { pieces } = await processFile({ name: doc.name, bytes }, abort.current?.signal);
+      const indexed = await processFile({ name: doc.name, bytes }, abort.current?.signal);
       fresh();
       const versions = await call<OfficeVersion[]>('checkpoint', bytes, 'restore');
       fresh();
       setUndo(doc);
       setResume(undefined);
-      load({ ...doc, bytes, versions }, pieces);
+      load({ ...doc, bytes, versions }, indexed, !!doc.quickReview, versions[0].checksum);
       setStatus(t('Restored to working copy'));
       go('Review');
     });
@@ -587,17 +928,28 @@ export default function Studio({
     if (dirty || manual || proposal || slides) return;
     void run(async (fresh) => {
       const file = await invoke<OfficeFile>(recover ? 'recover' : 'open');
-      const result = await processFile(file, abort.current?.signal);
+      const result = await processFile(
+        { ...file, preferQuickReview: !recover },
+        abort.current?.signal,
+      );
       fresh();
       probeSequence.current++;
       const previous = file.versions[0];
       if (previous?.kind === 'draft') priorDraft.current = previous.id;
-      setResume(!recover && previous?.kind !== 'original' ? previous : undefined);
+      setResume(
+        !recover && previous?.kind !== 'original' && previous?.checksum !== file.base
+          ? previous
+          : undefined,
+      );
       setUndo(undefined);
       setIssue(file.issue);
-      load(file, result.pieces);
+      load(file, result, false, recover ? previous?.checksum : file.base);
       if (recover) setStatus(t('Restored to working copy'));
-      go('Review');
+      go(
+        file.reviewOnly || result.quickReview || result.feedback?.format === 'pdf'
+          ? 'Feedback'
+          : 'Review',
+      );
     });
   }
   function replace() {
@@ -663,54 +1015,105 @@ export default function Studio({
       }}
     >
       <header className="os-top">
-        <button disabled={busy && !!doc} onClick={dismiss} title={t('Back')} aria-label={t('Back')}>
+        <button
+          disabled={busy && !!doc}
+          onClick={companion ? () => previewPdf() : dismiss}
+          title={t(companion ? 'Back to Word' : 'Back')}
+          aria-label={t(companion ? 'Back to Word' : 'Back')}
+        >
           <ChevronLeft size={18} />
         </button>
-        {doc && <Icon size={19} className={'os-' + format} />}
-        <b title={doc?.name}>{doc?.name || t('Office editor')}</b>
+        {doc && <Icon size={19} className={'os-' + (companion ? 'pdf' : format)} />}
+        <b title={companion?.name ?? doc?.name}>
+          {companion?.name || doc?.name || t('Office editor')}
+        </b>
         <small role="status" data-dirty={dirty} title={dirty ? t('Unsaved changes') : undefined}>
-          {dirty ? t('Unsaved changes') : quietStatus ? status : t('Working copy')}
+          {locating
+            ? t('Locating passage…')
+            : doc?.quickReview && !companion
+              ? t('Feedback preview')
+              : readOnly || companion
+                ? t('Read only')
+                : dirty
+                  ? t('Unsaved changes')
+                  : quietStatus
+                    ? status
+                    : t('Working copy')}
         </small>
-        {(busy || autosaving) && <LoaderCircle size={15} className="spin" />}
+        {(busy || autosaving || indexing || locating) && (
+          <LoaderCircle size={15} className="spin" />
+        )}
         <span className="os-space" />
         {doc && (
           <>
-            <button
-              disabled={locked || !!proposal}
-              onClick={() => void save(false)}
-              title={t('Save version')}
-              aria-label={t('Save version')}
-            >
-              <Save size={15} />
-              <span>{t('Save version')}</span>
-            </button>
-            <button
-              disabled={locked}
-              className="os-primary"
-              title={t('Save a copy')}
-              aria-label={t('Save a copy')}
-              onClick={() =>
-                void run(async (fresh) => {
-                  const { bytes } = await serialize(doc);
-                  fresh();
-                  if (await call('export', bytes))
-                    setStatus(
-                      t(dirty ? 'Copy exported. Local edits are still pending.' : 'Copy exported'),
-                    );
-                })
-              }
-            >
-              <Download size={15} />
-              <span>{t('Save a copy')}</span>
-            </button>
-            <button
-              disabled={paused}
-              onClick={() => go('Versions')}
-              title={t('Versions')}
-              aria-label={t('Versions')}
-            >
-              <History size={17} />
-            </button>
+            {marks > 0 && (
+              <button
+                className="os-mark-count"
+                disabled={paused}
+                onClick={() => go('Feedback')}
+                title={t('Review marks')}
+                aria-label={t('Review marks')}
+              >
+                <MessageSquareText size={16} />
+                {marks > 99 ? '99+' : marks}
+              </button>
+            )}
+            {doc.quickReview && !companion && !fallback && (
+              <button
+                className="os-primary"
+                disabled={locked || reviewing || indexing}
+                title={t('Open editor')}
+                aria-label={t('Open editor')}
+                onClick={() => enterEditor()}
+              >
+                <PencilLine size={15} />
+                <span>{t('Open editor')}</span>
+              </button>
+            )}
+            {!readOnly && !companion && !indexing && !(doc.quickReview && fallback) && (
+              <>
+                <button
+                  disabled={locked || !!proposal}
+                  onClick={() => void save(false)}
+                  title={t('Save version')}
+                  aria-label={t('Save version')}
+                >
+                  <Save size={15} />
+                  <span>{t('Save version')}</span>
+                </button>
+                <button
+                  disabled={locked}
+                  className="os-primary"
+                  title={t('Save a copy')}
+                  aria-label={t('Save a copy')}
+                  onClick={() =>
+                    void run(async (fresh) => {
+                      const { bytes } = await serialize(doc);
+                      fresh();
+                      if (await call('export', bytes))
+                        setStatus(
+                          t(
+                            dirty
+                              ? 'Copy exported. Local edits are still pending.'
+                              : 'Copy exported',
+                          ),
+                        );
+                    })
+                  }
+                >
+                  <Download size={15} />
+                  <span>{t('Save a copy')}</span>
+                </button>
+                <button
+                  disabled={paused}
+                  onClick={() => go('Versions')}
+                  title={t('Versions')}
+                  aria-label={t('Versions')}
+                >
+                  <History size={17} />
+                </button>
+              </>
+            )}
             <button
               ref={toggle}
               onClick={() => show(!visible)}
@@ -830,7 +1233,7 @@ export default function Studio({
       <div className="os-layout" inert={paused}>
         <div
           className="os-canvas"
-          inert={busy || reviewing}
+          inert={busy || (reviewing && !textMode && !companion && !reading)}
           onPointerDownCapture={() => {
             if (narrow && visible) setDrawer(false);
           }}
@@ -849,33 +1252,99 @@ export default function Studio({
                 </div>
               )}
             </div>
-          ) : fallback ? (
-            <div className="os-reading">
-              <p className="os-info">
-                {t('Visual editor unavailable. You can still review indexed text.')}
-              </p>
-              {doc.pieces.slice(0, 500).map((p) => (
-                <p key={p.key}>
-                  <small>{p.label}</small> {p.text}
-                </p>
-              ))}
-            </div>
+          ) : pdf && doc.feedback && !fallback ? (
+            <CanvasBoundary fail={() => setFallback(true)}>
+              <Suspense fallback={<LoaderCircle className="spin" />}>
+                <PdfView
+                  name={doc.name}
+                  base={doc.base}
+                  bytes={doc.bytes}
+                  feedback={doc.feedback}
+                  pieces={doc.pieces}
+                  target={pageTarget}
+                  showFeedback={(e) => {
+                    setPageTarget({ ...e.pdf!, id: e.id });
+                    showFeedback(e.id);
+                  }}
+                  add={add}
+                  report={report}
+                  disabled={locked || !!proposal}
+                />
+              </Suspense>
+            </CanvasBoundary>
+          ) : fallback || doc.reviewOnly || doc.quickReview ? (
+            <TextView
+              pieces={doc.pieces}
+              target={textTarget}
+              restricted={doc.reviewOnly}
+              quick={doc.quickReview}
+            />
           ) : (
-            surface
+            <>
+              <div className="os-editor-layer" inert={!!companion || reading}>
+                {surface}
+              </div>
+              {reading && (
+                <div className="os-reader-layer" inert={!!companion}>
+                  <WordReader
+                    size={readingSize}
+                    setSize={setReadingSize}
+                    pieces={doc.pieces}
+                    target={textTarget}
+                    exit={exitReader}
+                    add={add}
+                    report={report}
+                    disabled={locked || !!proposal || !!companion}
+                  />
+                </div>
+              )}
+            </>
+          )}
+          {companion && (
+            <div className="os-pdf-overlay">
+              <CanvasBoundary
+                key={companion.base}
+                fail={() => {
+                  previewPdf();
+                  report(new Error('Invalid PDF'));
+                }}
+              >
+                <Suspense fallback={<LoaderCircle className="spin" />}>
+                  <PdfView
+                    {...companion}
+                    target={pageTarget}
+                    showFeedback={(e) => {
+                      setPageTarget({ ...e.pdf!, id: e.id });
+                      setJump({ id: e.id, external: companion.base });
+                      go('Feedback');
+                    }}
+                    back={() => previewPdf()}
+                    add={add}
+                    report={report}
+                    disabled={locked || !!proposal}
+                  />
+                </Suspense>
+              </CanvasBoundary>
+            </div>
           )}
         </div>
         {doc && (
           <aside ref={rail} hidden={!visible} className="os-rail">
-            <nav>
-              {tabs.map((key) => (
-                <button key={key} data-on={key === tab} onClick={() => go(key)}>
-                  {t(key)}
-                  {key === 'Review' && scope.length ? ' ' + scope.length : ''}
-                </button>
-              ))}
+            <nav data-feedback={!!doc.feedback}>
+              {tabs
+                .filter(
+                  (key) =>
+                    (key !== 'Feedback' || doc.feedback) && (key !== 'Versions' || !readOnly),
+                )
+                .map((key) => (
+                  <button key={key} data-on={key === tab} onClick={() => go(key)}>
+                    {t(key)}
+                    {key === 'Review' && scope.length ? ' ' + scope.length : ''}
+                  </button>
+                ))}
             </nav>
             <div className="os-scrollpane" inert={busy} ref={scrollpane}>
-              {dirty && (tab === 'Navigate' || tab === 'Versions') && (
+              {dirty && (tab === 'Navigate' || tab === 'Versions' || tab === 'Feedback') && (
                 <div className="os-info">
                   {t('Save changes before selecting')}{' '}
                   <button disabled={locked} onClick={() => void save(false)}>
@@ -884,7 +1353,7 @@ export default function Studio({
                 </div>
               )}
               <div hidden={tab !== 'Review'} className="os-pane">
-                {!available && !fallback && <small>{t('Loading editor…')}</small>}
+                {!textMode && !available && !fallback && <small>{t('Loading editor…')}</small>}
                 {slides ? (
                   <DefensePanel
                     connect={connect}
@@ -899,13 +1368,30 @@ export default function Studio({
                   />
                 ) : (
                   <Review
+                    choice={
+                      choice && (
+                        <ScopeChoice
+                          change={choice}
+                          pieces={doc.pieces}
+                          decide={(accept) => {
+                            setPendingScope(undefined);
+                            if (accept) installScope(choice, choice.after);
+                          }}
+                        />
+                      )
+                    }
                     connect={connect}
-                    available={available}
+                    configure={configure}
+                    vision={state.settings.provider.vision}
+                    available={available && !companion}
+                    reviewOnly={doc.reviewOnly || doc.quickReview}
+                    reading={reading}
                     dirty={dirty}
                     previews={previews}
                     key={doc.generation}
                     setManual={setManual}
                     defense={() => setSlides([])}
+                    takeToChat={takeToChat}
                     format={format}
                     scope={scope}
                     proposal={proposal}
@@ -922,6 +1408,33 @@ export default function Studio({
                   />
                 )}
               </div>
+              {openedFeedback && doc.feedback && (
+                <div hidden={tab !== 'Feedback' || dirty} className="os-pane">
+                  <FeedbackPanel
+                    state={state}
+                    sessionId={sessionId}
+                    workspaceId={workspace?.id}
+                    current={{
+                      source,
+                      name: doc.name,
+                      base: doc.base,
+                      feedback: doc.feedback,
+                      reviewOnly: doc.reviewOnly,
+                    }}
+                    pieces={doc.pieces}
+                    active={tab === 'Feedback' && visible && !dirty && !paused}
+                    disabled={locked || !!proposal || dirty}
+                    jump={jump}
+                    enterEditor={doc.quickReview && doc.indexed ? enterEditor : undefined}
+                    indexing={indexing}
+                    previewing={!!companion}
+                    locate={locateFeedback}
+                    preview={previewPdf}
+                    add={add}
+                    report={report}
+                  />
+                </div>
+              )}
               {!dirty && tab === 'Navigate' && (
                 <div className="os-pane">
                   <Navigator
@@ -933,8 +1446,54 @@ export default function Studio({
                   />
                 </div>
               )}
-              {!dirty && tab === 'Versions' && (
+              {!dirty && !paused && tab === 'Versions' && comparison && (
                 <div className="os-pane">
+                  <VersionCompare
+                    key={typeof comparison === 'string' ? comparison : comparison.id}
+                    current={doc}
+                    version={comparison}
+                    close={() => setComparison(undefined)}
+                    fetchPrevious={async () => {
+                      if (comparison === 'origin')
+                        return invoke<Pick<OfficeFile, 'name' | 'bytes'>>('origin');
+                      if (comparison === 'base') {
+                        const opened = await invoke<OfficeFile>('reference');
+                        if (opened.base !== doc.base)
+                          throw new Error(
+                            'The file on disk has changed. Reopen it before comparing.',
+                          );
+                        return opened;
+                      }
+                      return {
+                        name: doc.name,
+                        bytes: await invoke<Uint8Array>('history', { version: comparison.id }),
+                      };
+                    }}
+                    disabled={locked || !!proposal || readOnly || indexing}
+                    locate={locate}
+                    restore={undoChange}
+                  />
+                </div>
+              )}
+              {!dirty && tab === 'Versions' && !comparison && (
+                <div className="os-pane">
+                  {doc.hasOriginal && (
+                    <div className="os-block">
+                      <strong>{t('Revised copy')}</strong>
+                      <small>
+                        {t(
+                          'Compare with the source on this device. You can review and undo individual changes.',
+                        )}
+                      </small>
+                      <button
+                        className="os-primary"
+                        disabled={locked}
+                        onClick={() => setComparison('origin')}
+                      >
+                        {t('Compare with original')}
+                      </button>
+                    </div>
+                  )}
                   <div className="os-heading">
                     <History size={16} />
                     {t('Local versions')}
@@ -944,6 +1503,18 @@ export default function Studio({
                       'Autosave keeps a draft. Save up to ten checkpoints. Export a new file to share your work.',
                     )}
                   </p>
+                  {doc.checksum !== doc.base && (
+                    <button
+                      disabled={locked || issue === 'missing' || issue === 'changed'}
+                      onClick={() => setComparison('base')}
+                    >
+                      {t(
+                        'path' in source
+                          ? 'Compare with file on disk'
+                          : 'Compare with initial file',
+                      )}
+                    </button>
+                  )}
                   {'path' in source && (
                     <button
                       disabled={
@@ -953,6 +1524,8 @@ export default function Studio({
                         !!resume ||
                         !head ||
                         doc.versions[0]?.kind === 'original' ||
+                        doc.versions[0]?.checksum !== doc.checksum ||
+                        doc.checksum === doc.base ||
                         doc.versions[0]?.base !== doc.base
                       }
                       onClick={replace}
@@ -962,16 +1535,26 @@ export default function Studio({
                   )}
                   {doc.versions.map((v) => (
                     <article key={v.id} className="os-block">
-                      <strong>{t(actions[v.kind])}</strong>
+                      <strong>
+                        {t(actions[v.kind])}
+                        {v.checksum === doc.checksum && ' · ' + t('Matches working copy')}
+                      </strong>
                       <small>
                         {new Date(v.created).toLocaleString(i18n.language)} ·{' '}
                         {Math.ceil(v.size / 1024)} KB
                       </small>
                       <div className="os-line">
-                        <button disabled={locked || !!proposal} onClick={() => restore(v)}>
-                          <ArchiveRestore size={13} />
-                          {t('Restore copy')}
-                        </button>
+                        {v.checksum !== doc.checksum && (
+                          <>
+                            <button disabled={locked} onClick={() => setComparison(v)}>
+                              {t('Compare changes')}
+                            </button>
+                            <button disabled={locked || !!proposal} onClick={() => restore(v)}>
+                              <ArchiveRestore size={13} />
+                              {t('Restore copy')}
+                            </button>
+                          </>
+                        )}
                         <button
                           disabled={locked}
                           onClick={() =>

@@ -56,6 +56,10 @@ export default function SlideView({ bytes, zh, ready, change, save, fail }: Edit
           },
           async reveal({ at, text }) {
             await api.whenHydrated();
+            if (at.kind === 'speakerNote') {
+              if (!(await api.goToSlideAsync(at.page))) throw new Error('Cannot locate selection');
+              return;
+            }
             if (
               at.kind !== 'pptx' ||
               !(await api.selectText({

@@ -319,7 +319,15 @@ try {
   await thumbnail.evaluate((image: HTMLImageElement) => image.decode());
   assert.equal(calls.findLast((call) => call.method === 'upload_asset')?.args.dataBase64, png);
   assert.equal(await page.locator('.desktop-composer .selected-files').count(), 1);
-  assert.equal(await page.locator('.image-attachment').innerText(), '');
+  assert.equal(await page.locator('.image-attachment .attachment-preview').innerText(), '');
+  const useImage = page.getByRole('button', { name: 'Use layout.png for local layout only' });
+  assert.equal(await useImage.innerText(), 'Use in file');
+  assert.equal(await useImage.getAttribute('aria-pressed'), 'false');
+  await useImage.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await useImage.getAttribute('aria-pressed'), 'true');
+  assert.equal(await useImage.innerText(), 'Layout only');
+  assert.match(await page.locator('.attachment-mode-hint').innerText(), /file name, type and ID/);
   await page.screenshot({ path: resolve('.local/screenshots/composer-image-attachment.png') });
   const openImage = page
     .locator('.selected-files')
@@ -403,12 +411,22 @@ try {
   await page.setViewportSize({ width: 1440, height: 960 });
 
   state.settings.language = 'zh';
+  state.settings.provider.vision = true;
   await page.reload();
   await rail.getByRole('button', { name: '对话', exact: true }).waitFor();
   assert.equal(await page.locator('.new-chat').isVisible(), true);
   await page.screenshot({ path: resolve('.local/screenshots/sidebar-rail-zh.png') });
   await paste('布局参考.png');
   await page.locator('.selected-image-thumbnail').evaluate((image: HTMLImageElement) => image.decode());
+  const imageMode = page.getByRole('button', { name: '仅使用 布局参考.png 在本地排版' });
+  assert.equal(await imageMode.innerText(), '模型识图');
+  await imageMode.click();
+  assert.equal(await imageMode.innerText(), '仅排版');
+  await paste('一起分析.png');
+  await page.getByText('本轮只会将标有「模型识图」的图片发给模型。', { exact: true }).waitFor();
+  await page.locator('.image-attachment').last().hover();
+  await page.getByRole('button', { name: '移除 一起分析.png', exact: true }).click();
+  assert.equal(await imageMode.getAttribute('aria-pressed'), 'true');
   await page.mouse.move(1000, 500);
   await page.screenshot({ path: resolve('.local/screenshots/appearance-combined-zh.png') });
   await page.locator('.image-attachment').hover();

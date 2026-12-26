@@ -351,6 +351,21 @@
   border: 1px solid var(--border);
   flex-shrink: 0;
 }
+.os-scope-choice {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.os-scope-choice .os-block p {
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.os-scope-choice mark {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 550;
+}
 .os-block[data-chosen='true'] {
   border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
 }

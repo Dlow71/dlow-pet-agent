@@ -15,8 +15,9 @@ import {
   type Browser,
   type Page,
 } from 'playwright-core';
+import { checkFeedback } from './feedback-smoke';
 import { checkOfficeWindow } from './window-size';
-import { createOffice, readOffice } from '../packages/capabilities/src/office';
+import { createOffice, readOffice, readOfficeArchive } from '../packages/capabilities/src/office';
 import { clearedSmokeEnvironment } from './smoke-updates';
 
 const desktop = resolve('apps/desktop');
@@ -37,6 +38,8 @@ const child =
 const closed = child && once(child, 'exit');
 // Hold the completion open until the UI has shown a real, read-only preview.
 let finish: (() => void) | undefined;
+let exchange:
+  { completion: string; actions: { name: string; args: Record<string, unknown> }[] } | undefined;
 const requests: string[] = [];
 const service = createServer(async (req, res) => {
   let body = '';
@@ -55,19 +58,47 @@ const service = createServer(async (req, res) => {
         }) +
         '\n\n',
     );
-  const answer = {
-    summary: 'Test proposal',
-    changes: [
-      {
-        id: 1,
-        before: 'Title',
-        after: requests.length === 1 ? 'Suggested title' : 'Second suggestion',
-        reason: 'For review',
+  if (exchange) {
+    const action = exchange.actions.shift();
+    if (action) {
+      send({
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: 'tool-' + requests.length,
+            type: 'function',
+            function: { name: action.name, arguments: JSON.stringify(action.args) },
+          },
+        ],
+      });
+      send({}, 'tool_calls');
+    } else {
+      send({ role: 'assistant', content: exchange.completion });
+      send({}, 'stop');
+    }
+    res.end('data: [DONE]\n\n');
+    return;
+  }
+  const answer = body.includes('data:image/jpeg;base64,')
+    ? {
+        summary: 'Visual review fixture',
+        changes: [],
         sources: [1],
-      },
-    ],
-    sources: [1],
-  };
+      }
+    : {
+        summary: 'Test proposal',
+        changes: [
+          {
+            id: 1,
+            before: 'Title',
+            after: requests.length === 1 ? 'Suggested title' : 'Second suggestion',
+            reason: 'For review',
+            sources: [1],
+          },
+        ],
+        sources: [1],
+      };
   const text = JSON.stringify(answer);
   send({ role: 'assistant', content: text.slice(0, -2) });
   finish = () => {
@@ -79,6 +110,7 @@ const service = createServer(async (req, res) => {
 });
 let browser: Browser | undefined;
 let desktopApp: ElectronApplication | undefined;
+let nativeChild: ReturnType<ElectronApplication['process']> | undefined;
 try {
   let page: Page;
   if (!child) {
@@ -87,6 +119,7 @@ try {
       args: [resolve('tests-electron/hidden-office.mjs')],
       env: clearedSmokeEnvironment(process.env, profile),
     });
+    nativeChild = desktopApp.process();
     page = await desktopApp.firstWindow();
   } else {
     const endpoint = await new Promise<string>((done, fail) => {
@@ -130,6 +163,7 @@ try {
     ...settings.provider,
     baseUrl,
     model: 'fixture-model',
+    vision: true,
     keyStorage: 'local',
     api: 'openai-completions',
   };
@@ -138,7 +172,7 @@ try {
       ...settings.modelProviders[0],
       baseUrl,
       api: 'openai-completions',
-      models: [{ id: 'fixture-model' }],
+      models: [{ id: 'fixture-model', vision: true }],
     },
   ];
   const cases = [
@@ -162,7 +196,18 @@ try {
       name: 'deck.pptx',
       format: 'pptx' as const,
       title: 'Presentation',
-      slides: [{ title: 'Results', bullets: ['Pilot visits'] }],
+      slides: [
+        {
+          title: 'Results',
+          bullets: ['Pilot visits'],
+          notes: 'See survey A3. Count visits separately.',
+          chart: {
+            kind: 'column' as const,
+            labels: ['A', 'B'],
+            series: [{ name: 'Visits', values: [150, 200] }],
+          },
+        },
+      ],
     },
   ];
   const attachments = [];
@@ -188,7 +233,7 @@ try {
           if (
             !directory &&
             (options.properties?.includes('multiSelections') ||
-              options.filters?.[0].extensions.join(',') !== 'docx,xlsx,pptx')
+              options.filters?.[0].extensions.join(',') !== 'docx,xlsx,pptx,pdf')
           )
             throw new Error('Office picker did not restrict the selection');
           return { canceled: false, filePaths: [directory ? folder : path] };
@@ -235,7 +280,124 @@ try {
     const nav = page.locator('.os-rail nav button');
     await nav.nth(1).click();
     const pane = page.locator('.os-pane:visible');
+    if (file.format === 'pptx') {
+      await nav.nth(2).click();
+      const source = pane.locator('.os-source-row').filter({ hasText: 'data.xlsx' });
+      await source.locator('[aria-pressed=true]').waitFor();
+      assert(await source.locator('input').isChecked());
+      const notebook = await pane.locator('textarea').inputValue();
+      assert(notebook.startsWith('[[Study]]\nA second window\n'));
+      assert(notebook.includes('data.xlsx') && notebook.endsWith('Pilot'));
+      assert.equal(await pane.locator('article').count(), 0);
+      await source.locator('button').click();
+      await source.locator('[aria-pressed=false]').waitFor();
+      await nav.nth(1).click();
+      console.log(
+        'Verified pinned evidence across documents and clearing stale results on deselection.',
+      );
+      assert(!(await pane.innerText()).includes('survey A3'));
+      await pane.getByRole('button', { name: /^(Speaker notes|演讲者备注)$/ }).click();
+      const note = pane.locator('article').filter({ hasText: 'survey A3' });
+      await note.locator('.os-link').click();
+      if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+      assert.equal(await note.getByRole('button', { name: /^(Revise|修改)$/ }).count(), 0);
+      await note.getByRole('button', { name: /^(Reference|参考)$/ }).click();
+      await pane.getByRole('button', { name: /^(All|全部)$/ }).click();
+      console.log('Verified separate speaker notes, slide navigation and selective references.');
+    }
     if (file.format === 'docx') {
+      const layout = page.locator('.os-read-text:enabled');
+      const originalLayout = await layout.elementHandle();
+      await layout.click();
+      const reader = page.locator('.os-reader');
+      await reader.waitFor();
+      await reader.getByRole('button', { name: /^(Larger text|增大阅读字号)$/ }).click();
+      assert.equal(await reader.locator('output').innerText(), '19px');
+      await reader.locator('.os-reading').evaluate((area) => {
+        const line = (text: string) =>
+          Array.from(area.querySelectorAll('[data-text-index]')).find((el) =>
+            el.textContent?.startsWith(text),
+          )!.firstChild!;
+        const selection = window.getSelection()!;
+        selection.setBaseAndExtent(line('Study visits'), 5, line('Abstract'), 3);
+        area.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      });
+      assert.deepEqual(
+        await reader.evaluate(() =>
+          Array.from(CSS.highlights.get('office-reader-selection') ?? [], (range) =>
+            range.toString(),
+          ),
+        ),
+        ['tract', 'Study'],
+      );
+      await reader.locator('.os-reader-edit').click();
+      assert.equal(
+        await reader.evaluate(() => CSS.highlights.has('office-reader-selection')),
+        false,
+      );
+      const ranges = pane.locator('.os-scope article');
+      await ranges.nth(1).waitFor();
+      assert.deepEqual(await ranges.locator('p').allTextContents(), ['tract', 'Study']);
+      const replaceRange = async (accept: boolean) => {
+        if (
+          (await toggle.getAttribute('aria-expanded')) === 'true' &&
+          (await page.evaluate(() => innerWidth < 900))
+        )
+          await toggle.click();
+        await reader
+          .locator('.os-reader-body p')
+          .filter({ hasText: 'Abstract' })
+          .locator('.os-read-number')
+          .click();
+        await reader.getByRole('button', { name: /^(Reference|参考)$/ }).click();
+        const conflict = pane.locator('.os-scope-choice');
+        await conflict.waitFor();
+        assert.deepEqual(await conflict.locator('mark').allTextContents(), ['tract', 'Abstract']);
+        assert.equal(await pane.locator('textarea').count(), 0);
+        await conflict
+          .getByRole('button', {
+            name: accept ? /^(Use new selection|使用本次选择)$/ : /^(Keep current|保留原选区)$/,
+          })
+          .click();
+        await ranges.first().waitFor();
+      };
+      await replaceRange(false);
+      assert.deepEqual(await ranges.locator('p').allTextContents(), ['tract', 'Study']);
+      await replaceRange(true);
+      assert.deepEqual(await ranges.locator('p').allTextContents(), ['Abstract', 'Study']);
+      assert.equal(
+        await ranges
+          .first()
+          .getByRole('button', { name: /^(Manual revision|手动修改)$/ })
+          .count(),
+        0,
+      );
+      assert.equal(
+        await ranges
+          .last()
+          .getByRole('button', { name: /^(Manual revision|手动修改)$/ })
+          .count(),
+        1,
+      );
+      for (let i = 0; i < 2; i++)
+        await ranges
+          .first()
+          .getByRole('button', { name: /^(Remove|移除)$/ })
+          .click();
+      if (
+        (await toggle.getAttribute('aria-expanded')) === 'true' &&
+        (await page.evaluate(() => innerWidth < 900))
+      )
+        await toggle.click();
+      await reader.locator('.os-reader-bar button').first().click();
+      await reader.waitFor({ state: 'detached' });
+      assert(await originalLayout?.evaluate((el) => el.isConnected));
+      assert.equal(await page.locator('.os-editor-layer[inert]').count(), 0);
+      if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+      await nav.nth(1).click();
+      console.log(
+        'Verified reverse multi-paragraph selection, both conflict choices, read-only reference and return to the same Word editor.',
+      );
       await pane.getByRole('button', { name: /^(Citations|引文关联)$/ }).click();
       await pane.locator('details summary').first().click();
       assert.match(await pane.innerText(), /Study visits/);
@@ -282,6 +444,51 @@ try {
       assert.equal(await pane.locator('.os-search input').inputValue(), 'Study');
       await pane.getByRole('button', { name: /^(Save notebook|保存笔记)$/ }).click();
       await pane.getByRole('button', { name: /^(Saved locally|保存在本机)$/ }).waitFor();
+      const source = pane.locator('.os-source-row').filter({ hasText: 'data.xlsx' });
+      await source.locator('button').click();
+      await source.locator('[aria-pressed=true]').waitFor();
+      assert(await source.locator('input').isChecked());
+      await pane.locator('.os-search input').fill('Pilot');
+      await pane.locator('.os-search button').click();
+      const match = pane.locator('article').filter({ hasText: 'Pilot' });
+      await match.first().waitFor();
+      const notebook = pane.locator('textarea');
+      await match
+        .first()
+        .getByRole('button', { name: /^(Clip to notebook|摘录到笔记)$/ })
+        .click();
+      await match
+        .first()
+        .getByRole('button', { name: /^(Locate excerpt|定位已摘录内容)$/ })
+        .click();
+      const clipping = await notebook.evaluate((el: HTMLTextAreaElement) =>
+        el.value.slice(el.selectionStart, el.selectionEnd),
+      );
+      assert(clipping.includes('data.xlsx') && clipping.endsWith('Pilot'));
+      const note = () => ipc('office_action', { sessionId, action: 'note' });
+      const earlier = await note();
+      const other = earlier.note + '\nA second window';
+      await ipc('office_action', {
+        sessionId,
+        action: 'save_note',
+        revision: earlier.revision,
+        note: other,
+      });
+      await notebook.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s');
+      await pane.locator('.os-note-conflict').waitFor();
+      assert.equal((await note()).note, other);
+      assert((await notebook.inputValue()).includes(clipping));
+      await pane.getByRole('button', { name: /^(Combine in draft|合并到草稿)$/ }).click();
+      assert.equal(await notebook.inputValue(), other + '\n\n' + clipping);
+      assert.equal((await note()).note, other);
+      await pane.getByRole('button', { name: /^(Save notebook|保存笔记)$/ }).click();
+      await pane.getByRole('button', { name: /^(Saved locally|保存在本机)$/ }).waitFor();
+      assert.equal((await note()).note, other + '\n\n' + clipping);
+      console.log(
+        'Verified a concurrent notebook save, non-destructive merge, selected clipping and explicit save.',
+      );
+      await source.locator('input').uncheck();
+      await match.first().waitFor({ state: 'detached' });
       await nav.nth(1).click();
     }
     await pane
@@ -354,16 +561,292 @@ try {
       'Verified ' + file.format + ' canvas, revision, saved version and unchanged attachment.',
     );
   }
+  const pdf = await checkFeedback(page, sessionId, ipc, requests);
+  exchange = {
+    completion: 'End of feedback chat protocol test.',
+    actions: [{ name: 'read_feedback', args: { assetId: pdf.id } }],
+  };
+  const count = requests.length;
+  if (!(await page.locator('.sidebar').isVisible()))
+    await page.locator('.sidebar-mobile-toggle').click();
+  await page.locator('.rail-primary .rail-button').first().click();
+  const question = 'Show me the PDF comments.';
+  await ipc('send_message', {
+    sessionId,
+    requestId: randomUUID(),
+    message: question,
+    attachmentIds: [pdf.id],
+  });
+  await page
+    .locator('.message-assistant')
+    .filter({ hasText: 'End of feedback chat protocol test.' })
+    .waitFor();
+  assert.equal(requests.length, count + 2);
+  assert(requests[count].includes(pdf.id));
+  assert(!requests[count].includes('Hidden note'));
+  const questionRow = page.locator('.message-user').filter({ hasText: question }).last();
+  assert.equal(await questionRow.locator('.message-text').innerText(), question);
+  assert.equal(await questionRow.locator('.message-file bdi').innerText(), pdf.name);
+  await questionRow.locator('.message-file button').last().click();
+  await page.locator('.composer-attachment').waitFor();
+  await questionRow.locator('.message-file button').last().click();
+  assert.equal(await page.locator('.composer-attachment').count(), 1);
+  await page.locator('.attachment-remove').click();
+  const group = page.locator('.tool-group').last();
+  await page.locator('.tool-review-shortcut').last().click();
+  await page.locator('.os-pdf-sheet canvas').waitFor();
+  await page.locator('.os-top button').first().click();
+  await page.locator('.office-studio').waitFor({ state: 'hidden' });
+  await group.locator(':scope > summary').click();
+  await group.locator('.tool-step > summary').first().click();
+  const marks = group.locator('.tool-document-marks button');
+  assert.equal(await marks.count(), 5);
+  await marks.filter({ hasText: 'Revise methods.' }).click();
+  await page.locator('.os-mark[data-chosen=true]').filter({ hasText: 'Revise methods.' }).waitFor();
+  await page.locator('.os-top button').first().click();
+  await page.locator('.office-studio').waitFor({ state: 'hidden' });
+  assert.equal(requests.length, count + 2);
+  console.log(
+    'Verified real Pi feedback receipt, clean message and file reference, reattachment and direct PDF mark navigation.',
+  );
+  const wordId = attachments[0].id;
+  exchange = {
+    completion: 'End of copy protocol test.',
+    actions: [
+      { name: 'read_file', args: { assetId: wordId } },
+      {
+        name: 'edit_office',
+        args: {
+          assetId: wordId,
+          outputName: 'reviewed-copy.docx',
+          replacements: [
+            { find: 'Title', replace: 'Pilot results' },
+            { find: 'Study visits', replace: 'Monthly visits' },
+          ],
+        },
+      },
+    ],
+  };
+  await ipc('send_message', {
+    sessionId,
+    requestId: randomUUID(),
+    message: 'Revise title and visit wording in a copy.',
+    attachmentIds: [wordId],
+  });
+  await page
+    .locator('.message-assistant')
+    .filter({ hasText: 'End of copy protocol test.' })
+    .waitFor();
+  const copyCard = page.locator('.file-card').filter({ hasText: 'reviewed-copy.docx' });
+  await copyCard.locator('button').first().click();
+  const toggle = page.locator('.os-top [aria-expanded]');
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  const compare = page.getByRole('button', { name: /^(Compare with original|与原件对比)$/ });
+  await compare.click();
+  const diffs = page.locator('.os-comparison article');
+  await diffs.nth(1).waitFor();
+  assert.equal(await diffs.count(), 2);
+  const title = diffs.filter({ hasText: 'Pilot results' });
+  assert.equal(await title.locator('del').innerText(), 'Title');
+  await title
+    .getByRole('button', { name: /^(Preview undo for this change|预览还原这一处)$/ })
+    .click();
+  const pane = page.locator('.os-pane:visible');
+  await pane.locator('ins').filter({ hasText: 'Title' }).waitFor();
+  await pane.locator('.os-bottom .os-primary').click();
+  await page
+    .locator('.os-message')
+    .filter({ hasText: /回读核验并应用|Verified and applied/ })
+    .waitFor();
+  await page.locator('.os-rail nav button').last().click();
+  const base = page.getByRole('button', { name: /^(Compare with initial file|与初始文件对比)$/ });
+  await base.click();
+  await diffs.filter({ hasText: 'Pilot results' }).waitFor();
+  assert.equal(await diffs.count(), 1);
+  await page.locator('.os-comparison > .os-line button').first().click();
+  await page
+    .getByText(/Matches working copy|与工作副本一致/)
+    .first()
+    .waitFor();
+  await compare.click();
+  await diffs.filter({ hasText: 'Monthly' }).waitFor();
+  assert.equal(await diffs.count(), 1);
+  const created = (await ipc('get_snapshot')).assets.find(
+    (a: any) => a.name === 'reviewed-copy.docx',
+  );
+  assert(created.hasOriginal && created.sessionId === sessionId);
+  const openOriginal = await ipc('office_action', {
+    sessionId,
+    source: { assetId: created.id },
+    action: 'origin',
+  });
+  assert.deepEqual(Buffer.from(openOriginal.bytes), Buffer.from(attachments[0].bytes));
+  assert.equal(requests.length, count + 5);
+  await page.locator('.os-top button').first().click();
+  await page.locator('.office-studio').waitFor({ state: 'hidden' });
+  console.log(
+    'Verified a real Pi Word copy, on-demand comparison, partial undo and original bytes.',
+  );
+
+  // Exercise the actual renderer → host → bundled Pi bridge. A text-only
+  // provider receives the reference, yet the original image is used locally.
+  settings.provider.vision = false;
+  settings.modelProviders[0].models[0].vision = false;
+  await ipc('save_settings', { settings, apiKey: randomUUID() });
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const start = requests.length;
+  await page.locator('.desktop-composer input[type="file"]').first().setInputFiles({
+    name: 'figure.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  const mode = page.locator('.attachment-mode');
+  await mode.click();
+  assert.equal(await mode.getAttribute('aria-pressed'), 'true');
+  const figure = (await ipc('get_snapshot')).assets.find((a: any) => a.name === 'figure.png');
+  assert(figure?.id);
+  const imageAssetId = figure.id;
+  const sheetId = attachments[1].id;
+  exchange = {
+    completion: 'Checked original figure and sheet.',
+    actions: [
+      {
+        name: 'create_office',
+        args: {
+          format: 'docx',
+          outputName: 'figure.docx',
+          title: 'Results',
+          blocks: [
+            { kind: 'heading', text: 'Methods' },
+            { kind: 'image', imageAssetId, caption: 'Figure 1' },
+            {
+              kind: 'table',
+              rows: [
+                ['Label', 'Value'],
+                ['Sample', 200],
+              ],
+            },
+          ],
+        },
+      },
+      {
+        name: 'create_office',
+        args: {
+          format: 'pptx',
+          outputName: 'figure.pptx',
+          title: 'Presentation',
+          slides: [{ title: 'Study', bullets: [], imageAssetId, notes: 'Original figure.' }],
+        },
+      },
+      { name: 'read_file', args: { assetId: sheetId } },
+      {
+        name: 'edit_office',
+        args: {
+          assetId: sheetId,
+          outputName: 'calculated.xlsx',
+          cells: [{ sheet: 'Survey', cell: 'C2', expression: '=B2*1.5' }],
+        },
+      },
+    ],
+  };
+  const draft = page.locator('.chat-input-textarea:visible').first();
+  await draft.fill(
+    'Place the figure in Word and PowerPoint and calculate the total using the prior survey.',
+  );
+  await draft.press('Enter');
+  await page
+    .locator('.message-assistant')
+    .filter({ hasText: exchange.completion })
+    .waitFor({ timeout: 90000 });
+  const sent = requests.slice(start);
+  assert.equal(sent.length, 5);
+  for (const text of sent) {
+    assert(text.includes('layoutOnly') && text.includes(imageAssetId));
+    assert(
+      !text.includes(png.toString('base64')) &&
+        !text.includes('data:image/') &&
+        !text.includes('dataBase64'),
+    );
+  }
+  const output = (await ipc('get_snapshot')).assets;
+  const content = async (name: string) => {
+    const file = output.find((a: any) => a.name === name);
+    assert(file, 'Missing generated ' + name);
+    return Buffer.from(
+      (await ipc('office_action', { sessionId, source: { assetId: file.id }, action: 'open' }))
+        .bytes,
+    );
+  };
+  for (const name of ['figure.docx', 'figure.pptx']) {
+    const parts = await readOfficeArchive(await content(name));
+    const images = [...parts].filter(([part]) => part.includes('/media/'));
+    assert.equal(images.length, 1);
+    assert.deepEqual(Buffer.from(images[0][1]), png);
+  }
+  const outline = await readOffice(await content('figure.docx'), 0, undefined, { outline: true });
+  assert.equal((outline.blocks as any[])[1].text, 'Methods');
+  const sheet = await readOffice(await content('calculated.xlsx'));
+  assert.equal((sheet.blocks as any[]).find((c) => c.cell === 'C2')?.value, 300);
+  await page
+    .locator('.message-user .message-file')
+    .filter({ hasText: 'figure.png' })
+    .locator('button')
+    .last()
+    .click();
+  assert.equal(await mode.getAttribute('aria-pressed'), 'true');
+  await page.locator('.attachment-remove').click();
+  console.log(
+    'Verified text-only Pi layout, image bytes in Word and PowerPoint, reattachment privacy and bundled Excel recalculation.',
+  );
+
+  // Use the normal quit path. A forced app.exit() while a debugger is attached
+  // can hang the macOS process and bypass shutdown of host-owned resources.
+  const processUnderTest = nativeChild ?? child!;
+  const exited = closed ?? once(processUnderTest, 'exit');
+  // macOS can keep the native process around long after the last window
+  // closes (also reproducible with an empty Electron BrowserWindow). Keep
+  // the interactive deadline separate, and require an actual clean exit.
+  const quitStarted = Date.now();
+  const windows = page
+    .context()
+    .pages()
+    .filter((p) => p.url().startsWith('dlow://app/'));
+  assert(windows.includes(page));
+  const bailout = setTimeout(() => processUnderTest.kill('SIGKILL'), 180000);
+  try {
+    await Promise.all([
+      ...windows.map((p) => p.waitForEvent('close', { timeout: 20000 })),
+      ipc('quit_app').catch((error) => {
+        if (!page.isClosed() && !String(error).includes('has been closed')) throw error;
+      }),
+    ]);
+    const closedAt = Date.now();
+    console.log(`Verified ${windows.length} window(s) closed after ${closedAt - quitStarted} ms.`);
+    const [code, signal] = await exited;
+    assert.equal(code, 0, 'Office smoke could not quit cleanly. Exit signal ' + signal);
+    console.log(
+      `Verified clean shutdown after another ${Date.now() - closedAt} ms with no pending edit or further confirmation.`,
+    );
+  } finally {
+    clearTimeout(bailout);
+  }
 } finally {
   service.closeAllConnections();
   service.close();
   await browser?.close().catch(() => {});
-  if (desktopApp) {
-    await desktopApp.evaluate(({ app }) => app.exit(0)).catch(() => {});
-    await desktopApp.close().catch(() => {});
+  if (nativeChild) {
+    const remaining = nativeChild;
+    if (remaining.exitCode === null && remaining.signalCode === null) {
+      const exited = once(remaining, 'exit');
+      remaining.kill('SIGKILL');
+      await exited.catch(() => {});
+    }
   }
   if (child && closed) {
-    if (child.exitCode === null) child.kill();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
     const timeout = setTimeout(() => {
       if (child.exitCode === null) child.kill('SIGKILL');
     }, 5000);

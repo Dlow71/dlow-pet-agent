@@ -3,13 +3,34 @@ import '@betteroffice/docx-react/styles.css';
 import chinese from '@betteroffice/docx-i18n/zh-CN';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MoveHorizontal } from 'lucide-react';
+import { BookOpenText, MoveHorizontal } from 'lucide-react';
+import { visibleParagraph } from './reader-selection';
 import { select, type EditorProps } from './document';
 
-export default function WordView({ bytes, zh, ready, change, save, fail }: EditorProps) {
+export default function WordView({
+  bytes,
+  zh,
+  ready,
+  change,
+  save,
+  fail,
+  showFeedback,
+  readText,
+}: EditorProps) {
   const partial = useRef(false);
   const { t } = useTranslation();
   const frame = useRef<HTMLDivElement>(null);
+  const navigation = useRef(0);
+  // The SDK also requests its sidebar at the end of loading or when a
+  // programmatic selection lands on a revision. Only follow user gestures.
+  const intent = useRef(0);
+  const gesture = () => {
+    cancelAnimationFrame(intent.current);
+    intent.current = requestAnimationFrame(() => {
+      intent.current = 0;
+    });
+  };
+  useLayoutEffect(() => () => cancelAnimationFrame(intent.current), []);
   const [editor, setEditor] = useState<DocxEditorRef>();
   const [outline, setOutline] = useState(false);
   const fitWidth = useRef<() => void>(() => {});
@@ -50,28 +71,67 @@ export default function WordView({ bytes, zh, ready, change, save, fail }: Edito
     };
   }, [editor]);
   return (
-    <div ref={frame} className="os-word">
+    <div
+      ref={frame}
+      className="os-word"
+      onPointerDownCapture={gesture}
+      onKeyDownCapture={gesture}
+      onClickCapture={(event) => {
+        gesture();
+        const mark =
+          event.target instanceof Element
+            ? event.target.closest<HTMLElement>('[data-comment-id]')
+            : null;
+        if (mark?.dataset.commentId) showFeedback?.('c-' + mark.dataset.commentId);
+      }}
+    >
       <DocxEditor
         documentBuffer={bytes}
         i18n={zh ? chinese : undefined}
         fontSource="bundled"
         author="Waven"
+        commentsSidebarOpen={false}
+        onCommentsSidebarOpenChange={(open) => {
+          if (open && intent.current && !frame.current?.closest('[inert]')) showFeedback?.();
+        }}
         showFileOpen={false}
         showHelpMenu={false}
         showOutlineButton={outline}
         showOutline={outline ? undefined : false}
         renderTitleBarRight={() => (
-          <button
-            className="os-fit"
-            disabled={!editor}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => fitWidth.current()}
-            title={t('Fit page width')}
-            aria-label={t('Fit page width')}
-          >
-            <MoveHorizontal size={16} />
-            <span>{t('Fit page width')}</span>
-          </button>
+          <div className="os-word-modes">
+            {readText && (
+              <button
+                className="os-read-text"
+                type="button"
+                disabled={!editor}
+                onMouseDown={(event) => event.preventDefault()}
+                title={t('Reading view')}
+                aria-label={t('Reading view')}
+                onClick={() => {
+                  const area = frame.current?.querySelector<HTMLElement>(
+                    '.docx-editor__scroll-container',
+                  );
+                  const line = visibleParagraph(area ?? null, '[data-para-id]');
+                  readText(line?.dataset.paraId);
+                }}
+              >
+                <BookOpenText size={16} />
+                <span>{t('Reading view')}</span>
+              </button>
+            )}
+            <button
+              className="os-fit"
+              disabled={!editor}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => fitWidth.current()}
+              title={t('Fit page width')}
+              aria-label={t('Fit page width')}
+            >
+              <MoveHorizontal size={16} />
+              <span>{t('Fit page width')}</span>
+            </button>
+          </div>
         )}
         downloadOnSave={false}
         onDocumentChange={change}
@@ -117,9 +177,73 @@ export default function WordView({ bytes, zh, ready, change, save, fail }: Edito
                 throw new Error('Select text in a single paragraph');
               return [range];
             },
-            async reveal({ at }) {
-              if (at.kind !== 'docx' || !(await api.scrollToParagraph(at.paragraph)))
-                throw new Error('Cannot locate selection');
+            async reveal({ at, commentRanges }, comment) {
+              if (at.kind !== 'docx') throw new Error('Cannot locate selection');
+              const serial = ++navigation.current;
+              const current = () => serial === navigation.current && !!frame.current;
+              if (!api.getTotalPages()) await api.whenLayoutComplete({ timeoutMs: 45000 });
+              if (!current()) return;
+              const id = comment && /^c-\d+$/.test(comment) ? comment.slice(2) : undefined;
+              const exact = id ? commentRanges?.find((x) => x.ids.includes(id)) : undefined;
+              const pos = (offset: number) => ({ paraId: at.paragraph, offset });
+              // A known, checked range can be selected directly. Looking up a
+              // comment by ID may require resolving every range in a large file.
+              let found =
+                exact &&
+                (await api.scrollToRange({
+                  story: at.story,
+                  view: 'accepted',
+                  start: pos(exact.offset),
+                  end: pos(exact.offset + exact.length),
+                }));
+              if (!current()) return;
+              if (!found && id) found = await api.scrollToComment(Number(id));
+              if (!current()) return;
+              if (!found)
+                found = await api.scrollToParagraph(at.paragraph, {
+                  highlight: { durationMs: 1400 },
+                });
+              if (!current()) return;
+              if (!found) throw new Error('Cannot locate selection');
+              // Worker navigation resolves independently of page virtualization.
+              // Wait for a real, painted fragment and check it against the viewport.
+              // Large comment sets can take several seconds to paint an off-screen
+              // page even after pagination. Avoid walking the DOM on every frame.
+              const until = performance.now() + 45000;
+              let interval = 16;
+              while (current() && performance.now() < until) {
+                await new Promise<void>((resolve) => setTimeout(resolve, interval));
+                interval = Math.min(150, interval * 2);
+                if (!current()) return;
+                const viewport = frame.current?.querySelector<HTMLElement>(
+                  '.docx-editor__scroll-container',
+                );
+                if (!viewport) continue;
+                const root = viewport.querySelector<HTMLElement>(
+                  '[data-para-id="' + CSS.escape(at.paragraph) + '"]',
+                );
+                const mark = id
+                  ? root?.querySelector<HTMLElement>(
+                      '[data-comment-id="' + CSS.escape(id) + '"][data-deco="comment-range"]',
+                    )
+                  : null;
+                const line =
+                  mark ?? root?.querySelector<HTMLElement>('.layout-run,[data-doc-start]');
+                if (!line) continue;
+                const box = viewport.getBoundingClientRect(),
+                  rect = line.getBoundingClientRect();
+                if (rect.height <= 0 || box.height <= 0) continue;
+                if (rect.bottom <= box.top || rect.top >= box.bottom) {
+                  viewport.scrollTop += rect.top - box.top - box.height / 2 + rect.height / 2;
+                  continue;
+                }
+                if (rect.left >= box.right || rect.right <= box.left) {
+                  viewport.scrollLeft += rect.left - box.left - box.width / 2;
+                  continue;
+                }
+                return;
+              }
+              if (current()) throw new Error('Cannot locate selection');
             },
           });
         }}

@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { LocateFixed, Search, BookOpen, PencilLine, Plus } from 'lucide-react';
 import { select, type Piece, type Slice } from './document';
 import { heading, inspectThesis, matchQuery, section } from './research';
-import type { OfficeFormat } from '../../../../packages/contracts/src/office';
+import type { DeskFormat } from '../../../../packages/contracts/src/office';
 
 type NavigatorProps = {
   pieces: Piece[];
-  format: OfficeFormat;
+  format: DeskFormat;
   add: (s: Slice[], focus?: boolean) => void;
   locate: (p: Piece) => void;
   selected: Slice[];
@@ -16,6 +16,10 @@ type NavigatorProps = {
 export function Navigator({ pieces, format, add, locate, selected }: NavigatorProps) {
   const { t } = useTranslation();
   const word = format === 'docx';
+  const hasNotes = useMemo(
+    () => format === 'pptx' && pieces.some((p) => p.at.kind === 'speakerNote'),
+    [format, pieces],
+  );
   const [mode, setMode] = useState('All');
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(45);
@@ -51,7 +55,8 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
             .filter(
               (p) =>
                 p.text.trim() &&
-                (mode === 'All' ||
+                ((mode === 'All' && p.at.kind !== 'speakerNote') ||
+                  (mode === 'Speaker notes' && p.at.kind === 'speakerNote') ||
                   (mode === 'Outline' && heading(p)) ||
                   (mode === 'Formulas' && p.at.kind === 'xlsx' && p.at.formula) ||
                   (mode === 'Slide titles' && firstOnPage(p))),
@@ -80,7 +85,9 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
             ? ['Outline', 'Citations', 'Checks']
             : format === 'xlsx'
               ? ['Formulas']
-              : ['Slide titles']),
+              : format === 'pptx'
+                ? ['Slide titles', ...(hasNotes ? ['Speaker notes'] : [])]
+                : []),
         ].map((x) => (
           <button
             key={x}
@@ -163,6 +170,16 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
           {t('Numbered entries')}
         </div>
       )}
+      {mode === 'Speaker notes' && (
+        <small>
+          {t(
+            'Click a note number to show its slide. Only notes you add as references are included in a review.',
+          )}
+        </small>
+      )}
+      {(format === 'pdf' || !!query.trim()) && !items.length && (
+        <p className="os-info">{t(pieces.length ? 'No matches' : 'No readable text')}</p>
+      )}
       {items.length > 1 && items.length <= 24 && query.trim() && (
         <button
           className="os-link"
@@ -184,7 +201,9 @@ export function Navigator({ pieces, format, add, locate, selected }: NavigatorPr
             <div className="os-line">
               <button className="os-link" onClick={() => locate(piece)}>
                 <LocateFixed size={13} />
-                {piece.label}
+                {piece.at.kind === 'speakerNote'
+                  ? piece.label.replace('Notes', t('Speaker notes'))
+                  : piece.label}
               </button>
               {message && (
                 <strong className="os-warning">

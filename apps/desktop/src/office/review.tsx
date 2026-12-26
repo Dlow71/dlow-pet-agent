@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
@@ -10,10 +10,11 @@ import {
   ScanText,
   LoaderCircle,
   Presentation,
+  MessagesSquare,
 } from 'lucide-react';
 import type {
   OfficeAnswer,
-  OfficeFormat,
+  DeskFormat,
   OfficeChange,
 } from '../../../../packages/contracts/src/office';
 import { warnings, type Slice } from './document';
@@ -26,27 +27,39 @@ export type Proposal = {
   customized?: number[];
 };
 type Props = {
-  format: OfficeFormat;
+  choice?: ReactNode;
+  format: DeskFormat;
   scope: Slice[];
   previews: OfficeChange[];
   proposal?: Proposal;
   model: string;
   connect?: () => void;
+  vision?: boolean;
+  configure?: () => void;
   pending: boolean;
   dirty: boolean;
   available: boolean;
+  reviewOnly?: boolean;
+  reading?: boolean;
   capture: (editable: boolean) => void;
   browse: () => void;
   remove: (i: number) => void;
   locate: (s: Slice) => void;
   setManual: (active: boolean) => void;
   defense: () => void;
+  takeToChat: (instruction: string) => void;
   ask: (text: string) => void;
   cancel: () => void;
   propose: (value?: Proposal) => void;
   apply: (tracked: boolean) => void;
 };
+const feedbackPrompts = [
+  'Explain each reviewer comment, identify the evidence needed and give a prioritized checklist. Separate replies and previous changes. Flag marks with no text.',
+  'Propose edits only to the editable excerpts in light of the reviewer feedback. Preserve evidence and citations. Explain anything that still needs confirmation.',
+  'Draft a point-by-point response to the reviewer. Distinguish proposed actions from completed changes and flag missing evidence.',
+];
 const prompts = {
+  pdf: [feedbackPrompts[0], feedbackPrompts[2]],
   docx: [
     'Polish academic language while preserving claims, data and citations.',
     'Check whether the evidence supports each conclusion. Flag missing evidence and causal overclaims.',
@@ -62,6 +75,7 @@ const prompts = {
   ],
 };
 const titles = {
+  pdf: ['Revision checklist', 'Draft a response'],
   docx: ['Academic polish', 'Evidence check', 'Refine abstract'],
   xlsx: ['Check formulas', 'Explain trends'],
   pptx: ['Defense slides', 'Verify claims'],
@@ -91,7 +105,10 @@ function Sources({
 }
 
 export function Review({
+  choice,
   connect,
+  vision,
+  configure,
   previews,
   setManual,
   format,
@@ -101,8 +118,11 @@ export function Review({
   pending,
   dirty,
   available,
+  reviewOnly,
+  reading,
   propose,
   defense,
+  takeToChat,
   ask,
   cancel,
   apply,
@@ -114,9 +134,22 @@ export function Review({
   const { t } = useTranslation();
   const [feedback, setFeedback] = useState('');
   const [rewrite, setRewrite] = useState<{ id: number; text: string }>();
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState<string>();
   const [editing, edit] = useState<{ index: number; value: string }>();
   const count = scope.filter((p) => p.editable).length;
+  const hasFeedback = scope.some((p) => p.feedback);
+  const images = scope.some((p) => p.image);
+  const visionMissing = images && !vision;
+  const instruction =
+    prompt ??
+    (images
+      ? t(
+          'Transcribe legible review marks in these crops. Flag uncertain characters. Separate the reviewer’s words from your proposed changes.',
+        )
+      : hasFeedback
+        ? t(feedbackPrompts[count ? 1 : 0])
+        : '');
+  if (choice) return choice;
   if (pending)
     return (
       <>
@@ -364,35 +397,43 @@ export function Review({
           {count} {t('Editable')} · {scope.length - count} {t('Reference')}
         </small>
       </div>
-      <div className="os-line">
-        <button
-          disabled={dirty || !available}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => capture(true)}
-        >
-          <PencilLine size={14} />
-          {t('Edit selection')}
-        </button>
-        <button
-          disabled={dirty || !available}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => capture(false)}
-        >
-          <BookOpen size={14} />
-          {t('Reference')}
-        </button>
-      </div>
+      {format !== 'pdf' && !reviewOnly && !reading && (
+        <div className="os-line">
+          <button
+            disabled={dirty || !available}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => capture(true)}
+          >
+            <PencilLine size={14} />
+            {t('Edit selection')}
+          </button>
+          <button
+            disabled={dirty || !available}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => capture(false)}
+          >
+            <BookOpen size={14} />
+            {t('Reference')}
+          </button>
+        </div>
+      )}
       {!scope.length ? (
         <div className="os-empty">
           <p>
             {t(
               dirty
                 ? 'Save changes before selecting'
-                : format === 'docx'
-                  ? 'Select a sentence or place the cursor in a paragraph.'
-                  : format === 'xlsx'
-                    ? 'Select populated cells in the workbook.'
-                    : 'Select a slide, text box or text range.',
+                : reading
+                  ? 'Select text or a paragraph number in reading view.'
+                  : reviewOnly
+                    ? 'Choose a comment or add a passage from Navigate.'
+                    : format === 'docx'
+                      ? 'Select a sentence or place the cursor in a paragraph.'
+                      : format === 'xlsx'
+                        ? 'Select populated cells in the workbook.'
+                        : format === 'pdf'
+                          ? 'Choose a comment or add a passage from the PDF.'
+                          : 'Select a slide, text box or text range.',
             )}
           </p>
           <button className="os-link" disabled={dirty} onClick={browse}>
@@ -426,6 +467,13 @@ export function Review({
                   <X size={14} />
                 </button>
               </div>
+              {p.image && (
+                <img
+                  className="os-review-crop"
+                  alt={t('Selected PDF region')}
+                  src={'data:image/jpeg;base64,' + p.image}
+                />
+              )}
               <p>{p.text}</p>
               {p.display && (
                 <small>
@@ -437,13 +485,36 @@ export function Review({
         </div>
       )}
       {scope.length > 0 && (
-        <button disabled={dirty} onClick={defense}>
-          <Presentation size={14} />
-          {t('Turn selections into defense slides')}
-        </button>
+        <div className="os-line os-destinations">
+          <button disabled={dirty} onClick={() => takeToChat(instruction)}>
+            <MessagesSquare size={14} />
+            {t('Continue in chat')}
+          </button>
+          {!images && (
+            <button disabled={dirty} onClick={defense}>
+              <Presentation size={14} />
+              {t('Turn selections into defense slides')}
+            </button>
+          )}
+          <small>
+            {t(
+              'Save excerpts and any crops as local attachments. Your question goes into the draft for you to send.',
+            )}
+          </small>
+        </div>
       )}
       <div className="os-heading">{t('Ask about this selection')}</div>
       <div className="os-line">
+        {hasFeedback &&
+          format !== 'pdf' &&
+          feedbackPrompts.map(
+            (text, i) =>
+              (i !== 1 || !!count) && (
+                <button key={text} onClick={() => setPrompt(t(text))}>
+                  {t(['Revision checklist', 'Revise with feedback', 'Draft a response'][i])}
+                </button>
+              ),
+          )}
         {prompts[format].map((text, i) => (
           <button disabled={pending} key={text} onClick={() => setPrompt(t(text))}>
             {t(titles[format][i])}
@@ -451,7 +522,7 @@ export function Review({
         ))}
       </div>
       <textarea
-        value={prompt}
+        value={instruction}
         disabled={pending}
         onChange={(e) => setPrompt(e.target.value)}
         rows={4}
@@ -460,9 +531,16 @@ export function Review({
       />
       <small>
         {t(
-          'Only the listed passages and instruction go to the selected model. Changes require review.',
+          images
+            ? 'Only the shown crops, listed text and instruction go to the model when you ask.'
+            : 'Only the listed passages and instruction go to the selected model. Changes require review.',
         )}
       </small>
+      {visionMissing && (
+        <small className="os-warning">
+          {t('Enable image input for a vision-capable model in Settings before sending images')}
+        </small>
+      )}
       <div className="os-line os-bottom">
         {connect ? (
           <small>{t('Manual edits work offline.')}</small>
@@ -474,15 +552,15 @@ export function Review({
             <LoaderCircle size={14} className="spin" />
             {t('Stop')}
           </button>
-        ) : connect ? (
-          <button className="os-primary os-connect" onClick={connect}>
-            {t('Connect a model')}
+        ) : connect || visionMissing ? (
+          <button className="os-primary os-connect" onClick={connect ?? configure}>
+            {t(connect ? 'Connect a model' : 'Model settings')}
           </button>
         ) : (
           <button
             className="os-primary"
-            disabled={dirty || !scope.length || !prompt.trim()}
-            onClick={() => ask(prompt)}
+            disabled={dirty || !scope.length || !instruction.trim()}
+            onClick={() => ask(instruction)}
           >
             <Send size={14} />
             {t(count ? 'Get suggestions' : 'Ask')}

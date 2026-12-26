@@ -1,4 +1,4 @@
-import { officeFormat } from '../../../../packages/contracts/src/office';
+import { deskFormat } from '../../../../packages/contracts/src/office';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -28,7 +28,8 @@ interface Entry {
 }
 function EntryIcon({ entry }: { entry: Entry }) {
   if (entry.directory) return <Folder size={15} />;
-  switch (officeFormat(entry.path)) {
+  switch (deskFormat(entry.path)) {
+    case 'pdf': return <FileText color="#b94a40" size={15} />;
     case 'docx': return <FileText color="#367dc8" size={15} />;
     case 'pptx': return <Presentation color="#c65936" size={15} />;
     case 'xlsx': return <Sheet color="#23865b" size={15} />;
@@ -97,7 +98,7 @@ export function WorkspacePanel({
       const names = new Set(files?.map(file => file.name));
       setEntries((files ?? []).filter(file => file.directory ||
         !(file.name.startsWith('._') && names.has(file.name.slice(2))) &&
-        !(file.name.startsWith('~$') && officeFormat(file.name)) &&
+        !(file.name.startsWith('~$') && deskFormat(file.name)) &&
         !/^\.~lock\..+#$/.test(file.name)));
       setGit(changes);
     } catch {
@@ -346,7 +347,7 @@ export function WorkspacePanel({
                         title={entry.path}
                         onClick={() => {
                           if (entry.directory) setPath(entry.path);
-                          else if (officeFormat(entry.path) && state.settings.capabilities.office)
+                          else if (deskFormat(entry.path) && state.settings.capabilities.office)
                             onOffice(entry.path, workspace.id);
                           else void open(entry.path);
                         }}

@@ -1,20 +1,35 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, BookmarkPlus, LoaderCircle, Search, LibraryBig } from 'lucide-react';
+import {
+  BookOpen,
+  BookmarkPlus,
+  LoaderCircle,
+  Search,
+  Check,
+  RefreshCw,
+  Pin,
+  Paperclip,
+  Folder,
+} from 'lucide-react';
 import type { HostSnapshot, Workspace } from '@dlow-pet/contracts';
 import {
-  referenceFile,
+  sourceLimit,
   type OfficeFile,
   type OfficeSource,
 } from '../../../../packages/contracts/src/office';
 import { command } from '../host';
 import { select, type Slice, type Piece } from './document';
 import { processFile } from './jobs';
+import { feedbackLocation, feedbackThreads } from '../../../../packages/contracts/src/feedback';
+import { feedbackText } from './feedback';
 import { SourceCache } from './source-cache';
 import { matchQuery, notebookTopics } from './research';
+import { ResearchNotebook } from './research-notebook';
+import { clipText } from './note-merge';
+import { useSources } from './use-sources';
+import { sourceSelection } from './source-list';
+import './library.css';
 
-type Source = { name: string; source: OfficeSource };
-type Note = { revision: string; note: string };
 type Props = {
   state: HostSnapshot;
   sessionId: string;
@@ -41,102 +56,64 @@ export function Library({
   const { t } = useTranslation();
   const workspaceId = workspace?.id;
   const cache = useMemo(() => new SourceCache(), [sessionId, workspaceId]);
-  const [saved, setSaved] = useState<Note>();
-  const [draft, setDraft] = useState('');
-  const [excerpt, setExcerpt] = useState('');
+  const [draft, setDraft] = useState<string>();
+  const [clipSelection, setClipSelection] = useState<{ start: number; length: number }>();
   const [topic, setTopic] = useState('');
   const [showCount, setShowCount] = useState(8);
-  const topics = useMemo(() => notebookTopics(draft), [draft]);
+  const topics = useMemo(() => notebookTopics(draft ?? ''), [draft]);
   const related = useMemo(() => {
     const match = matchQuery(topic);
     return topic ? current.filter((p) => p.text.trim() && match(p)) : [];
   }, [current, topic]);
-  const [files, setFiles] = useState<Source[]>([]);
-  const [selected, setSelected] = useState<number[]>([]);
   const [term, setTerm] = useState('');
   const [filter, setFilter] = useState('');
   const [progress, setProgress] = useState('');
   const [results, setResults] = useState<Slice[]>();
   const [skipped, setSkipped] = useState<string[]>([]);
-  const [limited, setLimited] = useState(false);
+  const [changes, setChanges] = useState<string[]>([]);
+  const [visible, setVisible] = useState(60);
+  const [fileCount, setFileCount] = useState(100);
+  function reset() {
+    setResults(undefined);
+    setSkipped([]);
+    setChanges([]);
+    setVisible(60);
+  }
+  const {
+    files,
+    selected,
+    select: choose,
+    pin,
+    saving,
+    limited,
+    loading,
+    rescan,
+  } = useSources({ state, source, sessionId, workspaceId, report, reset });
+  const pinned = useMemo(() => sourceSelection(files), [files]);
   const abort = useRef<AbortController | null>(null);
   const request = <T,>(action: string, data = {}) =>
     command<T>('office_action', { sessionId, workspaceId, action, ...data });
-  useEffect(() => {
-    let live = true;
-    void request<Note>('note')
-      .then((data) => {
-        if (live) {
-          setDraft(data.note);
-          setSaved(data);
-        }
-      })
-      .catch(report);
-    const attachments = state.assets
-      .filter(
-        (a) =>
-          a.sessionId === sessionId &&
-          referenceFile.test(a.name) &&
-          (!('assetId' in source) || source.assetId !== a.id),
-      )
-      .map((a) => ({ name: a.name, source: { assetId: a.id } }));
-    setFiles(attachments);
-    if (workspaceId)
-      void command<{ files: string[]; truncated?: boolean }>('workspace_action', {
-        sessionId,
-        action: 'workspace_index',
-        args: {},
-      })
-        .then((index) => {
-          if (!live) return;
-          const folder = index.files
-            .filter(
-              (path) =>
-                referenceFile.test(path) &&
-                !/(^|\/)(\.|~\$)/.test(path) &&
-                (!('path' in source) || source.path !== path),
-            )
-            .map((path) => ({ name: path, source: { workspaceId, path } }));
-          setFiles([...attachments, ...folder]);
-          setLimited(!!index.truncated);
-        })
-        .catch(report);
-    return () => {
-      live = false;
-      abort.current?.abort();
-    };
-  }, [sessionId, workspaceId]);
-  const changed = !!saved && saved.note !== draft;
-  const noteText = excerpt.trim() ? excerpt : draft;
-  useEffect(() => {
-    onDirty(changed);
-  }, [changed, onDirty]);
-  async function save() {
-    try {
-      const data = await request<Note>('save_note', { note: draft, revision: saved?.revision });
-      setSaved(data);
-    } catch (e) {
-      report(e);
-    }
-  }
+  useEffect(() => () => abort.current?.abort(), []);
   const choices = useMemo(() => {
-    const needle = filter.toLowerCase();
-    return files
-      .map((file, i) => ({ ...file, i }))
-      .filter((f) => !needle || f.name.toLowerCase().includes(needle));
+    const needle = filter.trim().toLowerCase();
+    return Array.from(files.values()).filter(
+      (f) => !needle || f.name.toLowerCase().includes(needle),
+    );
   }, [filter, files]);
   async function search() {
+    if (abort.current || loading || saving || !selected.length) return;
     const controller = new AbortController();
     abort.current = controller;
     const failed: string[] = [];
+    const updated: string[] = [];
     const found: Slice[] = [];
     const match = matchQuery(term);
-    setResults(undefined);
-    setSkipped([]);
+    reset();
     try {
       for (const [j, i] of selected.entries()) {
         if (controller.signal.aborted) return;
-        const source = files[i];
+        const source = files.get(i);
+        if (!source) continue;
         setProgress(j + 1 + ' / ' + selected.length + ' · ' + source.name);
         try {
           const key = JSON.stringify(source.source);
@@ -151,13 +128,39 @@ export function Library({
             if (!prior || prior.base !== file.base) throw new Error('File changed on disk');
             pieces = prior.pieces;
           } else {
-            pieces = (await processFile(file, controller.signal)).pieces;
+            const indexed = await processFile(
+              { ...file, preferQuickReview: true },
+              controller.signal,
+            );
+            pieces = indexed.pieces;
+            if (indexed.feedback) {
+              const entries = feedbackThreads(indexed.feedback.entries);
+              pieces = [
+                ...entries.map((thread): Piece => ({
+                  at: { kind: 'reference' },
+                  label: t('Feedback') + ' · ' + feedbackLocation(thread.entry),
+                  text: feedbackText(thread, t).slice(0, 12000),
+                  readOnly: true,
+                  key: 'feedback-' + thread.entry.id,
+                })),
+                ...pieces,
+              ];
+              if (!pieces.length) throw new Error('No readable text');
+            }
+            if (prior && prior.base !== file.base) updated.push(source.name);
             cache.put(key, file.base, pieces);
           }
           let count = 0;
           for (const p of pieces) {
-            if (!p.text.trim() || !match(p)) continue;
-            if (++count > 30) break;
+            if (p.at.kind === 'speakerNote' || !p.text.trim() || !match(p)) continue;
+            if (++count > 30) {
+              failed.push(
+                source.name +
+                  ' · ' +
+                  t('Showing the first 30 matches. Narrow the search to see more.'),
+              );
+              break;
+            }
             found.push({
               key: i + '-' + file.base + '-' + p.key,
               offset: 0,
@@ -166,6 +169,13 @@ export function Library({
               display: p.display,
               editable: false,
               external: file.base,
+              ...(p.key.startsWith('feedback-') && current.some((item) => item.at.kind === 'docx')
+                ? {
+                    feedback: true,
+                    feedbackId: p.key.slice('feedback-'.length),
+                    feedbackOrigin: { name: source.name, source: source.source },
+                  }
+                : {}),
             });
           }
         } catch (e) {
@@ -176,6 +186,7 @@ export function Library({
         }
       }
       if (!controller.signal.aborted) {
+        setChanges(updated);
         setResults(found);
         setSkipped(failed);
       }
@@ -186,57 +197,16 @@ export function Library({
   }
   return (
     <>
-      <div className="os-heading">
-        <LibraryBig size={17} />
-        {workspace?.name || t('This conversation')} · {t('Research notebook')}
-      </div>
-      <textarea
-        rows={5}
-        disabled={!saved}
-        maxLength={24000}
-        value={draft}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          setExcerpt('');
-        }}
-        onSelect={(e) => {
-          const area = e.currentTarget;
-          setExcerpt(area.value.slice(area.selectionStart, area.selectionEnd));
-        }}
-        placeholder={t('Research question, terminology, supervisor feedback and source excerpts…')}
+      <ResearchNotebook
+        sessionId={sessionId}
+        workspace={workspace}
+        draft={draft}
+        update={setDraft}
+        selection={clipSelection}
+        add={add}
+        report={report}
+        onDirty={onDirty}
       />
-      <div className="os-line">
-        <button disabled={!changed} onClick={() => void save()}>
-          {t(changed ? 'Save notebook' : 'Saved locally')}
-        </button>
-        <button
-          disabled={!noteText.trim() || noteText.length > 12000}
-          onClick={() =>
-            add(
-              [
-                {
-                  external: 'note',
-                  label: t('Research notebook'),
-                  key: 'note',
-                  text: noteText,
-                  editable: false,
-                  offset: 0,
-                },
-              ],
-              true,
-            )
-          }
-        >
-          <BookOpen size={13} />
-          {t(excerpt.trim() ? 'Use selected text' : 'Use as reference')}
-        </button>
-      </div>
-      {noteText.length > 12000 && (
-        <small>{t('Select up to 12,000 characters in the notebook to use as a reference.')}</small>
-      )}
-      <small>
-        {t('Notes stay local. Only added excerpts are sent when you request a review.')}
-      </small>
       <small>
         {t(
           'Link topics with [[double brackets]] to find them in this document and search selected files.',
@@ -253,7 +223,7 @@ export function Library({
                 setShowCount(8);
                 setTopic(label === topic ? '' : label);
                 setTerm(label === topic ? '' : label);
-                setResults(undefined);
+                reset();
               }}
             >
               {label}
@@ -294,43 +264,114 @@ export function Library({
         </>
       )}
       <div className="os-heading">
-        {t('Search sources')} · {files.length}
+        <span>
+          {t('Search sources')} · {files.size}
+        </span>
+        <button
+          type="button"
+          className="os-sources-refresh"
+          title={t('Refresh sources')}
+          aria-label={t('Refresh sources')}
+          disabled={!!progress || !!saving || loading}
+          onClick={rescan}
+        >
+          <RefreshCw size={14} className={loading ? 'spin' : ''} />
+        </button>
       </div>
-      <small>{t('Choose up to 12 files. Up to 30 hits per file. PDF text only.')}</small>
+      <small>
+        {t(
+          'Pinned project files follow this project. Attachments stay in this chat. Search reads up to 12 files.',
+        )}
+      </small>
       {limited && <p className="os-warning">{t('Folder list truncated')}</p>}
-      {files.length > 0 ? (
+      {files.size > 0 ? (
         <>
           <input
             value={filter}
             placeholder={t('Filter by filename')}
-            onChange={(e) => setFilter(e.target.value)}
+            aria-label={t('Filter by filename')}
+            onChange={(e) => {
+              setFilter(e.target.value);
+              setFileCount(100);
+            }}
           />
-          <div className="os-scroll">
-            {choices.slice(0, 250).map(({ name, i }) => (
-              <label key={i} title={name}>
-                <input
-                  type="checkbox"
-                  disabled={!!progress || (!selected.includes(i) && selected.length >= 12)}
-                  checked={selected.includes(i)}
-                  onChange={() =>
-                    setSelected((list) =>
-                      list.includes(i) ? list.filter((n) => n !== i) : [...list, i],
-                    )
-                  }
-                />
-                {name}
-              </label>
-            ))}
+          <div className="os-scroll os-sources" aria-busy={loading}>
+            {choices.slice(0, fileCount).map((item) => {
+              const { name, source, id, pinned } = item;
+              const label = 'assetId' in source ? t('Conversation attachment') : t('Project file');
+              const title = t(pinned ? 'Unpin {{name}}' : 'Pin {{name}}', { name });
+              return (
+                <div className="os-source-row" key={id} data-pinned={pinned}>
+                  <label title={label + ' · ' + name}>
+                    <input
+                      type="checkbox"
+                      disabled={
+                        !!progress ||
+                        !!saving ||
+                        loading ||
+                        (!selected.includes(id) && selected.length >= sourceLimit)
+                      }
+                      checked={selected.includes(id)}
+                      onChange={() =>
+                        choose(
+                          selected.includes(id)
+                            ? selected.filter((v) => v !== id)
+                            : [...selected, id],
+                        )
+                      }
+                    />
+                    {'assetId' in source ? (
+                      <Paperclip size={13} aria-label={label} />
+                    ) : (
+                      <Folder size={13} aria-label={label} />
+                    )}
+                    <span>{name}</span>
+                  </label>
+                  <button
+                    type="button"
+                    aria-label={title}
+                    aria-pressed={pinned}
+                    title={title}
+                    disabled={!!progress || !!saving || loading}
+                    onClick={() => void pin(item)}
+                  >
+                    {saving === id ? (
+                      <LoaderCircle size={14} className="spin" />
+                    ) : (
+                      <Pin size={14} fill={pinned ? 'currentColor' : 'none'} />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+            {!choices.length && <small>{t('No matching files')}</small>}
+            {fileCount < choices.length && (
+              <button onClick={() => setFileCount((n) => n + 150)}>{t('Show more')}</button>
+            )}
           </div>
           <div className="os-line">
             <button
-              disabled={!!progress}
+              disabled={!!progress || !!saving || loading || (!selected.length && !choices.length)}
               onClick={() =>
-                setSelected(selected.length ? [] : choices.slice(0, 12).map((c) => c.i))
+                choose(selected.length ? [] : choices.slice(0, sourceLimit).map((c) => c.id))
               }
             >
               {selected.length ? t('Clear selection') : t('Select files')} · {selected.length}
             </button>
+            {!!pinned.length && (
+              <button
+                disabled={
+                  !!progress ||
+                  !!saving ||
+                  loading ||
+                  (selected.length === pinned.length && pinned.every((id) => selected.includes(id)))
+                }
+                onClick={() => choose(pinned)}
+              >
+                <Pin size={12} />
+                {t('Use pinned')} · {pinned.length}
+              </button>
+            )}
           </div>
           <div className="os-search">
             <Search size={15} />
@@ -339,15 +380,16 @@ export function Library({
               disabled={!!progress}
               onChange={(e) => {
                 setTerm(e.target.value);
-                setResults(undefined);
+                reset();
               }}
+              aria-label={t('Keywords or cell address')}
               placeholder={t('Keywords or cell address')}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && selected.length && !progress) void search();
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && !progress) void search();
               }}
             />
             <button
-              disabled={!selected.length}
+              disabled={!selected.length || loading || !!saving}
               onClick={() => (progress ? abort.current?.abort() : void search())}
             >
               {t(progress ? 'Stop' : 'Search')}
@@ -356,6 +398,11 @@ export function Library({
           {progress && (
             <small>
               <LoaderCircle size={12} className="spin" /> {progress}
+            </small>
+          )}
+          {changes.length > 0 && (
+            <small role="status">
+              {t('Source changed. Showing the latest text.')} {changes.join(' · ')}
             </small>
           )}
           {skipped.map((s, i) => (
@@ -368,36 +415,51 @@ export function Library({
               {results.length} {t('Source excerpts')}
             </small>
           )}
-          {results?.map((p) => (
-            <article className="os-block" key={p.key}>
-              <strong>{p.label}</strong>
-              <p>{p.text}</p>
-              {p.display && (
-                <small>
-                  {t('Displayed value')} · {p.display}
-                </small>
-              )}
-              <div className="os-line">
-                <button onClick={() => add([p])}>
-                  <BookOpen size={13} />
-                  {t('Reference')}
-                </button>
-                <button
-                  disabled={!saved || draft.length + p.text.length + p.label.length + 10 > 24000}
-                  onClick={() => {
-                    setExcerpt('');
-                    setDraft((text) =>
-                      [text, '[' + p.label + ']\n' + p.text].filter(Boolean).join('\n\n'),
-                    );
-                  }}
-                >
-                  <BookmarkPlus size={13} />
-                  {t('Clip to notebook')}
-                </button>
-              </div>
-            </article>
-          ))}
+          {results?.slice(0, visible).map((p) => {
+            const clip = clipText(p.label, p.text, p.display);
+            const start = draft?.indexOf(clip) ?? -1;
+            const clipped = start >= 0;
+            const nextLength = (draft ? draft.length + 2 : 0) + clip.length;
+            return (
+              <article className="os-block" key={p.key}>
+                <strong>{p.label}</strong>
+                <p>{p.text}</p>
+                {p.display && (
+                  <small>
+                    {t('Displayed value')} · {p.display}
+                  </small>
+                )}
+                <div className="os-line">
+                  <button onClick={() => add([p])}>
+                    <BookOpen size={13} />
+                    {t('Reference')}
+                  </button>
+                  <button
+                    disabled={draft === undefined || (!clipped && nextLength > 24000)}
+                    onClick={() => {
+                      if (clipped) {
+                        setClipSelection({ start, length: clip.length });
+                      } else {
+                        setDraft((text) => [text, clip].filter(Boolean).join('\n\n'));
+                      }
+                    }}
+                  >
+                    {clipped ? <Check size={13} /> : <BookmarkPlus size={13} />}
+                    {t(clipped ? 'Locate excerpt' : 'Clip to notebook')}
+                  </button>
+                  {!clipped && nextLength > 24000 && (
+                    <small>{t('This excerpt exceeds the notebook limit.')}</small>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+          {results && visible < results.length && (
+            <button onClick={() => setVisible((n) => n + 40)}>{t('Show more')}</button>
+          )}
         </>
+      ) : loading ? (
+        <small role="status">{t('Loading…')}</small>
       ) : (
         <p className="os-info">
           {t('Open a project folder or add reference files to this conversation first.')}

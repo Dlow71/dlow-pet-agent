@@ -1,0 +1,47 @@
+.office-studio .os-heading button.os-sources-refresh,
+.office-studio .os-source-row button {
+  background: transparent;
+  color: var(--text-muted);
+  padding: 6px;
+  line-height: 1;
+  min-width: 27px;
+  min-height: 27px;
+}
+.office-studio .os-heading button.os-sources-refresh {
+  margin-left: auto;
+}
+.os-sources .os-source-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 3px;
+  border-radius: 7px;
+}
+.os-source-row:focus-within,
+.os-source-row:hover {
+  background: var(--bg-subtle);
+}
+.os-sources .os-source-row label {
+  min-width: 0;
+  flex: 1;
+  min-height: 27px;
+  line-height: 1.45;
+}
+.os-source-row label input,
+.os-source-row label svg {
+  flex: none;
+}
+.os-source-row label svg {
+  color: var(--text-muted);
+}
+.os-source-row label span {
+  overflow-wrap: anywhere;
+}
+.office-studio .os-source-row[data-pinned='true'] button {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.os-sources > button {
+  align-self: center;
+}
