@@ -2,7 +2,7 @@ import { officeFormat, type OfficeSource } from '../../../packages/contracts/src
 import { CanvasWorkspacePanel } from './components/canvas-workspace';
 import { AutomationsPanel } from './components/automations-panel';
 import './components/canvas-workspace.css';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowDown,
@@ -38,9 +38,10 @@ import {
   UserRound,
   Paperclip,
   FolderCode,
+  FolderOpen,
   PanelLeft,
 } from 'lucide-react';
-import type { Reminder, Asset, ProviderSettings, ModelConfiguration } from '@dlow-pet/contracts';
+import type { Reminder, Asset, ProviderSettings, ModelConfiguration, Workspace } from '@dlow-pet/contracts';
 import { FileCards, FilePreview, ApprovalCards } from './components/product-panels';
 import { PetCanvas } from './components/pet-canvas';
 import { command, native, webWorkbench } from './host';
@@ -152,8 +153,12 @@ export function App() {
   return (
     <>
       {view === 'pet' ? <Pet host={host} /> : <Workbench host={host} panel={view === 'panel'} />}
-      <ExtensionDialogs host={host} />
-      <ExtensionToasts host={host} />
+      {view !== 'pet' && (
+        <>
+          <ExtensionDialogs host={host} />
+          <ExtensionToasts host={host} />
+        </>
+      )}
       {host.error && (
         <div className="error-toast" role="alert">
           <CircleHelp size={19} />
@@ -170,6 +175,19 @@ export function App() {
   );
 }
 
+// Match sidebar-layout.css without re-rendering the transcript for every pixel of a resize.
+function useSidebarOverlay(hasSidePanel: boolean) {
+  const media = useMemo(
+    () => window.matchMedia(hasSidePanel ? '(max-width: 1279px)' : '(max-width: 760px)'),
+    [hasSidePanel],
+  );
+  const subscribe = useCallback((notify: () => void) => {
+    media.addEventListener('change', notify);
+    return () => media.removeEventListener('change', notify);
+  }, [media]);
+  return useSyncExternalStore(subscribe, () => media.matches);
+}
+
 function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const { t } = useTranslation();
   const { setLocale } = useI18n();
@@ -183,24 +201,26 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   }, [state.settings.reducedMotion]);
   const [tab, setTab] = useState<Tab>('chat');
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategory | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidePanel,setSidePanel] = useState<SidePanelKind | null>(null);
+  const overlay = useSidebarOverlay(!!sidePanel);
+  const [drawerOpen, setSidebarOpen] = useState(false);
+  const sidebarOpen = overlay && drawerOpen;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+  const sidebarVisible = overlay ? sidebarOpen : !sidebarCollapsed;
+  const revealSidebar = useCallback(() => {
+    if (overlay) setSidebarOpen(true);
+    else setSidebarCollapsed(false);
+  }, [overlay]);
   useEffect(() => {
-    const resize = () => setViewportWidth(window.innerWidth);
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
-  }, []);
+    if (!overlay) setSidebarOpen(false);
+  }, [overlay]);
   const sidebarElement = useRef<HTMLElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!sidebarOpen) return;
-    const desktop = window.matchMedia('(min-width: 761px)');
-    const closeOnDesktop = () => {
-      if (desktop.matches) setSidebarOpen(false);
-    };
-    desktop.addEventListener('change', closeOnDesktop);
-    sidebarElement.current?.querySelector<HTMLElement>('.new-chat')?.focus();
+    const sidebar = sidebarElement.current;
+    const search = sidebar?.querySelector<HTMLElement>('input[type="search"]');
+    (search ?? sidebar?.querySelector<HTMLElement>('.new-chat'))?.focus();
     const keyboard = (event: KeyboardEvent) => {
       // Portalled dialogs own their own focus and Escape handling.
       if (document.querySelector('[role="dialog"]')) return;
@@ -210,7 +230,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
       }
       if (event.key !== 'Tab') return;
       const controls = Array.from(
-        sidebarElement.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]') ??
+        sidebarElement.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href]') ??
           [],
       ).filter((element) => element.getClientRects().length);
       const first = controls[0];
@@ -226,13 +246,15 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     window.addEventListener('keydown', keyboard);
     return () => {
       window.removeEventListener('keydown', keyboard);
-      desktop.removeEventListener('change', closeOnDesktop);
-      if (sidebarElement.current?.contains(document.activeElement)) sidebarToggle.current?.focus();
+      // Docking an open drawer keeps its search field visible and focused.
+      if (sidebar && !sidebar.getClientRects().length &&
+          (sidebar.contains(document.activeElement) || document.activeElement === document.body)) {
+        sidebarToggle.current?.focus();
+      }
     };
   }, [sidebarOpen]);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [reminderTab, setReminderTab] = useState<'reminders' | 'automations'>('reminders');
-  const [sidePanel,setSidePanel] = useState<SidePanelKind | null>(null);
   const [sidePanelTabs, setSidePanelTabs] = useState<SidePanelKind[]>([]);
   const [browserRevision, setBrowserRevision] = useState(0);
   const currentSession = state.sessions.find((session) => session.id === state.activeSessionId);
@@ -274,13 +296,19 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const [toast, setToast] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
   const [previewFile, setPreviewFile] = useState<Asset>();
-  const [office, setOffice] = useState<{ sessionId: string; source: OfficeSource }>();
+  const [office, setOffice] = useState<{
+    sessionId: string;
+    workspace?: Workspace | null;
+    source: OfficeSource;
+  }>();
+  const openOffice = (source: OfficeSource) =>
+    setOffice({ sessionId: state.activeSessionId, workspace: currentSession?.workspace, source });
   const openFile = (asset: Asset) => {
     if (native && state.settings.capabilities.office && officeFormat(asset.name))
-      setOffice({ sessionId: state.activeSessionId, source: { assetId: asset.id } });
+      openOffice({ assetId: asset.id });
     else setPreviewFile(asset);
   };
-  useEffect(() => { setOffice(undefined); setPreviewFile(undefined); }, [state.activeSessionId]);
+  useEffect(() => { setPreviewFile(undefined); }, [state.activeSessionId]);
   const [importing, setImporting] = useState(false);
   const navigate = (next: Tab) => {
     const category =
@@ -300,9 +328,11 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   };
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (document.querySelector('.office-studio')) return;
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault();
+        if (event.repeat || event.isComposing || document.querySelector(
+          'dialog[open], [role="dialog"][aria-modal="true"], .modal-backdrop',
+        )) return;
         setSettingsCategory((current) => (current ? null : 'general'));
         setSidebarOpen(false);
       }
@@ -313,11 +343,12 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const activeSession = useRef(state.activeSessionId);
   activeSession.current = state.activeSessionId;
   useEffect(() => setSelectedFiles([]), [state.activeSessionId]);
-  const chooseFiles = async () => {
+  const chooseFiles = async (kind?: 'office') => {
+    if (importing) return;
     const sessionId = state.activeSessionId;
     setImporting(true);
     try {
-      const files = await host.act<Asset[]>('choose_files', { sessionId });
+      const files = await host.act<Asset[]>('choose_files', { sessionId, kind });
       if (files?.length && activeSession.current === sessionId) {
         if (files.length === 1 && officeFormat(files[0].name)) {
           openFile(files[0]);
@@ -347,6 +378,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 openSettings={(category = 'general') => setSettingsCategory(category)}
                 openWorkspace={() => navigate('workspace')}
                 openFiles={() => navigate('files')}
+                openDocument={() => void chooseFiles('office')}
                 openCanvas={() => navigate('canvas')}
                 active={settingsCategory === null}
                 busy={busy}
@@ -388,6 +420,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <span className="sidebar-brand-byline">by DlowAPI</span>
               </div>
               <WorkspaceNavigation
+                onReveal={revealSidebar}
                 activeView={settingsCategory === null && !reminderOpen && !previewFile && !office}
                 shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
                 {navigation.filter((item) => item.id === 'chat' || item.id === 'canvas').map((item) => (
@@ -427,11 +460,11 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <button
                   ref={sidebarToggle}
                   className="icon-button sidebar-mobile-toggle"
-                  aria-label={t(sidebarOpen || (!sidebarCollapsed && viewportWidth > 760 && !(sidePanel && viewportWidth < 1280)) ? 'Hide navigation' : 'Open sidebar')}
-                  aria-expanded={sidebarOpen || (!sidebarCollapsed && viewportWidth > 760 && !(sidePanel && viewportWidth < 1280))}
+                  aria-label={t(sidebarVisible ? 'Hide navigation' : 'Open sidebar')}
+                  aria-expanded={sidebarVisible}
                   aria-controls="workbench-sidebar"
                   onClick={() => {
-                    if (viewportWidth <= 760 || (sidePanel && viewportWidth < 1280)) setSidebarOpen(value => !value);
+                    if (overlay) setSidebarOpen(value => !value);
                     else setSidebarCollapsed(value => !value);
                   }}
                 >
@@ -723,7 +756,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 key={state.activeSessionId}
                 host={host}
                 onOffice={(path, workspaceId) =>
-                  setOffice({ sessionId: state.activeSessionId, source: { workspaceId, path } })
+                  openOffice({ workspaceId, path })
                 }
                 onChat={(prompt) => {
                   if (prompt)
@@ -780,6 +813,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   <button
                     key={item.id}
                     aria-label={t(item.label)}
+                    title={t(item.label)}
                     className={tab === item.id ? 'active' : ''}
                     onClick={() => navigate(item.id)}
                   >
@@ -800,15 +834,20 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             }}
           />
         )}
-        {office && office.sessionId === state.activeSessionId && (
+        {office && (
           <OfficeStudio
             key={JSON.stringify(office.source)}
             source={office.source}
+            sessionId={office.sessionId}
+            workspace={office.workspace}
             state={state}
-            close={() => setOffice(undefined)}
-            openDeck={(assetId) =>
-              setOffice({ sessionId: state.activeSessionId, source: { assetId } })
+            connect={
+              !state.settings.provider.hasApiKey || state.settings.provider.enabled === false
+                ? () => setSettingsCategory('model')
+                : undefined
             }
+            close={() => setOffice(undefined)}
+            openDeck={(assetId) => setOffice({ ...office, source: { assetId } })}
           />
         )}
         {previewFile && (
@@ -850,6 +889,7 @@ function Chat({
   openSettings,
   openWorkspace,
   openFiles,
+  openDocument,
   openCanvas,
   active,
   busy,
@@ -866,6 +906,7 @@ function Chat({
   openSettings: (category?: 'general' | 'model' | 'skills' | 'account' | 'mcp') => void;
   openWorkspace: () => void;
   openFiles: () => void;
+  openDocument: () => void;
   openCanvas: () => void;
   active: boolean;
   busy: boolean;
@@ -1208,11 +1249,12 @@ function Chat({
       setSending(false);
     }
   };
+  const documentMode = welcomeMode === 'docs' && native && state.settings.capabilities.office;
   const welcomeHeadline =
     welcomeMode === 'code'
       ? 'Let ideas become runnable code.'
       : welcomeMode === 'docs'
-        ? 'Work with Office files directly, no extra apps needed.'
+        ? documentMode ? 'Edit and review documents' : 'Work with Office files directly, no extra apps needed.'
         : 'What would you like to work on?';
   const welcomeItems =
     welcomeMode === 'code'
@@ -1223,9 +1265,9 @@ function Chat({
         ]
       : welcomeMode === 'docs'
         ? [
+            { label: 'Review a Word thesis', detail: 'Think it through together', text: 'Review the structure and evidence of my thesis. Flag unsupported claims, preserve numbers and citation labels, and ask before applying changes.', icon: FileText },
             { label: 'Create a presentation', detail: 'Give your thoughts a shape', text: 'Help me turn an outline into an editable PPTX presentation.', icon: Files },
             { label: 'Clean up a spreadsheet', detail: 'Give your thoughts a shape', text: 'Help me inspect an Excel spreadsheet and add a summary sheet.', icon: Files },
-            { label: 'Polish a Word report', detail: 'Give your thoughts a shape', text: 'Help me refine the structure and tone of a Word document.', icon: Sparkles },
           ]
         : [
             { label: 'Explore a project', detail: 'Find a useful next step', text: 'Help me understand this project and suggest a useful next step.', icon: FolderCode },
@@ -1276,7 +1318,19 @@ function Chat({
                 </button>
               ))}
             </div>
-            {!configured && (
+            {documentMode ? (
+              <div className="welcome-document-actions">
+                <button type="button" className="button primary" onClick={openDocument}
+                  disabled={importing || uploading || sending}
+                  title={t('Open a DOCX, XLSX or PPTX as a local working copy')}>
+                  {importing ? <LoaderCircle className="spin" size={15} /> : <FileText size={15} />}
+                  {t('Open Office file')}
+                </button>
+                <button type="button" className="button" onClick={openWorkspace}>
+                  <FolderOpen size={15} />{t('Project files')}
+                </button>
+              </div>
+            ) : !configured && (
               <button className="button welcome-connect-cta" onClick={() => openSettings('account')}>
                 <UserRound size={14} strokeWidth={1.65} />
                 {t('Sign in and connect models')}

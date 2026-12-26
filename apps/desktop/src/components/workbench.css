@@ -131,6 +131,9 @@
 .workbench-body > .page {
   min-height: 0;
 }
+.page-chat {
+  container: chat / size;
+}
 .chat-layout {
   position: relative;
   min-width: 0;
@@ -449,7 +452,7 @@
   min-width: 0;
 }
 .desktop-composer .model-selector > button {
-  max-width: 220px;
+  max-width: min(100%, 220px);
   min-height: 30px;
   padding: 6px 8px !important;
   font-size: 0.8rem !important;
@@ -706,6 +709,7 @@
 /* Side tools share the canvas; narrow windows temporarily reclaim navigation space. */
 .workbench-side-panel {
   width: 44%;
+  min-width: min(360px, 100% - 400px);
   max-width: calc(100% - 400px);
   background: var(--bg);
 }
@@ -743,9 +747,6 @@
   background: var(--bg-subtle);
   border-color: var(--border);
 }
-.has-side-panel .desktop-composer .model-selector > button {
-  max-width: 150px;
-}
 .has-side-panel .welcome-suggestions {
   grid-template-columns: 1fr;
   gap: 6px;
@@ -774,15 +775,7 @@
   border: 0;
   border-radius: 0;
 }
-@media (max-width: 1279px) {
-  .workbench-side-panel {
-    max-width: calc(100% - 400px);
-  }
-}
 @media (max-width: 1000px) {
-  .desktop-composer .model-selector > button {
-    max-width: 160px;
-  }
   .has-side-panel .message-list {
     padding-left: 22px;
     padding-right: 22px;
@@ -800,6 +793,7 @@
   }
   .workbench-side-panel {
     width: 100% !important;
+    min-width: 0;
     max-width: none;
     position: absolute;
     inset: 0;
@@ -838,10 +832,6 @@
   }
   .desktop-composer .chat-input-controls {
     padding-right: 40px;
-  }
-  .desktop-composer .model-selector > button {
-    max-width: 135px;
-    padding: 6px !important;
   }
   .desktop-composer .reasoning-trigger {
     padding: 4px;
@@ -958,6 +948,27 @@
 .welcome-suggestions > button { align-items: center; padding: 9px 12px; border: 1px solid var(--border); background: transparent; }
 .welcome-suggestions small, .welcome-suggestions > button > svg:last-child { display: none; }
 .welcome-suggestions > button > svg:first-child { margin-top: 0; }
+
+/* Quick chat has nine destinations, even at its minimum width of 360px. */
+@media (max-width: 1050px) {
+  .compact-shell .panel-navigation {
+    min-height: 48px;
+    flex-shrink: 0;
+  }
+  .compact-shell .panel-navigation button {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    justify-content: center;
+    padding: 0;
+    border-radius: var(--radius-sm);
+  }
+  .compact-shell .panel-navigation button:is(:hover, .active) {
+    background: var(--bg-selected);
+    color: var(--accent-text);
+  }
+  .compact-shell .panel-navigation button span { display: none; }
+}
 
 .account-agent-connection { padding: 20px; margin-bottom: 24px; border: 1px solid var(--border); border-radius: var(--radius-panel); }
 .account-agent-connection > strong { display: block; font-size: 1rem; }

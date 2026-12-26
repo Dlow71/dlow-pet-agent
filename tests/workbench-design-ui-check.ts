@@ -1,4 +1,5 @@
 import { openSettings, openConversationResource } from './helpers/navigation.ts';
+import { checkNativeSurface } from './helpers/native-surface.ts';
 /** Built product UI against explicit isolated fixtures. No model calls, user credentials, or user data. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -131,7 +132,13 @@ const service = new WorkbenchServer(resolve('apps/desktop/dist'), async (method,
       projects.find((p) => p.id === args.workspaceId) ?? null;
     return null;
   }
-  if (method === 'workspace_action') return [];
+  if (method === 'workspace_action') {
+    const path = 'example-with-a-very-long-file-name-'.repeat(4) + '.ts';
+    if (args.action === 'workspace_files') return [{ name: path, path, directory: false, symlink: false }];
+    if (args.action === 'workspace_read') return { path, text: 'const value = 1;', revision: 'fixture' };
+    if (args.action === 'workspace_git') return { available: true, files: [] };
+    return [];
+  }
   if (method === 'test_connection') return { models: ['gpt-6.1-sol'] };
   throw new Error('Unexpected isolated design fixture method: ' + method);
 });
@@ -148,6 +155,7 @@ try {
     permissions: ['clipboard-read', 'clipboard-write'],
   });
   const page = await context.newPage();
+  await checkNativeSurface(page);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => {
@@ -345,6 +353,78 @@ try {
   await page.locator('.chat-layout.is-empty').waitFor();
   await withinViewport();
   await shot('mobile-welcome');
+
+  // A docked tool can make the chat far narrower than the desktop viewport.
+  state.settings.provider.hasApiKey = false;
+  state.settings.provider.model = 'a-long-model-identifier-for-the-composer';
+  state.sessions[0].workspace = { ...projects[1], name: 'A project with a long workspace name' };
+  await page.setViewportSize({ width: 940, height: 520 });
+  await page.reload();
+  await page.locator('.welcome-connect-cta').waitFor();
+  const editor = page.locator('.chat-input-textarea');
+  const draft = 'A line in a long draft\n'.repeat(18);
+  const assertComposerFit = async () => {
+    const result = await page.evaluate(() => {
+      const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const area = rect('.workbench-body');
+      const model = rect('.desktop-model-control > button');
+      const workspace = rect('.composer-footer .workspace-picker-trigger');
+      const permissions = rect('.composer-footer .access-mode-trigger');
+      return {
+        model: model.right <= rect('.reasoning-trigger').left + 1,
+        actions: workspace.right <= permissions.left + 1 && workspace.bottom > permissions.top,
+        visible: permissions.bottom <= area.bottom + 1 && rect('.desktop-composer').top >= area.top,
+      };
+    });
+    assert.deepEqual(result, { model: true, actions: true, visible: true });
+  };
+  await editor.fill(draft);
+  await assertComposerFit();
+  await page.locator('.side-panel-launcher').click();
+  await page.locator('.new-side-tab').waitFor();
+  const splitter = page.locator('.side-panel-resize');
+  const grip = (await splitter.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(120, grip.y + 60, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('.page-chat')?.clientWidth === 400);
+  await assertComposerFit();
+  await splitter.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('.page-chat')?.clientWidth === 432);
+  await page.keyboard.press('Control+k');
+  await page.waitForFunction(() => document.activeElement?.matches('.session-search input'));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('.session-sidebar-backdrop').waitFor({ state: 'detached' });
+  assert(await page.locator('.sidebar').isVisible());
+  await page.setViewportSize({ width: 760, height: 520 });
+  assert(await page.evaluate(() => {
+    const area = document.querySelector('.workbench-body')!.getBoundingClientRect();
+    const panel = document.querySelector('.workbench-side-panel')!.getBoundingClientRect();
+    return panel.top === area.top && panel.bottom === area.bottom;
+  }), 'Full-width tools start immediately below the shared toolbar');
+  await page.setViewportSize({ width: 940, height: 520 });
+  assert.equal(await editor.inputValue(), draft);
+  await editor.fill('');
+  await openConversationResource(page, 'Project files');
+  await page.locator('.workspace-file-list button').first().click();
+  await page.locator('.workspace-source').waitFor();
+  assert(await page.evaluate(() => {
+    const area = document.querySelector('.workspace-editor')!;
+    const save = area.querySelector('.primary')!.getBoundingClientRect();
+    return area.clientWidth > 260 && area.scrollWidth <= area.clientWidth &&
+      save.right <= area.getBoundingClientRect().right;
+  }), 'The source editor and save action fit beside a docked tool');
+
+  await page.setViewportSize({ width: 360, height: 520 });
+  await page.goto((await service.open()).replace('index.html', 'index.html?view=panel'));
+  await page.locator('.welcome-connect-cta').waitFor();
+  await assertComposerFit();
+  assert(await page.locator('.panel-navigation').evaluate(nav =>
+    nav.scrollWidth <= nav.clientWidth && [...nav.querySelectorAll('button')].every(button => {
+      const bounds = button.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+    })), 'Every quick chat destination is reachable');
   assert.equal(calls.includes('send_message'), false);
   assert.deepEqual(errors, []);
   console.log(

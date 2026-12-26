@@ -1388,14 +1388,15 @@ button:not(:disabled):active {
   border: 1px solid var(--danger-border);
   color: var(--danger);
   align-items: flex-start;
+  max-height: min(32dvh, 280px);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 /* A lingering error must clear the composer without covering side-panel tabs. */
 .app-shell:not([hidden], .has-side-panel):has(.page-chat) ~ :is(.error-toast, .success-toast) {
   top: 58px;
   bottom: auto;
   right: 12px;
-  max-height: 32vh;
-  overflow: auto;
 }
 .error-toast strong {
   font-size: 0.866667rem;
@@ -1408,12 +1409,16 @@ button:not(:disabled):active {
   margin-top: 5px;
 }
 .error-toast > .icon-button {
+  position: sticky;
+  top: 0;
+  flex-shrink: 0;
   width: 21px;
   height: 21px;
   margin-top: -4px;
   margin-right: -6px;
 }
 .success-toast {
+  pointer-events: none;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   color: var(--text-muted);
@@ -2573,9 +2578,6 @@ html[data-view='pet'] .error-toast {
   .topbar-right > .button {
     font-size: 0.866667rem;
     padding: 6px 8px;
-  }
-  .file-card-actions > button:last-child {
-    display: none;
   }
   .account-wallet > div > strong {
     font-size: 1.733333rem;

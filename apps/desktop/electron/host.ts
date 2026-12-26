@@ -106,7 +106,7 @@ export const HOST_COMMANDS = new Set([
 export interface NativeActions {
   confirmComputer?(language: 'zh' | 'en', signal: AbortSignal): Promise<boolean>;
   browser?: import('./agent-browser').AgentBrowser;
-  choose(kind: 'workspace' | 'files' | 'skill-folder' | 'skill-zip'): Promise<string[]>;
+  choose(kind: 'workspace' | 'files' | 'office' | 'skill-folder' | 'skill-zip'): Promise<string[]>;
   openPath(path: string): Promise<void>;
   savePath(name: string): Promise<string | null>;
   dispatch(name: string, args: any, owner?: number): Promise<any>;
@@ -756,6 +756,16 @@ export class Host extends EventEmitter {
     assert(HOST_COMMANDS.has(name), 'Unknown desktop command');
     assert(args && typeof args === 'object' && !Array.isArray(args), 'Invalid command arguments');
     if (name === 'get_snapshot') return this.snapshot();
+    // Geometry and live view reads never mutate the conversation snapshot.
+    // Waiting for unrelated model work here leaves native views over dialogs.
+    if (
+      name === 'embedded_browser_layout' || name === 'canvas_layout' ||
+      name === 'terminal_resize' || name === 'canvas_state' ||
+      (name === 'embedded_browser_action' && args.action === 'state')
+    ) {
+      assert(!this.updating, 'The application is restarting to install an update');
+      return this.native.dispatch(name, args, owner);
+    }
     if (name === 'office_action') {
       const session = id(args.sessionId);
       if (args.action === 'cancel') {
@@ -933,7 +943,7 @@ export class Host extends EventEmitter {
         name === 'choose_workspace'
           ? 'workspace'
           : name === 'choose_files'
-            ? 'files'
+            ? args.kind === 'office' ? 'office' : 'files'
             : args.kind === 'folder'
               ? 'skill-folder'
               : 'skill-zip',

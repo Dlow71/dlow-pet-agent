@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { Host } from '../use-host';
 import './workspace.css';
+import { useDocumentGuard } from './use-document-guard';
 
 interface Entry {
   name: string;
@@ -123,15 +124,7 @@ export function WorkspacePanel({
   useEffect(() => {
     if (visible) void refresh();
   }, [id, workspace?.root, path, busy, visible]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useDocumentGuard('workspace', dirty);
   const mayLeave = () => !dirty || window.confirm(t('Discard unsaved edits?'));
   const open = async (file: string) => {
     if (saving || !mayLeave()) return;
@@ -332,7 +325,7 @@ export function WorkspacePanel({
               {mode === 'files' ? (
                 <>
                   <div className="workspace-breadcrumb">
-                    <button onClick={() => setPath('.')}>{workspace.name}</button>
+                    <button title={workspace.name} onClick={() => setPath('.')}>{workspace.name}</button>
                     {path !== '.' && (
                       <>
                         <ChevronRight size={12} />
@@ -401,7 +394,7 @@ export function WorkspacePanel({
               <div className="workspace-editor-heading">
                 <span>
                   <FileCode2 size={14} />
-                  {document?.path || diff?.path || t('Source preview')}
+                  <span title={document?.path || diff?.path}>{document?.path || diff?.path || t('Source preview')}</span>
                   {dirty && <b title={t('Unsaved changes')}>●</b>}
                 </span>
                 <div>

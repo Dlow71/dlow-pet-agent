@@ -1219,6 +1219,41 @@ test('pinned Pi and the desktop host run the same failing test, two edits and su
   }
 });
 
+test('native view geometry does not queue behind a slow action or invalidate chat state', async () => {
+  const root = directory();
+  const dispatched: string[] = [];
+  let release!: () => void;
+  const blocked = new Promise<void>((done) => { release = done; });
+  const host = new Host(root, resources, 'test', {
+    ...native,
+    async dispatch(name, args, owner) {
+      dispatched.push(name);
+      if (name === 'open_window') await blocked;
+      return { owner, args };
+    },
+  }, new Credentials(root, secrets().store));
+  let refreshes = 0;
+  host.on('host-changed', () => refreshes++);
+  const pending = host.command('open_window', { kind: 'panel' });
+  try {
+    await until(() => dispatched.length === 1);
+    const actions = ['embedded_browser_layout', 'canvas_layout', 'terminal_resize', 'canvas_state', 'embedded_browser_action'];
+    const results = Promise.all(actions.map(name => host.command(name, { action: 'state' }, 71)));
+    await until(() => dispatched.length === 6, 1500);
+    assert.deepEqual(dispatched.slice(1), actions);
+    assert((await results).every((r) => r.owner === 71));
+    assert.equal(refreshes, 0);
+    release();
+    await pending;
+    assert.equal(refreshes, 1);
+  } finally {
+    release();
+    await pending;
+    host.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('Office projects isolate assets, preserve originals and history, and refuse conflicting saves', async () => {
   const root = directory(),
     project = join(root, 'project');

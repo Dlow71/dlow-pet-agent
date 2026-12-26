@@ -1,4 +1,5 @@
 import { CanvasWorkspace } from './canvas';
+import { initialWindow, WindowPrompts } from './window-layout';
 import {
   app,
   BrowserWindow,
@@ -61,7 +62,11 @@ protocol.registerSchemesAsPrivileged([
 let host: Host;
 let tray: Tray;
 let quitting = false;
+let confirmingQuit = false;
+let discardConfirmed = false;
+const unsaved = new Map<number, Set<'office' | 'workspace'>>();
 const windows = new Map<string, BrowserWindow>();
+const prompts = new WindowPrompts();
 function trustedURL(value: string) {
   try {
     const u = new URL(value);
@@ -91,19 +96,18 @@ function createWindow(kind: string) {
   assert(['workbench', 'panel', 'pet'].includes(kind), 'Unknown window');
   const current = windows.get(kind);
   if (current && !current.isDestroyed()) {
-    current.show();
+    if (current.isMinimized()) current.restore();
+    if (!current.isVisible()) current.show();
     current.focus();
     return current;
   }
   const pet = kind === 'pet',
     panel = kind === 'panel';
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const win = new BrowserWindow({
     title: panel ? 'Waven · 随手聊 / Quick chat' : 'Waven',
     icon: join(resources, 'icon.png'),
-    width: pet ? 260 : panel ? 420 : 1180,
-    height: pet ? 420 : panel ? 620 : 800,
-    minWidth: pet ? 260 : panel ? 360 : 940,
-    minHeight: pet ? 420 : 520,
+    ...(pet ? { width: 260, height: 420, minWidth: 260, minHeight: 420 } : initialWindow(area, panel)),
     frame: !pet,
     ...(!pet && process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 17 } }
@@ -137,6 +141,15 @@ function createWindow(kind: string) {
     },
   });
   windows.set(kind, win);
+  if (!pet) {
+    const refreshPrompts = () => {
+      if (!quitting && prompts.pending) send('host-changed', null);
+    };
+    win.on('show', refreshPrompts);
+    win.on('hide', refreshPrompts);
+    win.on('minimize', refreshPrompts);
+    win.on('restore', refreshPrompts);
+  }
   const ownerId = win.webContents.id;
   win.setMenuBarVisibility(false);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -147,7 +160,24 @@ function createWindow(kind: string) {
     if (!trustedURL(url)) e.preventDefault();
   });
   win.webContents.on('will-attach-webview', (e) => e.preventDefault());
-  win.webContents.on('render-process-gone', () => terminals.closeOwner(win.webContents.id));
+  win.webContents.on('render-process-gone', () => {
+    unsaved.delete(ownerId);
+    terminals.closeOwner(ownerId);
+  });
+  win.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) unsaved.delete(ownerId);
+  });
+  win.webContents.on('will-prevent-unload', (event) => {
+    if (!quitting) return;
+    if (discardConfirmed) {
+      event.preventDefault();
+      return;
+    }
+    // A final keystroke may have arrived after the quit preflight.
+    quitting = false;
+    updates.cancelInstall();
+    createWindow(kind);
+  });
   win.on('close', (e) => {
     if (!quitting) {
       e.preventDefault();
@@ -156,6 +186,7 @@ function createWindow(kind: string) {
     }
   });
   win.on('closed', () => {
+    unsaved.delete(ownerId);
     terminals.closeOwner(ownerId);
     windows.delete(kind);
   });
@@ -222,6 +253,8 @@ const native: NativeActions = {
               },
             ],
           }
+        : kind === 'office'
+          ? { filters: [{ name: 'Word · Excel · PowerPoint', extensions: ['docx', 'xlsx', 'pptx'] }] }
         : kind === 'skill-zip'
           ? { filters: [{ name: 'Skill ZIP', extensions: ['zip'] }] }
           : {}),
@@ -403,7 +436,10 @@ if (!app.requestSingleInstanceLock()) {
         mode: updateMode,
         allowInsecureLocal: Boolean(envFeedUrl),
         changed: (status) => send('app-update', status),
-        beforeInstall: () => host.prepareUpdateInstall(),
+        beforeInstall: () => {
+          assert(!unsaved.size, 'Save documents before updating');
+          return host.prepareUpdateInstall();
+        },
         installFailed: () => host.cancelUpdateInstall(),
         openExternal: (url) => shell.openExternal(url),
       });
@@ -417,6 +453,17 @@ if (!app.requestSingleInstanceLock()) {
             trustedURL(event.senderFrame.url),
           'Untrusted desktop IPC sender',
         );
+        if (name === 'document_guard') {
+          const id = event.sender.id;
+          assert((args?.kind === 'office' || args?.kind === 'workspace') && typeof args.dirty === 'boolean',
+            'Invalid editor state');
+          const guards = unsaved.get(id) ?? new Set();
+          if (args.dirty) guards.add(args.kind);
+          else guards.delete(args.kind);
+          if (guards.size) unsaved.set(id, guards);
+          else unsaved.delete(id);
+          return;
+        }
         if (name === 'set_window_surface') {
           assert(args && typeof args.color === 'string' && /^#[0-9a-f]{6}$/i.test(args.color), 'Invalid window surface');
           const symbolColor =
@@ -444,7 +491,16 @@ if (!app.requestSingleInstanceLock()) {
           'Command payload exceeds limit',
         );
         try {
-          return await host.command(name, args ?? {}, event.sender.id);
+          const result = await host.command(name, args ?? {}, event.sender.id);
+          if (name !== 'get_snapshot') return result;
+          const interactive = [windows.get('workbench'), windows.get('panel')]
+            .filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
+            .map((w) => ({
+              id: w.webContents.id,
+              visible: w.isVisible() && !w.isMinimized(),
+              focused: w.isFocused(),
+            }));
+          return prompts.forWindow(result, interactive, event.sender.id);
         } catch (error) {
           throw new Error(error instanceof Error ? error.message : 'Desktop operation failed');
         }
@@ -489,6 +545,10 @@ if (!app.requestSingleInstanceLock()) {
       app.on('activate', () => { if (!quitting) createWindow('workbench'); });
       app.on('before-quit', (event) => {
         if (quitting) return;
+        if (confirmingQuit) {
+          event.preventDefault();
+          return;
+        }
         if (host.busy() || host.pendingChanges > 0) {
           event.preventDefault();
           updates.cancelInstall();
@@ -496,7 +556,37 @@ if (!app.requestSingleInstanceLock()) {
           createWindow('workbench');
           return;
         }
+        discardConfirmed = false;
+        if (unsaved.size) {
+          const edit = [...windows].find(([, win]) => !win.isDestroyed() && unsaved.has(win.webContents.id));
+          const zh = host.settings.get().language === 'zh';
+          confirmingQuit = true;
+          try {
+            discardConfirmed = dialog.showMessageBoxSync({
+              type: 'warning',
+              title: 'Waven',
+              message: zh ? '仍有未保存的编辑，确定退出吗？' : 'Quit with unsaved edits?',
+              detail: zh
+                ? '所有窗口中未保存的修改、笔记和待审建议将丢失。已保存的版本会保留。'
+                : 'Unsaved edits, notes and pending suggestions in all windows will be lost. Saved versions will remain.',
+              buttons: zh ? ['返回编辑', '放弃并退出'] : ['Keep editing', 'Discard and quit'],
+              defaultId: 0, cancelId: 0, noLink: true,
+            }) === 1;
+          } finally {
+            confirmingQuit = false;
+          }
+          if (!discardConfirmed) {
+            event.preventDefault();
+            updates.cancelInstall();
+            if (edit) createWindow(edit[0]);
+            return;
+          }
+        }
         quitting = true;
+      });
+      // A renderer may veto closing. Keep IPC, SQLite and the runtime alive
+      // until all windows have actually agreed to quit.
+      app.on('will-quit', () => {
         clearInterval(reminderTimer);
         updates.dispose();
         browser.close();

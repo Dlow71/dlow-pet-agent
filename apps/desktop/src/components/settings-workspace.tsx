@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
@@ -137,21 +137,30 @@ export function SettingsWorkspace({
   const menuClose = useRef<HTMLButtonElement>(null);
   const closeMenu = () => {
     setMenuOpen(false);
-    menuTrigger.current?.focus();
+    // The toolbar is inert until React commits the closed state.
+    requestAnimationFrame(() => menuTrigger.current?.focus({ preventScroll: true }));
   };
   useEffect(() => {
     if (!menuOpen) return;
+    const narrow = window.matchMedia('(max-width: 760px)');
+    const onResize = () => {
+      if (!narrow.matches) setMenuOpen(false);
+    };
     menuClose.current?.focus();
     const keyboard = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
         event.preventDefault();
         closeMenu();
       }
     };
+    narrow.addEventListener('change', onResize);
     window.addEventListener('keydown', keyboard);
-    return () => window.removeEventListener('keydown', keyboard);
+    return () => {
+      narrow.removeEventListener('change', onResize);
+      window.removeEventListener('keydown', keyboard);
+    };
   }, [menuOpen]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [category]);
   const normalized = query.trim().toLocaleLowerCase();
@@ -173,6 +182,7 @@ export function SettingsWorkspace({
       {menuOpen && (
         <button
           className="settings-menu-backdrop"
+          tabIndex={-1}
           aria-label={t('Close settings categories')}
           onClick={closeMenu}
         />
@@ -237,7 +247,7 @@ export function SettingsWorkspace({
           <small>v{host.state?.appVersion ?? '0.3.0'}</small>
         </div>
       </aside>
-      <div className="settings-main">
+      <div className="settings-main" inert={menuOpen}>
         <header className="settings-toolbar">
           <div className="settings-mobile-header">
             <button className="icon-button" aria-label={t('Back to workbench')} onClick={onClose}>

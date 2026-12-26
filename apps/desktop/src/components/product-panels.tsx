@@ -319,10 +319,21 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
   useEffect(() => {
     if (browserLogin?.phase === 'error') setMethod('password');
   }, [browserLogin?.phase]);
+  const cancelBrowser = async (next: 'browser' | 'password' | 'token') => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await host.act('account_browser_cancel');
+      setMethod(next);
+    } catch {
+      // Keep the current attempt available for retry if cancellation failed.
+    } finally {
+      setBusy(false);
+    }
+  };
   const chooseMethod = (next: 'browser' | 'password' | 'token') => {
-    if (browserWaiting && next !== 'browser')
-      void host.act('account_browser_cancel').catch(() => {});
-    setMethod(next);
+    if (browserWaiting && next !== 'browser') void cancelBrowser(next);
+    else setMethod(next);
   };
   const refresh = async () => {
     setBusy(true);
@@ -335,6 +346,7 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || !available || browserWaiting) return;
     setBusy(true);
     try {
       if (view.status === 'needs_2fa') await host.act('account_verify', { code });
@@ -371,6 +383,10 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
         value={base}
         required
         disabled={browserWaiting}
+        onInvalid={(event) => {
+          const details = event.currentTarget.closest('details');
+          if (details) details.open = true;
+        }}
         onChange={(event) => setBase(event.target.value)}
       />
     </label>
@@ -584,21 +600,6 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
         <section
           className={`card account-login${method === 'browser' && view.status !== 'needs_2fa' ? ' browser-preferred' : ''}`}
         >
-          <div className="account-login-intro">
-            <span className="setting-icon">
-              <LockKeyhole size={23} />
-            </span>
-            <h2>{t('Connect when you want to.')}</h2>
-            <p>
-              {t(
-                'Your model API key and account login are kept separate. Account login is not required to use the app.',
-              )}
-            </p>
-            <div>
-              <ShieldCheck size={15} />
-              {t('Credentials stay in your system credential store.')}
-            </div>
-          </div>
           <form onSubmit={(event) => void submit(event)}>
             {browserLogin?.phase === 'error' && (
               <div className="account-service-error" role="alert">
@@ -608,7 +609,7 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
                 )}
               </div>
             )}
-            {view.status === 'error' && (
+            {view.status === 'error' && view.error !== browserLogin?.error && (
               <div className="account-service-error" role="alert">
                 {view.error}
               </div>
@@ -693,10 +694,6 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
                         {t('Your password stays in your browser.')}
                       </span>
                     </div>
-                    <details className="account-browser-server">
-                      <summary>{t('Account server')}</summary>
-                      {serverField}
-                    </details>
                   </>
                 ) : (
                   serverField
@@ -777,10 +774,17 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
               <button
                 className="text-button"
                 type="button"
-                onClick={() => void host.act('account_browser_cancel').catch(() => {})}
+                disabled={busy}
+                onClick={() => void cancelBrowser('browser')}
               >
                 {t('Cancel browser sign-in')}
               </button>
+            )}
+            {method === 'browser' && view.status !== 'needs_2fa' && (
+              <details className="account-browser-server">
+                <summary>{t('Account server')}</summary>
+                {serverField}
+              </details>
             )}
             {view.status !== 'needs_2fa' && (
               <button
@@ -796,6 +800,21 @@ export function AccountPanel({ host, onChat }: { host: Host; onChat: () => void 
               {t('Choose browser sign-in, or use your account password or access token.')}
             </small>
           </form>
+          <div className="account-login-intro">
+            <span className="setting-icon">
+              <LockKeyhole size={23} />
+            </span>
+            <h2>{t('Connect when you want to.')}</h2>
+            <p>
+              {t(
+                'Your model API key and account login are kept separate. Account login is not required to use the app.',
+              )}
+            </p>
+            <div>
+              <ShieldCheck size={15} />
+              {t('Credentials stay in your system credential store.')}
+            </div>
+          </div>
         </section>
       )}
       <KeyUsage host={host} />

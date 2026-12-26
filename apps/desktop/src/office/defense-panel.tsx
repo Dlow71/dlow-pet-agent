@@ -13,6 +13,7 @@ type Props = {
   cancel: () => void;
   create: () => void;
   model: string;
+  connect?: () => void;
 };
 
 const single = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -23,6 +24,7 @@ function clip(s: string, limit: number) {
 }
 
 export function DefensePanel({
+  connect,
   scope,
   slides,
   update,
@@ -95,14 +97,18 @@ export function DefensePanel({
             {t(
               'Only the listed passages and instruction go to the selected model. Changes require review.',
             )}{' '}
-            · {model}
+            {!connect && <>· {model}</>}
           </small>
           {pending ? (
             <button onClick={cancel}>{t('Stop')}</button>
           ) : (
             <>
-              <button className="os-primary" disabled={!text.trim()} onClick={() => ask(text)}>
-                {t('Plan slides with AI')}
+              <button
+                className="os-primary"
+                disabled={!connect && !text.trim()}
+                onClick={connect ?? (() => ask(text))}
+              >
+                {t(connect ? 'Connect a model' : 'Plan slides with AI')}
               </button>
               <button onClick={fromSelections}>{t('Start locally from excerpts')}</button>
               <small>

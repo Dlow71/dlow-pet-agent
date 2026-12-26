@@ -26,7 +26,7 @@ export function TerminalPanel({
     if (!native || !container.current) return;
     let disposed = false;
     let id: string | undefined;
-    let resizeTimer: ReturnType<typeof setTimeout>;
+    let sentCols = 0, sentRows = 0;
     const term = new Terminal({
       cursorBlink: true,
       fontSize: 13,
@@ -42,12 +42,24 @@ export function TerminalPanel({
     });
     term.open(container.current);
     const measure = () => {
-      const box = container.current?.getBoundingClientRect();
-      if (!box || box.width < 20 || box.height < 20) return;
-      const cols = Math.max(10, Math.floor((box.width - 20) / 7.8));
-      const rows = Math.max(2, Math.floor((box.height - 10) / 18.2));
-      term.resize(cols, rows);
-      if (id) void invoke('terminal_resize', { id, cols, rows }).catch(() => {});
+      if (disposed || !term.element || !container.current) return;
+      const box = container.current.getBoundingClientRect();
+      if (box.width < 20 || box.height < 20) return;
+      // Use the rendered glyph grid. A fixed estimate clips the last line on
+      // displays with a different scale factor or a fallback monospace font.
+      const grid = term.element.querySelector('.xterm-screen')?.getBoundingClientRect();
+      const cellWidth = grid?.width ? grid.width / term.cols : 7.8;
+      const cellHeight = grid?.height ? grid.height / term.rows : 18.2;
+      const style = getComputedStyle(container.current);
+      const width = box.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const height = box.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const cols = Math.min(1000, Math.max(2, Math.floor((width - 14) / cellWidth)));
+      const rows = Math.min(500, Math.max(2, Math.floor(height / cellHeight)));
+      if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
+      if (!id || (sentCols === cols && sentRows === rows)) return;
+      sentCols = cols;
+      sentRows = rows;
+      void invoke('terminal_resize', { id, cols, rows }).catch(() => {});
     };
     measure();
     const terminalId = crypto.randomUUID();
@@ -88,14 +100,10 @@ export function TerminalPanel({
           if (!disposed) setStatus(String(error));
         });
     });
-    const observer = new ResizeObserver(() => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(measure, 60);
-    });
+    const observer = new ResizeObserver(measure);
     observer.observe(container.current);
     return () => {
       disposed = true;
-      clearTimeout(resizeTimer);
       observer.disconnect();
       input.dispose();
       unlisten?.();

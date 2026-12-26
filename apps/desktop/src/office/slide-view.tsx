@@ -22,6 +22,7 @@ export default function SlideView({ bytes, zh, ready, change, save, fail }: Edit
     <PptxEditor
       file={bytes}
       plugins={plugins}
+      hiddenToolbarCommands={['proposalsPanel']}
       fontSource="bundled"
       i18n={zh ? chinese : undefined}
       onDocumentChange={change}

@@ -1,4 +1,20 @@
 export const officeChinese: Record<string, string> = {
+  'Edit and review documents': '编辑文档，逐条审阅',
+  'Connect a model': '接入模型',
+  'Manual edits work offline.': '可离线手动修改。',
+  'Save documents before updating': '请先保存文档再更新。',
+  'Open Office file': '打开 Office 文件',
+  'Open a DOCX, XLSX or PPTX as a local working copy': '在本机打开 DOCX、XLSX 或 PPTX 工作副本',
+  'Editing paused. Return to the original conversation to keep these edits there.':
+    '其他窗口切换了会话。当前修改仍在，返回原会话后可继续编辑和保存。',
+  'Editing paused. Reconnect the original project to continue.':
+    '会话的项目文件夹已更改。当前修改仍在，恢复原项目后可继续编辑。',
+  'Return to conversation': '返回原会话',
+  'Restore project': '恢复原项目',
+  'Return to personal space': '返回个人空间',
+  'The original conversation is archived. Restore it to continue editing.':
+    '原会话已归档，请先恢复会话再继续编辑。',
+  'Restore conversation': '恢复会话',
   'Thesis project': '毕业论文项目',
   'Open a Word document in a project folder to check citations, compare sources and prepare a defense deck.':
     '从项目文件夹打开 Word 论文，核对引文、查阅资料，还能把选段做成答辩 PPT。',
@@ -39,6 +55,7 @@ export const officeChinese: Record<string, string> = {
   'Save a copy': '另存副本',
   Versions: '版本',
   'Toggle sidebar': '切换侧栏',
+  'Fit page width': '适应页宽',
   Review: '审阅',
   Navigate: '导航',
   Sources: '资料',

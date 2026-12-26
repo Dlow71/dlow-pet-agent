@@ -26,11 +26,13 @@ import { AnimatedSelect } from './animated-select';
 export function WorkspaceNavigation({
   host,
   onConversation,
+  onReveal,
   shortcuts,
   activeView = true,
 }: {
   host: Host;
   onConversation: () => void;
+  onReveal: () => void;
   shortcuts?: ReactNode;
   activeView?: boolean;
 }) {
@@ -118,18 +120,25 @@ export function WorkspaceNavigation({
   useEffect(() => {
     if (!activeView) return;
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault(); setSearchOpen(true); search.current?.focus(); return;
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'k' && key !== 'n') return;
+      event.preventDefault();
+      if (event.repeat || event.isComposing || document.querySelector(
+        'dialog[open], [role="dialog"][aria-modal="true"], .modal-backdrop',
+      )) return;
+      if (key === 'k') {
+        onReveal();
+        setSearchOpen(true);
+        requestAnimationFrame(() => search.current?.focus());
+        return;
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') {
-        event.preventDefault();
-        setSelected(active?.workspace?.id ?? '');
-        setDialog(true);
-      }
+      setSelected(active?.workspace?.id ?? '');
+      setDialog(true);
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [activeView, active?.workspace?.id]);
+  }, [activeView, active?.workspace?.id, onReveal]);
   useEffect(() => {
     if (!dialog && !archiveOpen) return;
     const previous = document.activeElement;

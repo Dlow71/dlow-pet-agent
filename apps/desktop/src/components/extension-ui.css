@@ -1,8 +1,129 @@
-.extension-overlay{position:fixed;inset:0;z-index:500;background:rgba(12,25,45,.4);display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(4px)}
-.extension-dialog{background:var(--surface,#fff);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);padding:24px;width:min(580px,100%);max-height:85vh;overflow:auto;box-shadow:0 24px 80px #0003}
-.extension-dialog h2{font-size:20px;margin:0 0 16px}.extension-dialog p,.extension-dialog li{font-size:13px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}.extension-dialog select,.extension-dialog input,.extension-dialog textarea{width:100%;padding:12px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-sm);font:inherit}.extension-dialog option{padding:10px}.extension-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px}
+.extension-dialog {
+  width: min(580px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 80px #0003;
+}
+.extension-dialog::backdrop {
+  background: var(--overlay);
+}
+.extension-dialog form {
+  display: flex;
+  flex-direction: column;
+  max-height: min(85dvh, calc(100dvh - 52px));
+}
+.extension-body {
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  padding: clamp(16px, 4vw, 24px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scroll-padding-block: 14px;
+}
+.extension-body:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: -2px;
+}
+.extension-dialog h2 {
+  font-size: 1.25rem;
+  margin: 0 0 12px;
+}
+.extension-dialog :is(p, li) {
+  font-size: .87rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.extension-body > * + * { margin-top: 10px; }
+.extension-dialog :is(select, input, textarea) {
+  width: 100%;
+  padding: 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+.extension-dialog textarea {
+  resize: vertical;
+  max-height: 48dvh;
+}
+.extension-dialog option {
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.extension-error {
+  padding: 10px 20px;
+  max-height: 18dvh;
+  overflow: auto;
+  color: var(--danger);
+}
+.extension-actions {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 14px clamp(16px, 4vw, 24px);
+  border-top: 1px solid var(--border);
+}
+.extension-actions .button {
+  white-space: normal;
+}
+
 .extension-widgets:empty,.extension-status:empty{display:none}.extension-widget{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--border);background:var(--surface);border-radius:var(--radius-sm);padding:12px;margin:8px 0;font-size:12px;line-height:1.6}.extension-status{display:flex;gap:6px;flex-wrap:wrap;padding:5px 0}.extension-status span{padding:3px 9px;border-radius:var(--radius-panel);background:color-mix(in srgb,var(--accent,#2563eb) 10%,transparent);font-size:11px;overflow-wrap:anywhere;max-width:100%}
-.extension-toasts{position:fixed;top:56px;right:20px;z-index:450;max-width:min(420px,90vw);display:grid;gap:8px}.extension-toast{border:1px solid var(--border);border-radius:var(--radius-panel);background:var(--surface,#fff);color:var(--text);box-shadow:0 8px 25px #0002;padding:12px;display:flex;gap:12px}.extension-toast p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:0}.extension-toast button{align-self:start}.extension-toast.error{border-color:#e36767}
+
+.extension-toasts {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  z-index: 450;
+  max-width: min(420px, calc(100vw - 24px));
+  max-height: min(32dvh, 300px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 8px;
+  scrollbar-width: thin;
+  border-radius: var(--radius-panel);
+  box-shadow: 0 8px 25px #0002;
+}
+.extension-toast {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--bg-raised);
+  color: var(--text);
+  padding: 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.extension-toast p {
+  min-width: 0;
+  flex: 1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: .87rem;
+  line-height: 1.6;
+  margin: 0;
+}
+.extension-toast button {
+  position: sticky;
+  top: 4px;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+.extension-toast.error { border-color: var(--danger-border); }
 
 .mcp-toolbar, .mcp-row-actions {
   display: flex;

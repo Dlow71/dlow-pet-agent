@@ -1,10 +1,12 @@
 import { DefensePanel } from './defense-panel';
+import { useDocumentGuard } from '../components/use-document-guard';
 import { defensePlan, type DefenseSlide } from '../../../../packages/contracts/src/defense';
 import {
   Component,
   Suspense,
   lazy,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,7 +28,7 @@ import {
   Presentation,
   Sheet,
 } from 'lucide-react';
-import type { HostSnapshot } from '@dlow-pet/contracts';
+import type { HostSnapshot, Workspace } from '@dlow-pet/contracts';
 import {
   officeFormat,
   reviewAnswer,
@@ -77,6 +79,9 @@ class CanvasBoundary extends Component<
 type Props = {
   source: OfficeSource;
   state: HostSnapshot;
+  sessionId: string;
+  workspace?: Workspace | null;
+  connect?: () => void;
   close: () => void;
   openDeck: (id: string) => void;
 };
@@ -91,13 +96,50 @@ const actions = {
 const tabs = ['Review', 'Navigate', 'Sources', 'Versions'] as const;
 type Tab = (typeof tabs)[number];
 
-export default function Studio({ source, state, close, openDeck }: Props) {
+export default function Studio({
+  source,
+  state,
+  sessionId,
+  workspace,
+  connect,
+  close,
+  openDeck,
+}: Props) {
   const { t, i18n } = useTranslation();
-  const sessionId = state.activeSessionId;
+  // Quick chat shares the active conversation. Never remount a live editor
+  // or reassign an unsaved notebook to another project when that changes.
+  const switched = sessionId !== state.activeSessionId;
+  const archived = switched && state.archivedSessions?.some((s) => s.id === sessionId);
+  const paused =
+    switched || workspace?.id !== state.sessions.find((s) => s.id === sessionId)?.workspace?.id;
+  const [returning, setReturning] = useState(false);
+  async function resumeEditing() {
+    if (returning) return;
+    setReturning(true);
+    try {
+      if (archived) await command('set_session_archived', { id: sessionId, archived: false });
+      if (switched) await command('select_session', { id: sessionId });
+      else await command('select_workspace', { sessionId, workspaceId: workspace?.id ?? null });
+      setError('');
+    } catch (e) {
+      report(e);
+    } finally {
+      setReturning(false);
+    }
+  }
   const zh = i18n.language.startsWith('zh');
   const [doc, setDoc] = useState<Snapshot>();
   const [tab, setTab] = useState<Tab>('Review');
-  const [visible, show] = useState(true);
+  const compact = useMemo(() => window.matchMedia('(max-width: 899px)'), []);
+  const [narrow, setNarrow] = useState(compact.matches);
+  const [docked, setDocked] = useState(true);
+  const [drawer, setDrawer] = useState(false);
+  const visible = narrow ? drawer : docked;
+  const show = (open: boolean) => (compact.matches ? setDrawer(open) : setDocked(open));
+  const studio = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const scrollpane = useRef<HTMLDivElement>(null);
   const [openedLibrary, setOpenedLibrary] = useState(false);
   const [noteDirty, setNoteDirty] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -117,6 +159,24 @@ export default function Studio({ source, state, close, openDeck }: Props) {
   const [proposal, setProposal] = useState<Proposal>();
   const [undo, setUndo] = useState<Snapshot>();
   const [resume, setResume] = useState<OfficeVersion>();
+  const reviewing = manual || !!requestId || !!slides || !!proposal;
+  useLayoutEffect(() => {
+    studio.current?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    const resize = () => {
+      setNarrow(compact.matches);
+      // Keep an active editor reachable while switching into split view.
+      const active = reviewing || !!rail.current?.contains(document.activeElement);
+      setDrawer(compact.matches && active);
+      if (!compact.matches && active) setDocked(true);
+    };
+    compact.addEventListener('change', resize);
+    return () => compact.removeEventListener('change', resize);
+  }, [compact, reviewing]);
+  useLayoutEffect(() => {
+    if (scrollpane.current) scrollpane.current.scrollTop = 0;
+  }, [tab, manual, !!requestId, !!slides, !!proposal, doc?.generation]);
   const active = useRef(true);
   const editor = useRef<Editor | undefined>(undefined);
   const generation = useRef(0);
@@ -146,7 +206,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
   }
   const probeSequence = useRef(0);
   async function checkDisk(manualCheck = false) {
-    if (!doc || !('path' in source)) return;
+    if (paused || !doc || !('path' in source)) return;
     const n = ++probeSequence.current;
     try {
       const problem = await invoke<DiskIssue | null>('status', { base: doc.base });
@@ -161,7 +221,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     }
   }
   useEffect(() => {
-    if (!doc || !('path' in source)) return;
+    if (paused || !doc || !('path' in source)) return;
     const recheck = () => {
       void checkDisk();
     };
@@ -170,7 +230,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
       window.removeEventListener('focus', recheck);
       probeSequence.current++;
     };
-  }, [doc?.base]);
+  }, [doc?.base, paused]);
   function go(next: Tab) {
     if (next === 'Versions') void checkDisk();
     setTab(next);
@@ -183,7 +243,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     setRequestId('');
   }
   function resetScope() {
-    setScope((list) => list.filter((p) => p.external));
+    setScope((list) => (list.some((p) => !p.external) ? list.filter((p) => p.external) : list));
     setProposal(undefined);
     setSlides(undefined);
     setStatus('');
@@ -236,15 +296,10 @@ export default function Studio({ source, state, close, openDeck }: Props) {
       if (request.current) void invoke('cancel', { id: request.current }).catch(() => {});
     };
   }, []);
-  useEffect(() => {
-    if (!manual && !dirty && !noteDirty && !busy && !requestId && !proposal && !slides) return;
-    const before = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', before);
-    return () => window.removeEventListener('beforeunload', before);
-  }, [manual, dirty, noteDirty, busy, proposal, requestId, slides]);
+  useDocumentGuard(
+    'office',
+    manual || dirty || noteDirty || (busy && !!doc) || !!requestId || !!proposal || !!slides,
+  );
 
   async function run(job: (assertFresh: () => void) => Promise<void>, background = false) {
     if (saving.current || request.current) return;
@@ -282,7 +337,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
   }
   // Keep the editor mounted on a manual save, so undo, cursor and scroll position survive.
   async function save(auto: boolean) {
-    if (!doc || manual || proposal || slides || (!dirty && auto)) return;
+    if (paused || !doc || manual || proposal || slides || (!dirty && auto)) return;
     if (saving.current || request.current) {
       if (auto) schedule();
       return;
@@ -303,6 +358,10 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => saveRef.current(true), 2400);
   }
+  useEffect(() => {
+    if (paused) clearTimeout(timer.current);
+    else if (dirty) schedule();
+  }, [paused, dirty]);
   function changed() {
     if (!editor.current) return;
     editing.current++;
@@ -397,6 +456,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     if (!target || !editor.current || dirty) return report(new Error('Cannot locate selection'));
     try {
       await editor.current.reveal(target);
+      if (narrow) setDrawer(false);
     } catch (e) {
       report(e);
     }
@@ -576,27 +636,41 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     cancel();
     close();
   }
-  const locked = busy || autosaving || manual || !!requestId || !!slides;
+  const locked = paused || busy || autosaving || manual || !!requestId || !!slides;
+  const quietStatus = [t('Selection updated'), t('Draft saved'), t('Version saved')].includes(
+    status,
+  );
   return (
     <section
+      ref={studio}
+      tabIndex={-1}
       className="office-studio"
       role="dialog"
       aria-modal="true"
       aria-label={t('Office editor')}
+      onKeyDown={(e) => {
+        if (
+          narrow &&
+          visible &&
+          e.key === 'Escape' &&
+          !e.nativeEvent.isComposing &&
+          !e.defaultPrevented
+        ) {
+          e.stopPropagation();
+          setDrawer(false);
+          toggle.current?.focus({ preventScroll: true });
+        }
+      }}
     >
       <header className="os-top">
-        <button
-          autoFocus
-          disabled={busy && !!doc}
-          onClick={dismiss}
-          title={t('Back')}
-          aria-label={t('Back')}
-        >
+        <button disabled={busy && !!doc} onClick={dismiss} title={t('Back')} aria-label={t('Back')}>
           <ChevronLeft size={18} />
         </button>
         {doc && <Icon size={19} className={'os-' + format} />}
         <b title={doc?.name}>{doc?.name || t('Office editor')}</b>
-        <small>{dirty ? t('Unsaved changes') : t('Working copy')}</small>
+        <small role="status" data-dirty={dirty} title={dirty ? t('Unsaved changes') : undefined}>
+          {dirty ? t('Unsaved changes') : quietStatus ? status : t('Working copy')}
+        </small>
         {(busy || autosaving) && <LoaderCircle size={15} className="spin" />}
         <span className="os-space" />
         {doc && (
@@ -605,6 +679,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
               disabled={locked || !!proposal}
               onClick={() => void save(false)}
               title={t('Save version')}
+              aria-label={t('Save version')}
             >
               <Save size={15} />
               <span>{t('Save version')}</span>
@@ -613,6 +688,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
               disabled={locked}
               className="os-primary"
               title={t('Save a copy')}
+              aria-label={t('Save a copy')}
               onClick={() =>
                 void run(async (fresh) => {
                   const { bytes } = await serialize(doc);
@@ -625,22 +701,54 @@ export default function Studio({ source, state, close, openDeck }: Props) {
               }
             >
               <Download size={15} />
-              {t('Save a copy')}
+              <span>{t('Save a copy')}</span>
             </button>
-            <button onClick={() => go('Versions')} title={t('Versions')} aria-label={t('Versions')}>
+            <button
+              disabled={paused}
+              onClick={() => go('Versions')}
+              title={t('Versions')}
+              aria-label={t('Versions')}
+            >
               <History size={17} />
             </button>
             <button
+              ref={toggle}
               onClick={() => show(!visible)}
+              aria-expanded={visible}
               title={t('Toggle sidebar')}
               aria-label={t('Toggle sidebar')}
             >
               <PanelRight size={17} />
+              {narrow && <span>{t(tab)}</span>}
             </button>
           </>
         )}
       </header>
-      {doc && issue && (
+      {paused && (
+        <div className="os-message os-conflict os-paused" role="status">
+          <span>
+            {t(
+              archived
+                ? 'The original conversation is archived. Restore it to continue editing.'
+                : switched
+                  ? 'Editing paused. Return to the original conversation to keep these edits there.'
+                  : 'Editing paused. Reconnect the original project to continue.',
+            )}
+          </span>
+          <button disabled={returning} onClick={() => void resumeEditing()}>
+            {t(
+              archived
+                ? 'Restore conversation'
+                : switched
+                  ? 'Return to conversation'
+                  : workspace
+                    ? 'Restore project'
+                    : 'Return to personal space',
+            )}
+          </button>
+        </div>
+      )}
+      {!paused && doc && issue && (
         <div className="os-message os-conflict" role="status">
           <span>
             {t(
@@ -665,7 +773,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
           )}
         </div>
       )}
-      {deckId && (
+      {!paused && deckId && (
         <div className="os-message">
           <Presentation size={15} />
           <span>{t('Presentation saved to this conversation')}</span>
@@ -680,7 +788,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
           </button>
         </div>
       )}
-      {(error || status || resume || undo) && (
+      {(error || (!paused && ((!quietStatus && status) || resume || undo))) && (
         <div className="os-message" data-error={!!error} role={error ? 'alert' : 'status'}>
           {!error && <Check size={14} />}
           <span>
@@ -719,8 +827,14 @@ export default function Studio({ source, state, close, openDeck }: Props) {
           </button>
         </div>
       )}
-      <div className="os-layout">
-        <div className="os-canvas" inert={busy || manual || !!requestId || !!slides || !!proposal}>
+      <div className="os-layout" inert={paused}>
+        <div
+          className="os-canvas"
+          inert={busy || reviewing}
+          onPointerDownCapture={() => {
+            if (narrow && visible) setDrawer(false);
+          }}
+        >
           {!doc ? (
             <div className="os-loading">
               {busy ? (
@@ -751,7 +865,7 @@ export default function Studio({ source, state, close, openDeck }: Props) {
           )}
         </div>
         {doc && (
-          <aside hidden={!visible} className="os-rail">
+          <aside ref={rail} hidden={!visible} className="os-rail">
             <nav>
               {tabs.map((key) => (
                 <button key={key} data-on={key === tab} onClick={() => go(key)}>
@@ -760,138 +874,141 @@ export default function Studio({ source, state, close, openDeck }: Props) {
                 </button>
               ))}
             </nav>
-            <div className="os-scrollpane" inert={busy}>
-              {dirty && tab !== 'Sources' ? (
+            <div className="os-scrollpane" inert={busy} ref={scrollpane}>
+              {dirty && (tab === 'Navigate' || tab === 'Versions') && (
                 <div className="os-info">
                   {t('Save changes before selecting')}{' '}
                   <button disabled={locked} onClick={() => void save(false)}>
                     {t('Save version')}
                   </button>
                 </div>
-              ) : (
-                <>
-                  <div hidden={tab !== 'Review'} className="os-pane">
-                    {!available && !fallback && <small>{t('Loading editor…')}</small>}
-                    {slides ? (
-                      <DefensePanel
-                        slides={slides}
-                        scope={scope}
-                        model={state.settings.provider.model}
-                        update={setSlides}
-                        pending={!!requestId}
-                        ask={(text) => ask(text, true)}
-                        cancel={cancel}
-                        create={createSlides}
-                      />
-                    ) : (
-                      <Review
-                        previews={previews}
-                        key={doc.generation}
-                        setManual={setManual}
-                        defense={() => setSlides([])}
-                        format={format}
-                        scope={scope}
-                        proposal={proposal}
-                        model={state.settings.provider.model}
-                        pending={!!requestId}
-                        capture={capture}
-                        browse={() => go('Navigate')}
-                        remove={(i) => setScope((list) => list.filter((_, j) => i !== j))}
-                        locate={locate}
-                        ask={ask}
-                        cancel={cancel}
-                        propose={setProposal}
-                        apply={apply}
-                      />
-                    )}
+              )}
+              <div hidden={tab !== 'Review'} className="os-pane">
+                {!available && !fallback && <small>{t('Loading editor…')}</small>}
+                {slides ? (
+                  <DefensePanel
+                    connect={connect}
+                    slides={slides}
+                    scope={scope}
+                    model={state.settings.provider.model}
+                    update={setSlides}
+                    pending={!!requestId}
+                    ask={(text) => ask(text, true)}
+                    cancel={cancel}
+                    create={createSlides}
+                  />
+                ) : (
+                  <Review
+                    connect={connect}
+                    available={available}
+                    dirty={dirty}
+                    previews={previews}
+                    key={doc.generation}
+                    setManual={setManual}
+                    defense={() => setSlides([])}
+                    format={format}
+                    scope={scope}
+                    proposal={proposal}
+                    model={state.settings.provider.model}
+                    pending={!!requestId}
+                    capture={capture}
+                    browse={() => go('Navigate')}
+                    remove={(i) => setScope((list) => list.filter((_, j) => i !== j))}
+                    locate={locate}
+                    ask={ask}
+                    cancel={cancel}
+                    propose={setProposal}
+                    apply={apply}
+                  />
+                )}
+              </div>
+              {!dirty && tab === 'Navigate' && (
+                <div className="os-pane">
+                  <Navigator
+                    pieces={doc.pieces}
+                    format={format}
+                    add={add}
+                    locate={locate}
+                    selected={scope}
+                  />
+                </div>
+              )}
+              {!dirty && tab === 'Versions' && (
+                <div className="os-pane">
+                  <div className="os-heading">
+                    <History size={16} />
+                    {t('Local versions')}
                   </div>
-                  {tab === 'Navigate' && (
-                    <div className="os-pane">
-                      <Navigator
-                        pieces={doc.pieces}
-                        format={format}
-                        add={add}
-                        locate={locate}
-                        selected={scope}
-                      />
-                    </div>
+                  <p className="os-info">
+                    {t(
+                      'Autosave keeps a draft. Save up to ten checkpoints. Export a new file to share your work.',
+                    )}
+                  </p>
+                  {'path' in source && (
+                    <button
+                      disabled={
+                        locked ||
+                        !!proposal ||
+                        !!issue ||
+                        !!resume ||
+                        !head ||
+                        doc.versions[0]?.kind === 'original' ||
+                        doc.versions[0]?.base !== doc.base
+                      }
+                      onClick={replace}
+                    >
+                      {t('Replace project file')}
+                    </button>
                   )}
-                  {tab === 'Versions' && (
-                    <div className="os-pane">
-                      <div className="os-heading">
-                        <History size={16} />
-                        {t('Local versions')}
-                      </div>
-                      <p className="os-info">
-                        {t(
-                          'Autosave keeps a draft. Save up to ten checkpoints. Export a new file to share your work.',
-                        )}
-                      </p>
-                      {'path' in source && (
+                  {doc.versions.map((v) => (
+                    <article key={v.id} className="os-block">
+                      <strong>{t(actions[v.kind])}</strong>
+                      <small>
+                        {new Date(v.created).toLocaleString(i18n.language)} ·{' '}
+                        {Math.ceil(v.size / 1024)} KB
+                      </small>
+                      <div className="os-line">
+                        <button disabled={locked || !!proposal} onClick={() => restore(v)}>
+                          <ArchiveRestore size={13} />
+                          {t('Restore copy')}
+                        </button>
                         <button
-                          disabled={
-                            locked ||
-                            !!proposal ||
-                            !!issue ||
-                            !!resume ||
-                            !head ||
-                            doc.versions[0]?.kind === 'original' ||
-                            doc.versions[0]?.base !== doc.base
+                          disabled={locked}
+                          onClick={() =>
+                            void run(async () => {
+                              const b = await invoke<Uint8Array>('history', { version: v.id });
+                              if (await call('export', b)) setStatus(t('Copy exported'));
+                            })
                           }
-                          onClick={replace}
                         >
-                          {t('Replace project file')}
+                          {t('Save a copy')}
                         </button>
-                      )}
-                      {doc.versions.map((v) => (
-                        <article key={v.id} className="os-block">
-                          <strong>{t(actions[v.kind])}</strong>
-                          <small>
-                            {new Date(v.created).toLocaleString(i18n.language)} ·{' '}
-                            {Math.ceil(v.size / 1024)} KB
-                          </small>
-                          <div className="os-line">
-                            <button disabled={locked || !!proposal} onClick={() => restore(v)}>
-                              <ArchiveRestore size={13} />
-                              {t('Restore copy')}
-                            </button>
-                            <button
-                              disabled={locked}
-                              onClick={() =>
-                                void run(async () => {
-                                  const b = await invoke<Uint8Array>('history', { version: v.id });
-                                  if (await call('export', b)) setStatus(t('Copy exported'));
-                                })
-                              }
-                            >
-                              {t('Save a copy')}
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                      {!!head && (
-                        <button
-                          disabled={locked || !!proposal}
-                          onClick={() => {
-                            if (window.confirm(t('Delete local versions for this file?')))
-                              void run(async () => {
-                                await invoke('clear', { head });
-                                setDoc({ ...doc, versions: [] });
-                                setResume(undefined);
-                                setUndo(undefined);
-                              });
-                          }}
-                        >
-                          {t('Clear local versions')}
-                        </button>
-                      )}
-                    </div>
+                      </div>
+                    </article>
+                  ))}
+                  {!!head && (
+                    <button
+                      disabled={locked || !!proposal}
+                      onClick={() => {
+                        if (window.confirm(t('Delete local versions for this file?')))
+                          void run(async () => {
+                            await invoke('clear', { head });
+                            setDoc({ ...doc, versions: [] });
+                            setResume(undefined);
+                            setUndo(undefined);
+                          });
+                      }}
+                    >
+                      {t('Clear local versions')}
+                    </button>
                   )}
-                </>
+                </div>
               )}
               {openedLibrary && (
                 <div className="os-pane" hidden={tab !== 'Sources'}>
                   <Library
+                    sessionId={sessionId}
+                    workspace={workspace}
                     current={dirty ? [] : doc.pieces}
                     locate={locate}
                     state={state}

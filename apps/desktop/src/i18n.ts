@@ -854,12 +854,13 @@ const zh: Record<string, string> = {
   'Check uncommitted Git changes and flag any edge cases.': '帮我检查当前未提交的 Git 变更，并指出潜在的边界风险。',
   'Run typecheck and tests for this workspace and fix failures.': '帮我运行当前项目的类型检查与测试套件，并修复报错。',
   'Help me refactor a component cleanly and review the diff.': '帮我重构一个核心组件，改完后梳理关键改动。',
-  'Create a presentation': '整理路演 PPTX',
+  'Create a presentation': '制作演示 PPT',
   'Clean up a spreadsheet': '分析整理 Excel',
-  'Polish a Word report': '润色 Word 报告',
+  'Review a Word thesis': '审阅 Word 论文',
   'Help me turn an outline into an editable PPTX presentation.': '帮我根据项目大纲整理并生成一份可编辑的 PPTX 演示文稿。',
   'Help me inspect an Excel spreadsheet and add a summary sheet.': '帮我检查这份 Excel 表格并新增汇总分析页。',
-  'Help me refine the structure and tone of a Word document.': '帮我优化这份 Word 文档的结构与表达。',
+  'Review the structure and evidence of my thesis. Flag unsupported claims, preserve numbers and citation labels, and ask before applying changes.':
+    '请检查论文结构和论据，标出证据不足的结论，保留数字和引文编号。逐条给出建议，等我确认后再修改。',
   'Open project files': '打开项目文件',
   'Open files view': '管理文件',
 };

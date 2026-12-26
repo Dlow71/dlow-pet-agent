@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BookOpen, BookmarkPlus, LoaderCircle, Search, LibraryBig } from 'lucide-react';
-import type { HostSnapshot } from '@dlow-pet/contracts';
+import type { HostSnapshot, Workspace } from '@dlow-pet/contracts';
 import {
   referenceFile,
   type OfficeFile,
@@ -17,6 +17,8 @@ type Source = { name: string; source: OfficeSource };
 type Note = { revision: string; note: string };
 type Props = {
   state: HostSnapshot;
+  sessionId: string;
+  workspace?: Workspace | null;
   current: Piece[];
   locate: (piece: Piece) => void;
   source: OfficeSource;
@@ -25,10 +27,18 @@ type Props = {
   onDirty: (v: boolean) => void;
 };
 
-export function Library({ state, source, current, locate, add, report, onDirty }: Props) {
+export function Library({
+  state,
+  sessionId,
+  workspace,
+  source,
+  current,
+  locate,
+  add,
+  report,
+  onDirty,
+}: Props) {
   const { t } = useTranslation();
-  const sessionId = state.activeSessionId;
-  const workspace = state.sessions.find((s) => s.id === sessionId)?.workspace;
   const workspaceId = workspace?.id;
   const cache = useMemo(() => new SourceCache(), [sessionId, workspaceId]);
   const [saved, setSaved] = useState<Note>();

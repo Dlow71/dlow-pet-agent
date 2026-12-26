@@ -5,10 +5,17 @@ import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { chromium, type Browser } from 'playwright-core';
+import {
+  chromium,
+  _electron as electron,
+  type ElectronApplication,
+  type Browser,
+  type Page,
+} from 'playwright-core';
+import { checkOfficeWindow } from './window-size';
 import { createOffice, readOffice } from '../packages/capabilities/src/office';
 import { clearedSmokeEnvironment } from './smoke-updates';
 
@@ -19,12 +26,15 @@ const executable =
     ? resolve(process.argv[index + 1])
     : createRequire(join(desktop, 'package.json'))('electron');
 const profile = mkdtempSync(join(tmpdir(), 'waven-office-test-'));
-const child = spawn(executable, [...(index >= 0 ? [] : [desktop]), '--remote-debugging-port=0'], {
-  env: clearedSmokeEnvironment(process.env, profile),
-  stdio: ['ignore', 'ignore', 'pipe'],
-  windowsHide: true,
-});
-const closed = once(child, 'exit');
+const child =
+  index < 0
+    ? undefined
+    : spawn(executable, ['--remote-debugging-port=0'], {
+        env: clearedSmokeEnvironment(process.env, profile),
+        stdio: ['ignore', 'ignore', 'pipe'],
+        windowsHide: true,
+      });
+const closed = child && once(child, 'exit');
 // Hold the completion open until the UI has shown a real, read-only preview.
 let finish: (() => void) | undefined;
 const requests: string[] = [];
@@ -68,33 +78,44 @@ const service = createServer(async (req, res) => {
   if (requests.length > 1) finish();
 });
 let browser: Browser | undefined;
+let desktopApp: ElectronApplication | undefined;
 try {
-  const endpoint = await new Promise<string>((done, fail) => {
-    const timeout = setTimeout(() => fail(new Error('Office smoke startup timed out')), 30000);
-    child.on('error', fail);
-    child.on('exit', () => {
-      clearTimeout(timeout);
-      fail(new Error('Office smoke host exited'));
+  let page: Page;
+  if (!child) {
+    desktopApp = await electron.launch({
+      executablePath: executable,
+      args: [resolve('tests-electron/hidden-office.mjs')],
+      env: clearedSmokeEnvironment(process.env, profile),
     });
-    child.stderr.on('data', (chunk) => {
-      const url = /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\w-]+)/.exec(
-        String(chunk),
-      );
-      if (url) {
+    page = await desktopApp.firstWindow();
+  } else {
+    const endpoint = await new Promise<string>((done, fail) => {
+      const timeout = setTimeout(() => fail(new Error('Office smoke startup timed out')), 30000);
+      child.on('error', fail);
+      child.on('exit', () => {
         clearTimeout(timeout);
-        done(url[1]);
-      }
+        fail(new Error('Office smoke host exited'));
+      });
+      child.stderr.on('data', (chunk) => {
+        const url =
+          /DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\w-]+)/.exec(
+            String(chunk),
+          );
+        if (url) {
+          clearTimeout(timeout);
+          done(url[1]);
+        }
+      });
     });
-  });
-  browser = await chromium.connectOverCDP(endpoint);
-  const context = browser.contexts()[0];
-  const page =
-    context.pages().find((p) => p.url().startsWith('dlow://app/')) ??
-    context.pages()[0] ??
-    (await context.waitForEvent('page'));
+    browser = await chromium.connectOverCDP(endpoint);
+    const context = browser.contexts()[0];
+    page =
+      context.pages().find((p) => p.url().startsWith('dlow://app/')) ??
+      context.pages()[0] ??
+      (await context.waitForEvent('page'));
+  }
   page.setDefaultTimeout(25000);
   await page.waitForURL('dlow://app/**');
-  await page.setViewportSize({ width: 1390, height: 900 });
   await page.waitForSelector('button');
   const ipc = (name: string, args = {}) =>
     page.evaluate(({ name, args }) => (window as any).dlowDesktop.invoke(name, args), {
@@ -120,7 +141,6 @@ try {
       models: [{ id: 'fixture-model' }],
     },
   ];
-  await ipc('save_settings', { settings, apiKey: randomUUID() });
   const cases = [
     {
       name: 'paper.docx',
@@ -155,6 +175,51 @@ try {
     });
     attachments.push({ ...fixture, bytes, id: asset.id });
   }
+  let otherWorkspace: { id: string } | undefined;
+  if (desktopApp) {
+    const folder = join(profile, 'project');
+    mkdirSync(folder);
+    const path = join(folder, 'picked.docx');
+    writeFileSync(path, attachments[0].bytes);
+    await desktopApp.evaluate(
+      ({ dialog }, { path, folder }) => {
+        dialog.showOpenDialog = (async (options: Electron.OpenDialogOptions) => {
+          const directory = options.properties?.includes('openDirectory');
+          if (
+            !directory &&
+            (options.properties?.includes('multiSelections') ||
+              options.filters?.[0].extensions.join(',') !== 'docx,xlsx,pptx')
+          )
+            throw new Error('Office picker did not restrict the selection');
+          return { canceled: false, filePaths: [directory ? folder : path] };
+        }) as typeof dialog.showOpenDialog;
+      },
+      { path, folder },
+    );
+    otherWorkspace = await ipc('choose_workspace');
+    await page
+      .locator('.welcome-mode-tab')
+      .filter({ hasText: /文档|Documents/ })
+      .click();
+    await page.locator('.welcome-document-actions .primary').click();
+    await page.locator('.os-top b').filter({ hasText: 'picked.docx' }).waitFor();
+    await page.locator('.os-canvas canvas').first().waitFor({ state: 'attached' });
+    const opener = page.locator('.os-top [aria-expanded]');
+    if ((await opener.getAttribute('aria-expanded')) === 'false') await opener.click();
+    const instruction = page.locator('.os-pane:visible textarea');
+    await instruction.fill('Preserve these instructions');
+    await page.locator('.os-connect').click();
+    await page
+      .getByRole('button', { name: /^(Back to workbench|返回工作台)$/ })
+      .first()
+      .click();
+    await page.locator('.os-connect').waitFor();
+    assert.equal(await instruction.inputValue(), 'Preserve these instructions');
+    await page.locator('.os-top button').first().click();
+    await page.locator('.office-studio').waitFor({ state: 'hidden' });
+    console.log('Verified Office picker from Documents and offline settings round trip.');
+  }
+  await ipc('save_settings', { settings, apiKey: randomUUID() });
   await page.locator('.conversation-resources-trigger').click();
   await page
     .locator('.sidebar-tools-list button')
@@ -164,6 +229,9 @@ try {
     const card = page.locator('.file-card').filter({ hasText: file.name });
     await card.locator('button').first().click();
     await page.locator('.os-canvas canvas').first().waitFor({ state: 'attached' });
+    if (file.format === 'docx' && desktopApp) await checkOfficeWindow(desktopApp, page);
+    const toggle = page.locator('.os-top [aria-expanded]');
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
     const nav = page.locator('.os-rail nav button');
     await nav.nth(1).click();
     const pane = page.locator('.os-pane:visible');
@@ -173,6 +241,42 @@ try {
       assert.match(await pane.innerText(), /Study visits/);
       await nav.nth(2).click();
       await pane.locator('textarea').fill('[[Study]]');
+      if (otherWorkspace) {
+        const reconnect = async () => {
+          const pause = page.locator('.os-paused');
+          await pause.waitFor();
+          assert.equal(await page.locator('.os-top .os-primary').isEnabled(), false);
+          assert.equal(await page.locator('.os-layout').evaluate((el) => el.inert), true);
+          await pause.locator('button').click();
+          await pause.waitFor({ state: 'hidden' });
+          assert.equal(await pane.locator('textarea').inputValue(), '[[Study]]');
+        };
+        await ipc('create_session', { workspaceId: otherWorkspace.id });
+        await reconnect();
+        assert.equal((await ipc('get_snapshot')).activeSessionId, sessionId);
+        const prompts = await desktopApp!.evaluate(({ app, dialog }) => {
+          const previous = dialog.showMessageBoxSync;
+          const calls: number[] = [];
+          dialog.showMessageBoxSync = ((options: Electron.MessageBoxSyncOptions) => {
+            calls.push(options.cancelId ?? -1);
+            return 0;
+          }) as typeof dialog.showMessageBoxSync;
+          try {
+            app.quit();
+            return calls;
+          } finally {
+            dialog.showMessageBoxSync = previous;
+          }
+        });
+        assert.deepEqual(prompts, [0]);
+        assert.equal((await ipc('get_snapshot')).activeSessionId, sessionId);
+        assert.equal(await pane.locator('textarea').inputValue(), '[[Study]]');
+        console.log('Verified canceling quit prompts once and leaves the host usable.');
+        await ipc('select_workspace', { sessionId, workspaceId: otherWorkspace.id });
+        await reconnect();
+        assert.equal((await ipc('get_snapshot')).sessions[0].workspace ?? null, null);
+        console.log('Verified an unsaved note survives project and conversation switches.');
+      }
       await pane.getByRole('button', { name: 'Study', exact: true }).click();
       await pane.locator('article').filter({ hasText: 'Study visits' }).waitFor();
       assert.equal(await pane.locator('.os-search input').inputValue(), 'Study');
@@ -254,11 +358,17 @@ try {
   service.closeAllConnections();
   service.close();
   await browser?.close().catch(() => {});
-  if (child.exitCode === null) child.kill();
-  const timeout = setTimeout(() => {
-    if (child.exitCode === null) child.kill('SIGKILL');
-  }, 5000);
-  await closed.catch(() => {});
-  clearTimeout(timeout);
+  if (desktopApp) {
+    await desktopApp.evaluate(({ app }) => app.exit(0)).catch(() => {});
+    await desktopApp.close().catch(() => {});
+  }
+  if (child && closed) {
+    if (child.exitCode === null) child.kill();
+    const timeout = setTimeout(() => {
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }, 5000);
+    await closed.catch(() => {});
+    clearTimeout(timeout);
+  }
   rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
 }

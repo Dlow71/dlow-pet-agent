@@ -69,10 +69,14 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
   const [gallery, setGallery] = useState(false);
   const [templateQuery, setTemplateQuery] = useState('');
   const [editor, setEditor] = useState<ModelConfiguration>();
+  const [editorError, setEditorError] = useState('');
   const [modelSaving, setModelSaving] = useState(false);
   const modelSubmit = useRef(false);
   const editorSession = useRef(0);
-  useLayoutEffect(() => { editorSession.current++; }, [!!editor]);
+  useLayoutEffect(() => {
+    editorSession.current++;
+    setEditorError('');
+  }, [!!editor]);
   const currentEditor = useRef(editor);
   currentEditor.current = editor;
   const [editIndex, setEditIndex] = useState(-1);
@@ -255,6 +259,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
     if (!editor || modelSubmit.current) return;
     modelSubmit.current = true;
     const session = editorSession.current;
+    setEditorError('');
     setModelSaving(true);
     try {
       let effective = editor;
@@ -263,7 +268,8 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
           const result = await resolveDraft(provider, editor);
           effective = { ...editor, ...result.model, ...editor.overrides, overrides: editor.overrides };
         } catch {
-          host.setError(t('Could not resolve model defaults. Check the address or use fixed configuration.'));
+          if (editorSession.current === session)
+            setEditorError('Could not resolve model defaults. Check the address or use fixed configuration.');
           return;
         }
       }
@@ -277,11 +283,11 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
         name: editor.name?.trim() || editor.id.trim(),
       };
       if (provider.models.some((m, i) => m.id === clean.id && i !== editIndex)) {
-        host.setError(t('Duplicate model ID'));
+        setEditorError('Duplicate model ID');
         return;
       }
       if ((clean.maxTokens ?? 8192) > (clean.contextWindow ?? 131072)) {
-        host.setError(t('Invalid model context or output token limit'));
+        setEditorError('Invalid model context or output token limit');
         return;
       }
       const next = [...provider.models];
@@ -979,7 +985,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
         <div className="provider-gallery">
           {gallery && [...PROVIDER_PRESETS, ...MODEL_PROVIDER_TEMPLATES.filter(item => !PROVIDER_PRESETS.some(p => p.baseUrl === item.baseUrl && p.api === item.api))].filter(preset => `${preset.name} ${preset.baseUrl}`.toLowerCase().includes(templateQuery.toLowerCase())).map((preset) => (
             <button
-              key={preset.id}
+              key={`${preset.id}:${preset.api}:${preset.baseUrl}`}
               type="button"
               className={`provider-preset ${'featured' in preset ? 'featured' : ''}`}
               onClick={() => addProvider(preset)}
@@ -1012,7 +1018,12 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
         label={t(editIndex < 0 ? 'Add model' : 'Edit model')}
       >
         {editor && (
-          <form onSubmit={saveModel} aria-busy={modelSaving}>
+          <form
+            className="model-dialog-form"
+            onSubmit={saveModel}
+            onChange={() => { if (editorError) setEditorError(''); }}
+            aria-busy={modelSaving}
+          >
             <div className="dialog-heading">
               <div>
                 <h2>{t(editIndex < 0 ? 'Add model' : 'Edit model')}</h2>
@@ -1027,7 +1038,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                 <X size={18} />
               </button>
             </div>
-            <fieldset className="model-dialog-fields" disabled={modelSaving}>
+            <div className="model-dialog-fields" inert={modelSaving}>
               <div className="smart-model-card">
                 <label className="model-toggle">
                   <span><Sparkles size={16} />{t('Smart configuration')}</span>
@@ -1182,7 +1193,8 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                   />
                 </label>
               </details>
-            </fieldset>
+            </div>
+            {editorError && <p className="model-dialog-error" role="alert">{t(editorError)}</p>}
             <div className="dialog-actions">
               {editIndex >= 0 && (
                 <button
@@ -1195,9 +1207,7 @@ export function ModelManagement({ host, onSaved }: { host: Host; onSaved: () => 
                       active.modelId === provider.models[editIndex].id
                     ) {
                       if (!remaining.length) {
-                        host.setError(
-                          t('Keep one provider with a model. You can disable it instead.'),
-                        );
+                        setEditorError('Keep one provider with a model. You can disable it instead.');
                         return;
                       }
                       setActive({ providerId: provider.id, modelId: remaining[0].id });

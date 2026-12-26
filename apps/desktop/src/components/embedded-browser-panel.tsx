@@ -1,3 +1,4 @@
+import { followNativeSurface } from './native-surface';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,ArrowUpRight,ExternalLink,Globe,LoaderCircle,Plus,RefreshCw,Terminal,MessageCircle,X,Eye} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
@@ -19,7 +20,6 @@ export function EmbeddedBrowserPanel({sessionId,revision,visible,onTool}:{sessio
   const surface=useRef<HTMLDivElement>(null);
   const input=useRef<HTMLInputElement>(null);
   const mounted=useRef(true);
-  const layoutQueue=useRef(Promise.resolve());
   const active=state.tabs.find(tab=>tab.id===state.active);
   const hasPage=!!active?.url && !assistant;
   const apply=(next:BrowserState)=>{if(mounted.current)setState(next);};
@@ -31,14 +31,32 @@ export function EmbeddedBrowserPanel({sessionId,revision,visible,onTool}:{sessio
     if(!visible||assistant)revoke();
     return revoke;
   },[visible,assistant,sessionId]);
-  useEffect(()=>{
-    if(!native)return;
-    let disposed=false;
-    const update=()=>command<BrowserState>('embedded_browser_action',{action:'state'}).then(next=>{if(!disposed)apply(next);}).catch(error=>{if(!disposed)setError(String(error));});
-    void update();
-    const timer=setInterval(()=>{if(!document.hidden)void update();},700);
-    return()=>{disposed=true;clearInterval(timer);};
-  },[revision]);
+  useEffect(() => {
+    if (!native || !visible) return;
+    let disposed = false;
+    let frame = 0;
+    let generation = 0;
+    const update = () => {
+      frame = 0;
+      if (disposed || document.hidden) return;
+      const stamp = ++generation;
+      void command<BrowserState>('embedded_browser_action', { action: 'state' })
+        .then(next => { if (!disposed && stamp === generation) apply(next); })
+        .catch(error => { if (!disposed && stamp === generation) setError(String(error)); });
+    };
+    const schedule = () => {
+      if (!disposed && !frame) frame = requestAnimationFrame(update);
+    };
+    const unsubscribe = window.dlowDesktop?.on('browser-changed', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    update();
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      unsubscribe?.();
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [revision, visible]);
   useEffect(()=>{
     const url=active?.url ?? '';
     if(lastUrl.current!==url && !editing.current){lastUrl.current=url;setAddress(url);}
@@ -46,29 +64,15 @@ export function EmbeddedBrowserPanel({sessionId,revision,visible,onTool}:{sessio
   useEffect(()=>{
     editing.current=false;lastUrl.current=active?.url ?? '';setAddress(active?.url ?? '');
   },[state.active]);
-  useEffect(()=>{
-    if(!native)return;
-    const element=surface.current;
-    let frame=0;let disposed=false;
-    let last='';
-    const update=()=>{
-      cancelAnimationFrame(frame);
-      frame=requestAnimationFrame(()=>{
-        const box=element?.getBoundingClientRect();
-        const blocked=!!document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .floating-panel-positioner:not([aria-hidden="true"])');
-        const show=visible && hasPage && !!box && box.width>1 && box.height>1 && !document.hidden && !blocked;
-        const args={visible:show,bounds:show && box?{x:box.x,y:box.y,width:box.width,height:box.height}:null};
-        const serialized=JSON.stringify(args);if(serialized===last)return;last=serialized;
-        layoutQueue.current=layoutQueue.current.then(()=>{if(!disposed)return command('embedded_browser_layout',args);}).catch(error=>{if(!disposed)setError(String(error));});
-      });
-    };
-    const observer=new ResizeObserver(update);if(element)observer.observe(element);
-    const overlays=new MutationObserver(update);overlays.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','aria-hidden','hidden','data-state']});
-    // Position can change without a size change (sidebar, tab and modal transitions).
-    window.addEventListener('resize',update);document.addEventListener('visibilitychange',update);
-    update();
-    return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();overlays.disconnect();window.removeEventListener('resize',update);document.removeEventListener('visibilitychange',update);layoutQueue.current=layoutQueue.current.then(()=>command('embedded_browser_layout',{visible:false})).catch(()=>{});};
-  },[visible,hasPage,state.active,assistant]);
+  useEffect(() => {
+    if (!native || !visible || !hasPage || !surface.current) return;
+    return followNativeSurface(
+      surface.current,
+      args => command('embedded_browser_layout', args),
+      false,
+      error => setError(String(error)),
+    );
+  }, [visible, hasPage, state.active]);
   const action=async(name:string,id?:string)=>{
     setError('');
     try{

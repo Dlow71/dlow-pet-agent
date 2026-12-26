@@ -1,3 +1,4 @@
+import { followNativeSurface } from './native-surface';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowUpRight, ImagePlus, LoaderCircle, RefreshCw } from 'lucide-react';
@@ -124,64 +125,8 @@ export function CanvasWorkspacePanel({
     }
   };
   useEffect(() => {
-    if (!native) return;
-    let frame = 0;
-    let disposed = false;
-    let last = '';
-    let queue = Promise.resolve();
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const rect = surface.current?.getBoundingClientRect();
-        const blocked = !!document.querySelector(
-          'dialog[open], [role="dialog"][aria-modal="true"], .floating-panel-positioner:not([aria-hidden="true"])',
-        );
-        const show =
-          visible &&
-          connected &&
-          signedIn &&
-          !!rect &&
-          rect.width > 1 &&
-          rect.height > 1 &&
-          !document.hidden &&
-          !blocked;
-        const args = {
-          visible: show,
-          theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
-          bounds:
-            show && rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
-        };
-        const key = JSON.stringify(args);
-        if (key === last) return;
-        last = key;
-        queue = queue
-          .then(async () => {
-            if (!disposed) await command('canvas_layout', args);
-          })
-          .catch(() => {});
-      });
-    };
-    const size = new ResizeObserver(update);
-    if (surface.current) size.observe(surface.current);
-    const overlays = new MutationObserver(update);
-    overlays.observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['open', 'hidden', 'aria-hidden', 'class', 'data-state'],
-    });
-    window.addEventListener('resize', update);
-    document.addEventListener('visibilitychange', update);
-    update();
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(frame);
-      size.disconnect();
-      overlays.disconnect();
-      window.removeEventListener('resize', update);
-      document.removeEventListener('visibilitychange', update);
-      void command('canvas_layout', { visible: false }).catch(() => {});
-    };
+    if (!native || !visible || !connected || !signedIn || !surface.current) return;
+    return followNativeSurface(surface.current, args => command('canvas_layout', args), true);
   }, [visible, connected, signedIn]);
   return (
     <section className="canvas-workspace-panel" hidden={!visible}>

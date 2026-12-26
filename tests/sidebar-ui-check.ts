@@ -263,6 +263,11 @@ try {
   await group.getByRole('button', { name: '优化页面视觉与布局', exact: true }).click();
   await group.getByRole('button', { name: 'Archive 调整应用图标为白底', exact: true }).click();
   await page.getByRole('button', { name: /Archived conversations/ }).click();
+  await page.locator('.archive-dialog').waitFor();
+  await page.keyboard.press('Control+n');
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.getByRole('dialog').count(), 1, 'New chat cannot stack over the archive');
+  assert.equal(await page.locator('.session-search input').count(), 0, 'Search cannot take focus behind a dialog');
   await page.getByRole('button', { name: 'Restore 调整应用图标为白底', exact: true }).click();
   await selectedConversation.waitFor();
   assert.equal(state.activeSessionId, 'conversation-1');
@@ -444,8 +449,12 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await page.locator('.sidebar-mobile-toggle').click();
+  await page.keyboard.press('Control+k');
+  await page.waitForFunction(() => document.activeElement?.matches('.session-search input'));
   await page.setViewportSize({ width: 900, height: 420 });
   await page.locator('.session-sidebar-open').waitFor({ state: 'hidden' });
+  assert(await page.locator('.session-search input').evaluate(el => el === document.activeElement),
+    'Docking the sidebar preserves keyboard focus in search');
   assert.ok(
     await rail
       .getByRole('button', { name: '更多工具', exact: true })

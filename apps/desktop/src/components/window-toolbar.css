@@ -262,7 +262,4 @@
   .app-shell.session-sidebar-open .sidebar-mobile-toggle {
     visibility: visible;
   }
-  .workbench-side-panel {
-    inset-block-start: var(--window-toolbar-height);
-  }
 }

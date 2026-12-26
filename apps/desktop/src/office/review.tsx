@@ -31,7 +31,10 @@ type Props = {
   previews: OfficeChange[];
   proposal?: Proposal;
   model: string;
+  connect?: () => void;
   pending: boolean;
+  dirty: boolean;
+  available: boolean;
   capture: (editable: boolean) => void;
   browse: () => void;
   remove: (i: number) => void;
@@ -88,6 +91,7 @@ function Sources({
 }
 
 export function Review({
+  connect,
   previews,
   setManual,
   format,
@@ -95,6 +99,8 @@ export function Review({
   model,
   proposal,
   pending,
+  dirty,
+  available,
   propose,
   defense,
   ask,
@@ -144,10 +150,12 @@ export function Review({
           <FileDiff size={17} />
           {t(manual ? 'Manual revision' : 'Review suggestions')}
         </div>
-        <div className="os-info">
-          {answer.summary}
-          <Sources ids={answer.sources} scope={scope} locate={locate} />
-        </div>
+        {!manual && (
+          <div className="os-info">
+            {answer.summary}
+            <Sources ids={answer.sources} scope={scope} locate={locate} />
+          </div>
+        )}
         {answer.changes.map((c) => {
           const on = selected.includes(c.id);
           return (
@@ -249,8 +257,11 @@ export function Review({
               )}
             </small>
             <div className="os-line">
-              <button disabled={!!rewrite || !feedback.trim()} onClick={() => ask(feedback)}>
-                {t('Request another pass')}
+              <button
+                disabled={!!rewrite || (!connect && !feedback.trim())}
+                onClick={connect ?? (() => ask(feedback))}
+              >
+                {t(connect ? 'Connect a model' : 'Request another pass')}
               </button>
               {proposal.previous && (
                 <button disabled={!!rewrite} onClick={() => propose(proposal.previous)}>
@@ -296,14 +307,16 @@ export function Review({
         <div className="os-heading">
           {t('Manual revision')} · {active.label}
         </div>
-        <p className="os-info">{active.text}</p>
+        <p className="os-info os-original">{active.text}</p>
         <textarea
+          autoFocus
+          aria-label={t('Manual revision')}
           maxLength={12000}
           rows={10}
           value={editing.value}
           onChange={(e) => edit({ ...editing, value: e.target.value })}
         />
-        <div className="os-line">
+        <div className="os-line os-bottom">
           <button
             onClick={() => {
               edit(undefined);
@@ -353,7 +366,7 @@ export function Review({
       </div>
       <div className="os-line">
         <button
-          disabled={pending}
+          disabled={dirty || !available}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => capture(true)}
         >
@@ -361,7 +374,7 @@ export function Review({
           {t('Edit selection')}
         </button>
         <button
-          disabled={pending}
+          disabled={dirty || !available}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => capture(false)}
         >
@@ -373,14 +386,16 @@ export function Review({
         <div className="os-empty">
           <p>
             {t(
-              format === 'docx'
-                ? 'Select a sentence or place the cursor in a paragraph.'
-                : format === 'xlsx'
-                  ? 'Select populated cells in the workbook.'
-                  : 'Select a slide, text box or text range.',
+              dirty
+                ? 'Save changes before selecting'
+                : format === 'docx'
+                  ? 'Select a sentence or place the cursor in a paragraph.'
+                  : format === 'xlsx'
+                    ? 'Select populated cells in the workbook.'
+                    : 'Select a slide, text box or text range.',
             )}
           </p>
-          <button className="os-link" onClick={browse}>
+          <button className="os-link" disabled={dirty} onClick={browse}>
             {t(format === 'docx' ? 'Browse sections and thesis checks' : 'Browse document content')}{' '}
             ↗
           </button>
@@ -422,7 +437,7 @@ export function Review({
         </div>
       )}
       {scope.length > 0 && (
-        <button disabled={pending} onClick={defense}>
+        <button disabled={dirty} onClick={defense}>
           <Presentation size={14} />
           {t('Turn selections into defense slides')}
         </button>
@@ -448,17 +463,25 @@ export function Review({
           'Only the listed passages and instruction go to the selected model. Changes require review.',
         )}
       </small>
-      <div className="os-line">
-        <small title={model}>{model}</small>
+      <div className="os-line os-bottom">
+        {connect ? (
+          <small>{t('Manual edits work offline.')}</small>
+        ) : (
+          <small title={model}>{model}</small>
+        )}
         {pending ? (
           <button onClick={cancel}>
             <LoaderCircle size={14} className="spin" />
             {t('Stop')}
           </button>
+        ) : connect ? (
+          <button className="os-primary os-connect" onClick={connect}>
+            {t('Connect a model')}
+          </button>
         ) : (
           <button
             className="os-primary"
-            disabled={!scope.length || !prompt.trim()}
+            disabled={dirty || !scope.length || !prompt.trim()}
             onClick={() => ask(prompt)}
           >
             <Send size={14} />
