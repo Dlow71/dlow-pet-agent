@@ -882,9 +882,9 @@ try {
     },
   ];
   state.activeSessionId = id;
-  await page.goto((await service.open()).replace('index.html', 'index.html'), {
-    waitUntil: 'networkidle',
-  });
+  // A different URL fragment alone can leave the previous document and its
+  // selected session alive. Reload so the renderer reads the new host snapshot.
+  await page.reload({ waitUntil: 'networkidle' });
   const markdown = page.locator('.desktop-chat-markdown');
   await markdown.getByRole('heading', { name: '我目前能做什么', exact: true }).waitFor();
   assert.equal(await markdown.locator('strong').innerText(), '读取代码');
@@ -1518,7 +1518,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.setViewportSize({ width: 1380, height: 950 });
   // Check the web client after a reload: grouping comes from the saved host snapshot.
-  await page.goto(await service.open(), { waitUntil: 'networkidle' });
+  await page.reload({ waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: '我目前能做什么', exact: true }).waitFor();
   assert.equal(
     await page.locator(`[data-workspace-id="${projectId}"] .project-conversation`).count(),
