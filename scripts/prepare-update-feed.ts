@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { packageStorage } from './build-storage';
 import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
@@ -270,8 +271,8 @@ if (import.meta.main) {
       tag: { type: 'string' },
       'download-base-url': { type: 'string' },
       version: { type: 'string' },
-      'release-dir': { type: 'string', default: 'apps/desktop/release' },
-      'output-dir': { type: 'string', default: '.local/update-feed' },
+      'release-dir': { type: 'string' },
+      'output-dir': { type: 'string' },
       'notes-file': { type: 'string' },
       notes: { type: 'string' },
       platform: { type: 'string', default: 'all' },
@@ -303,9 +304,12 @@ if (import.meta.main) {
     throw new Error('--platform must be win, mac, or all');
   }
 
+  const storage = values['release-dir'] && values['output-dir']
+    ? undefined
+    : packageStorage(resolve(import.meta.dir, '..'));
   const result = await prepareUpdateFeed({
-    releaseDir: values['release-dir']!,
-    outputDir: values['output-dir']!,
+    releaseDir: values['release-dir'] ?? storage?.output(true, false) ?? 'apps/desktop/release',
+    outputDir: values['output-dir'] ?? storage?.feed ?? '.local/update-feed',
     downloadBaseUrl,
     version,
     notes,

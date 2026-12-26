@@ -19,6 +19,8 @@ test('a build disk isolates platform caches, preview builds and releases without
     const win = buildStorage(disk, 'win32', 'x64')!;
     expect(mac.staging).toBe(join(disk, 'darwin-arm64', 'staging'));
     expect(mac.browser).not.toBe(win.browser);
+    expect(mac.setup).toBe(join(disk, 'darwin-arm64', 'setup'));
+    expect(win.feed).toBe(join(disk, 'win32-x64', 'update-feed'));
     expect(
       new Set([mac.output(true, false), mac.output(false, false), mac.output(false, true)]).size,
     ).toBe(3);

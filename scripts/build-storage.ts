@@ -20,6 +20,8 @@ export function buildStorage(
     temp: join(base, 'tmp'),
     browser: join(base, 'browser-cache'),
     staging: join(base, 'staging'),
+    setup: join(base, 'setup'),
+    feed: join(base, 'update-feed'),
     output: (release: boolean, lite: boolean) =>
       join(base, release ? 'release' : lite ? 'preview-lite' : 'preview'),
   };

@@ -72,7 +72,7 @@ bun scripts/test-mac-setup.ts ".local/lite/Waven Preview-0.5.0-mac-arm64.dmg"
 
 ### 生成在线安装器
 
-`bun run setup:build <完整安装包路径> <HTTPS版本目录> [输出目录]` 读取可信的最终离线安装包，把不可变的文件地址、长度和 SHA-256 编入启动器。启动器单独分发，默认写在 `.local/setup`。已有安装器、更新 YAML、ZIP、blockmap 和卸载逻辑继续使用原流程。不要把在线启动器作为自动更新载荷。源安装包一旦改动或重新签名，必须重新生成启动器。
+`bun run setup:build <完整安装包路径> <HTTPS版本目录> [输出目录]` 读取可信的最终离线安装包，把不可变的文件地址、长度和 SHA-256 编入启动器。启动器单独分发。设置 `WAVEN_BUILD_ROOT` 或 `.local/waven-package-root` 后，默认写入打包盘的平台目录下的 `setup`。未配置时写入 `.local/setup`，手动指定输出目录优先。已有安装器、更新 YAML、ZIP、blockmap 和卸载逻辑继续使用原流程。不要把在线启动器作为自动更新载荷。源安装包一旦改动或重新签名，必须重新生成启动器。
 
 - Windows x64 小安装器默认显示下载进度，校验文件长度和 SHA-256 后启动 NSIS 向导。命令行参数会传给完整安装包，例如 `Waven-Setup-0.6.2-win-x64.exe /S /currentuser /D=D:\Apps\Waven`。`/S` 关闭小安装器的交互提示，仍会下载和校验，启动安装程序后返回其退出码。`/D=` 使用绝对目录并放在最后，含空格的目录也可以作为一个参数传入。临时磁盘放不下完整安装包时，小安装器会在下载前提示，静默模式返回 112。
   - 参数透传版已交叉编译，尚未在 Windows 实机验证。已有的小安装器需要重新构建才能支持这些参数。

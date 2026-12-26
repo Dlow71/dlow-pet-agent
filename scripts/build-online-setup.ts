@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { packageStorage } from './build-storage';
 import { createReadStream } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
@@ -143,13 +144,14 @@ export async function buildOnline(file: string, base: string, dir: string, local
   }
 }
 if (import.meta.main) {
-  const [file, base, out = '.local/setup'] = process.argv.slice(2);
+  const [file, base, out] = process.argv.slice(2);
   if (!file || !base)
     throw Error(
       'Usage: bun run setup:build <offline-installer> <https-release-directory> [output-dir]',
     );
+  const storage = out === undefined ? packageStorage(resolve(import.meta.dir, '..')) : undefined;
   console.log(
     'Local build only. Apply distribution signing before publishing.',
-    await buildOnline(resolve(file), base, resolve(out)),
+    await buildOnline(resolve(file), base, resolve(out ?? storage?.setup ?? '.local/setup')),
   );
 }

@@ -142,7 +142,7 @@ mkdir -p /Volumes/Mac/WavenBuild
 WAVEN_BUILD_ROOT=/Volumes/Mac/WavenBuild bun run desktop:preview
 ```
 
-如果希望本工作树记住位置，可在 `.local/waven-package-root` 文件中保存单行绝对路径。这个文件不提交到 Git。原生打包时如果指定的外盘不在，会停止打包。普通开发构建也会优先复用已挂载盘上的浏览器缓存。拔盘后可直接使用项目内已准备好的配套浏览器，首次开发若没有可用副本才按默认路径下载。显式设置 `WAVEN_BUILD_ROOT` 优先，设为空字符串可临时使用本机默认路径。可用 `--output-dir` 和 `--staging-dir` 单独覆盖输出目录和依赖目录。普通 `bun run build` 也可以用 `WAVEN_BUILD_ROOT` 指定浏览器缓存。项目内的编译结果和应用运行资源仍用于本机开发，用户数据目录不变。
+如果希望本工作树记住位置，可在 `.local/waven-package-root` 文件中保存单行绝对路径。这个文件不提交到 Git。原生打包时如果指定的外盘不在，会停止打包。普通开发构建也会优先复用已挂载盘上的浏览器缓存。拔盘后可直接使用项目内已准备好的配套浏览器，首次开发若没有可用副本才按默认路径下载。显式设置 `WAVEN_BUILD_ROOT` 优先，设为空字符串可临时使用本机默认路径。可用 `--output-dir` 和 `--staging-dir` 单独覆盖输出目录和依赖目录。在线安装器、更新清单、独立运行时验收的临时副本也会优先使用配置的打包目录，指定的输入或输出参数优先。项目内的编译结果和应用运行资源仍用于本机开发，用户数据目录不变。
 
 ### Windows 打包与安装包分发
 
@@ -150,7 +150,7 @@ WAVEN_BUILD_ROOT=/Volumes/Mac/WavenBuild bun run desktop:preview
 - 在 [Package Windows desktop](https://github.com/Dlow71/dlow-pet-agent/actions/workflows/windows-package.yml) 中选择 **Run workflow**，默认从所选分支构建 Windows x64 正式包。推送到 `codex/release-build/**` 也会生成正式包。下载 `waven-offline-win-x64` 可取得未签名的安装包和对应的 `.blockmap`。
 - 若只需要隔离预览包，手动运行时勾选 **Build a preview instead of the release installer**，下载 `electron-preview-windows-x64`。两种产物均保留 14 天。打包流程不会运行 Windows 自动测试，也不会自动上传到 CNB。
 - 源码仓库保留安装器源码和构建脚本。正式离线包、ZIP 和对应的 `.blockmap` 作为 [CNB Release](https://cnb.cool/dlowapi/waven/-/releases) 附件分发。验证公开下载及摘要后再更新服务器上的 `electron.yml`（Windows）或 `electron-mac.yml`（macOS）。推送源码不会更新线上安装包或清单。
-- [在线安装器](docs/waven-browser-pilot.md#生成在线安装器) 是可选的小型下载程序。用 `bun run setup:build <最终离线包> <HTTPS版本目录>` 构建到 `.local/setup/`，单独分发。它固定下载地址、字节数及 SHA-256。完整包有任何变化都要重新生成安装器。保留完整离线包作为备用下载和更新载荷。
+- [在线安装器](docs/waven-browser-pilot.md#生成在线安装器) 是可选的小型下载程序。用 `bun run setup:build <最终离线包> <HTTPS版本目录>` 生成到打包目录下的 `setup`（未配置时用 `.local/setup/`），单独分发。它固定下载地址、字节数及 SHA-256。完整包有任何变化都要重新生成安装器。保留完整离线包作为备用下载和更新载荷。
 
 `bun run desktop:build` 默认构建隔离预览版。使用 `--release` 时会使用正式名称和数据目录，包括 `desktop:release:unsigned`。签名、公证、清单准备和线上验收见 [发布手册](docs/waven-release-runbook.md) 与 [0.6.0 本地发布检查](docs/waven-release-060.md)。
 

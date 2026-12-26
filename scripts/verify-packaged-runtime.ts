@@ -2,14 +2,16 @@ import { resolve, join } from 'node:path';
 import { mkdtemp, cp, readFile, rm } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { packageStorage } from './build-storage';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { nativeFixture } from '../tests/helpers/native-fixture';
 
 // Copy the shipped Runtime outside the repository so missing dependencies cannot
 // resolve accidentally from the developer's node_modules.
-const source = resolve(process.argv[2] ?? 'apps/desktop/release/win-unpacked/resources/runtime');
-const isolated = await mkdtemp(join(tmpdir(), 'dlow-m5-packaged-runtime-'));
+const storage = packageStorage(resolve(import.meta.dir, '..'));
+const source = resolve(process.argv[2] ?? join(storage?.output(true, false) ?? 'apps/desktop/release', 'win-unpacked/resources/runtime'));
+const isolated = await mkdtemp(join(storage?.temp ?? tmpdir(), 'dlow-m5-packaged-runtime-'));
 try {
   const resources = join(isolated, 'runtime');
   await cp(source, resources, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
