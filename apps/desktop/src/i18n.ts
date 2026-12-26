@@ -1,3 +1,4 @@
+import { officeChinese } from './office/translations';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { modelUiChinese } from './model-ui-translations';
@@ -48,6 +49,7 @@ const zh: Record<string, string> = {
   'Team mode': '团队模式',
   'Sleep agent': '睡眠代理',
   'No matching plugins. Try another search or category.': '没有找到匹配的插件，试试其他关键词或类别。',
+  ...officeChinese,
   ...modelUiChinese,
   ...platformUiChinese,
   'Sign in to connect your available models automatically. Local features stay available without an account.': '登录后自动接入账号可用模型，无需手动填写密钥。无需账号也可使用本地功能。',

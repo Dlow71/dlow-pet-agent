@@ -1218,3 +1218,207 @@ test('pinned Pi and the desktop host run the same failing test, two edits and su
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+test('Office projects isolate assets, preserve originals and history, and refuse conflicting saves', async () => {
+  const root = directory(),
+    project = join(root, 'project');
+  mkdirSync(project);
+  const destination = join(project, 'copy.pptx');
+  const host = new Host(
+    root,
+    resources,
+    'test',
+    { ...native, savePath: async () => destination },
+    new Credentials(root, secrets().store),
+  );
+  try {
+    const workspace = host.store.registerWorkspace(project, 'Project');
+    const sessionId = host.store.beginDraft(workspace.id);
+    const source = { workspaceId: workspace.id, path: 'deck.pptx' };
+    const call = (action: string, data = {}) =>
+      host.command('office_action', { sessionId, source, action, ...data });
+    const generate = (title: string) =>
+      call('defense', {
+        slides: [
+          { title, takeaway: 'Finding', points: ['Observation'], notes: 'Sources', sources: [1] },
+        ],
+        labels: ['paper.docx ¶ 3'],
+      });
+    const a = await generate('Original'),
+      b = await generate('Revision');
+    const original = await call('open', { source: { assetId: a.id } });
+    const revision = await call('open', { source: { assetId: b.id } });
+    const file = join(project, source.path);
+    writeFileSync(file, original.bytes);
+    const { base } = await call('open');
+    assert.equal(base, original.base);
+    const before = await call('note', { workspaceId: workspace.id });
+    const saveNote = () =>
+      call('save_note', {
+        workspaceId: workspace.id,
+        revision: before.revision,
+        note: 'A project note',
+      });
+    await saveNote();
+    await assert.rejects(saveNote(), /Note changed/);
+    await assert.rejects(call('open', { source: { ...source, path: '../deck.pptx' } }));
+    await assert.rejects(call('open', { source: { ...source, workspaceId: uuid() } }));
+    const payload = { bytes: revision.bytes, base, head: null, kind: 'manual' };
+    const history = await call('checkpoint', payload);
+    await assert.rejects(call('checkpoint', payload), /Version changed/);
+    assert.deepEqual(readFileSync(file), original.bytes);
+    const head = history[0].id;
+    assert.deepEqual(Buffer.from(await call('history', { version: head })), revision.bytes);
+    await assert.rejects(call('history', { source: { assetId: a.id }, version: head }));
+    writeFileSync(file, 'externally changed');
+    await assert.rejects(call('replace', { ...payload, head }), /changed on disk/);
+    assert.equal(readFileSync(file, 'utf8'), 'externally changed');
+    assert.equal(await call('export', payload), true);
+    assert.deepEqual(readFileSync(destination), revision.bytes);
+    await assert.rejects(call('export', payload), /new file name/);
+    writeFileSync(file, original.bytes);
+    const updated = await call('replace', { ...payload, head });
+    assert.equal(updated.base, revision.base);
+    assert.deepEqual(readFileSync(file), revision.bytes);
+    assert.deepEqual(
+      Buffer.from(await call('history', { version: updated.versions[0].id })),
+      original.bytes,
+    );
+    await assert.rejects(call('replace', { ...payload, source: { assetId: a.id } }), /immutable/);
+    // A draft survives opening the disk version in a fresh editing session.
+    const firstDraft = await call('checkpoint', {
+      ...payload,
+      base: updated.base,
+      head: updated.versions[0].id,
+      kind: 'draft',
+    });
+    let current = await call('checkpoint', {
+      ...payload,
+      base: updated.base,
+      head: firstDraft[0].id,
+      kind: 'draft',
+      preserveDraft: true,
+    });
+    assert.equal(current[1].kind, 'manual');
+    for (let i = 0; i < 12; i++) {
+      current = await call('checkpoint', { ...payload, base: updated.base, head: current[0].id });
+    }
+    assert.equal(current.filter((v: any) => v.kind === 'manual').length, 10);
+    assert.equal(current.filter((v: any) => v.kind === 'original').length, 1);
+    assert.equal(current.filter((v: any) => v.kind === 'draft').length, 0);
+    host.store.materialize(sessionId);
+    const other = host.store.beginDraft(workspace.id);
+    await assert.rejects(call('open'), /Conversation changed/);
+    assert.equal(
+      (await call('note', { sessionId: other, workspaceId: workspace.id })).note,
+      'A project note',
+    );
+    await assert.rejects(
+      call('open', { sessionId: other, source: { assetId: a.id } }),
+      /unavailable/,
+    );
+    host.store.removeWorkspace(workspace.id);
+    assert.equal(host.store.one('SELECT count(*) AS count FROM office_versions')!.count, 0);
+    assert.equal(host.store.get('office-note:' + workspace.id), undefined);
+  } finally {
+    host.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test('Office review uses the real Pi transport with an isolated loopback fixture, no tools and no transcript', async () => {
+  const root = directory(),
+    host = new Host(root, resources, 'test', native, new Credentials(root, secrets().store));
+  const requests: any[] = [];
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const part of req) body += part;
+    requests.push(JSON.parse(body));
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const change = {
+      id: requests.length,
+      before: 'Sample',
+      after: 'Edited sample',
+      reason: 'Fixture change',
+      sources: [2],
+    };
+    if (requests.length === 4) {
+      res.flushHeaders();
+      return;
+    }
+    const answer =
+      requests.length === 3
+        ? {
+            slides: [
+              {
+                title: 'Slide',
+                takeaway: 'A result',
+                points: ['Point'],
+                sources: [2],
+                notes: 'Note',
+              },
+            ],
+          }
+        : { summary: 'Fixture', changes: [change], sources: [1, 2] };
+    chunk(res, { role: 'assistant', content: JSON.stringify(answer) });
+    chunk(res, {}, 'stop');
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const baseUrl = 'http://127.0.0.1:' + (server.address() as any).port + '/v1';
+    const initial = host.settings.get();
+    const group = {
+      ...initial.modelProviders![0],
+      api: 'openai-completions' as const,
+      baseUrl,
+      models: [{ id: 'fixture-model' }],
+    };
+    await host.settings.save(
+      {
+        ...initial,
+        modelProviders: [group],
+        provider: { ...initial.provider, baseUrl, api: group.api, model: 'fixture-model' },
+      },
+      'OFFICE_FIXTURE_ONLY',
+    );
+    const sessionId = host.snapshot().activeSessionId;
+    const review = (defense = false, id = uuid()) =>
+      host.command('office_action', {
+        sessionId,
+        action: 'review',
+        id,
+        input: {
+          defense,
+          instruction: 'Polish',
+          language: 'en',
+          format: 'docx',
+          passages: [
+            { label: '¶ 1', editable: true, text: 'Sample', key: 'not-for-model' },
+            { label: 'Sheet1!A1', editable: false, text: 'Sample' },
+          ],
+        },
+      });
+    const first = await review();
+    assert.equal(first.changes[0].after, 'Edited sample');
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].tools?.length ?? 0, 0);
+    assert(!JSON.stringify(requests).includes('not-for-model'));
+    assert(!JSON.stringify(requests).includes('OFFICE_FIXTURE_ONLY'));
+    await assert.rejects(review(), /Invalid review data/);
+    assert.deepEqual((await review(true))[0].sources, [2]);
+    const requestId = uuid();
+    const stopped = assert.rejects(review(false, requestId));
+    await until(() => requests.length === 4);
+    assert(host.busy());
+    await host.command('office_action', { sessionId, action: 'cancel', id: requestId });
+    await stopped;
+    assert.equal(host.store.document(sessionId), null);
+    assert(!host.busy());
+  } finally {
+    host.close();
+    server.closeAllConnections();
+    await new Promise<void>((done) => server.close(() => done()));
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

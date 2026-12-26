@@ -19,6 +19,19 @@
       "name": "@dlow-pet/desktop",
       "version": "0.6.3",
       "dependencies": {
+        "@betteroffice/docx": "0.7.1",
+        "@betteroffice/docx-i18n": "0.7.1",
+        "@betteroffice/docx-react": "0.7.1",
+        "@betteroffice/fonts": "0.6.0",
+        "@betteroffice/fonts-cjk": "0.6.0",
+        "@betteroffice/fonts-intl": "0.6.0",
+        "@betteroffice/fonts-latin": "0.6.0",
+        "@betteroffice/pptx": "0.7.1",
+        "@betteroffice/pptx-i18n": "0.7.1",
+        "@betteroffice/pptx-react": "0.7.1",
+        "@betteroffice/xlsx": "0.7.1",
+        "@betteroffice/xlsx-i18n": "0.7.1",
+        "@betteroffice/xlsx-react": "0.7.1",
         "@dlow-pet/contracts": "workspace:*",
         "@dlow-pet/pet-renderer": "workspace:*",
         "@dlow-pet/pi-web-ui": "workspace:*",
@@ -30,7 +43,9 @@
         "@napi-rs/keyring": "2.1.2",
         "@xterm/xterm": "^6.0.0",
         "electron-updater": "6.8.10",
+        "fflate": "^0.8.3",
         "i18next": "^25.8.0",
+        "image-size": "1.2.1",
         "katex": "^0.19.1",
         "koffi": "2.15.2",
         "lucide-react": "^0.577.0",
@@ -48,6 +63,7 @@
         "remark-frontmatter": "^5.0.0",
         "remark-gfm": "^4.0.1",
         "remark-math": "^6.0.0",
+        "unpdf": "3.1.0",
       },
       "devDependencies": {
         "@tailwindcss/vite": "^4.3.5",
@@ -218,6 +234,32 @@
     "@babel/traverse": ["@babel/traverse@7.29.15", "https://registry.npmmirror.com/@babel/traverse/-/traverse-7.29.15.tgz", { "dependencies": { "@babel/code-frame": "^7.29.7", "@babel/generator": "^7.29.15", "@babel/helper-globals": "^7.29.7", "@babel/parser": "^7.29.15", "@babel/template": "^7.29.7", "@babel/types": "^7.29.15", "debug": "^4.3.1" } }, "sha512-ZfawBo2i8vvt+BTt37dWDKBPjUfm/H+bw+ltwsCRhW7gPtyNVwUXuNo54eO2Xo+P4VXpalPFfFISbBTRKC8SOQ=="],
 
     "@babel/types": ["@babel/types@7.29.15", "https://registry.npmmirror.com/@babel/types/-/types-7.29.15.tgz", { "dependencies": { "@babel/helper-string-parser": "^7.29.15", "@babel/helper-validator-identifier": "^7.29.7" } }, "sha512-/XKpKDakL//LZ66bq1XsZOswuqeI5MZqPLDu18o3XdkU1fNJ7bdPtzgnc4ZNS+bBGHV0FJG8jjb8SwcC3nNVQQ=="],
+
+    "@betteroffice/docx": ["@betteroffice/docx@0.7.1", "https://registry.npmmirror.com/@betteroffice/docx/-/docx-0.7.1.tgz", { "dependencies": { "@betteroffice/fonts": "^0.6.0" } }, "sha512-FudlzEIaxTW/4o21+sN7x9t89m1G/yiNzr8Q6SGzI/4sSOwOFxC+/KlpGiMzAzxV0gCsEn1eN7dOFEpmMiE2BA=="],
+
+    "@betteroffice/docx-i18n": ["@betteroffice/docx-i18n@0.7.1", "https://registry.npmmirror.com/@betteroffice/docx-i18n/-/docx-i18n-0.7.1.tgz", {}, "sha512-12pc1+KJBxbMovp5UJoiwhCusNOPHUC2l8u5wndkw2Cfx7XRByBGlV8tfmRKI07i80870uqXRkWzVQzRNSKBbg=="],
+
+    "@betteroffice/docx-react": ["@betteroffice/docx-react@0.7.1", "https://registry.npmmirror.com/@betteroffice/docx-react/-/docx-react-0.7.1.tgz", { "dependencies": { "@betteroffice/docx": "0.7.1", "@betteroffice/docx-i18n": "0.7.1", "@betteroffice/fonts": "^0.6.0", "@radix-ui/react-select": "^2.2.6", "clsx": "^2.1.0", "sonner": "^2.0.7" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" }, "optionalPeers": ["react", "react-dom"] }, "sha512-w1wrox0dFMrUmJRM91yxraAXRwLB3iJy1kVSZFJtCQOMd9GFqUBXNPeFOSQLPyaTc2/h0eqEhRhnDjaoX8ylDA=="],
+
+    "@betteroffice/fonts": ["@betteroffice/fonts@0.6.0", "https://registry.npmmirror.com/@betteroffice/fonts/-/fonts-0.6.0.tgz", { "dependencies": { "@betteroffice/fonts-latin": "0.6.0" }, "peerDependencies": { "@betteroffice/fonts-cjk": "^0", "@betteroffice/fonts-intl": "^0" }, "optionalPeers": ["@betteroffice/fonts-cjk", "@betteroffice/fonts-intl"] }, "sha512-BhSo1j8uvR8P8BRhzUVA6mdZVT0YlKeX1dgAvHlH9+5J26QEq/zQJcb3p1RdXY5MNO2edx5RBGK7WIxa3k5P5Q=="],
+
+    "@betteroffice/fonts-cjk": ["@betteroffice/fonts-cjk@0.6.0", "https://registry.npmmirror.com/@betteroffice/fonts-cjk/-/fonts-cjk-0.6.0.tgz", {}, "sha512-2yRb2rW5KgCA76FLVoBTgna+VRJ42vVZXrBca9pICDFm4cm9kUZw/isP90hUyIi4lOAC/AvEzXRKsH+WqEsnkw=="],
+
+    "@betteroffice/fonts-intl": ["@betteroffice/fonts-intl@0.6.0", "https://registry.npmmirror.com/@betteroffice/fonts-intl/-/fonts-intl-0.6.0.tgz", {}, "sha512-ukqgpgOxTCvFlZ3hhSiu1Rqjmx8OuHk7X7Z7iCRlBunGfUNeShvLsyq2jkG4nrh0OcYSpA3oqblg2COJLts4cQ=="],
+
+    "@betteroffice/fonts-latin": ["@betteroffice/fonts-latin@0.6.0", "https://registry.npmmirror.com/@betteroffice/fonts-latin/-/fonts-latin-0.6.0.tgz", {}, "sha512-UYjd2sZ7ntJLgkD8TPOxjZlzckBImEzl7gHzat+sbOpzveVVSrPyTCM5y9FUGYunQRqcrapdHHWMdHOh3DJcMg=="],
+
+    "@betteroffice/pptx": ["@betteroffice/pptx@0.7.1", "https://registry.npmmirror.com/@betteroffice/pptx/-/pptx-0.7.1.tgz", { "dependencies": { "@betteroffice/fonts": "^0.6.0" } }, "sha512-URWRz8+dL4GeuaRkCDX9ptbrZkChP/qFS6X/QjWCxFruA/Xz0eRMuO+/MPltg9Ey2vkqKL5ikN2LaMOb6t9XiQ=="],
+
+    "@betteroffice/pptx-i18n": ["@betteroffice/pptx-i18n@0.7.1", "https://registry.npmmirror.com/@betteroffice/pptx-i18n/-/pptx-i18n-0.7.1.tgz", {}, "sha512-yK40/Gi3Q8iEMS+RBTtAy3nEBEJeRqi8zcL1+scJKZErjsFx4MuwGUw93VTtXWCcEvGcT7FsFPRjn5U8g+dVkA=="],
+
+    "@betteroffice/pptx-react": ["@betteroffice/pptx-react@0.7.1", "https://registry.npmmirror.com/@betteroffice/pptx-react/-/pptx-react-0.7.1.tgz", { "dependencies": { "@betteroffice/fonts": "^0.6.0", "@betteroffice/pptx": "0.7.1", "@betteroffice/pptx-i18n": "0.7.1" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-Eb54acE5YJkXFRxrrUVM4DwaIx3LPGDaRuVkTau5EiMR/Q+5IyW3NVko8O6+b184QtjXCvfNySQU/EzfBS4wOw=="],
+
+    "@betteroffice/xlsx": ["@betteroffice/xlsx@0.7.1", "https://registry.npmmirror.com/@betteroffice/xlsx/-/xlsx-0.7.1.tgz", { "dependencies": { "@betteroffice/fonts": "^0.6.0" } }, "sha512-S2L6JoYQJ1o6vX0ubgM/a2SDMNwj2FKZ9wiH0VFfkzM948ybiJBQ1zyA2aQaVJ86dPtBMf1vIqAZ+VZZFSQhyQ=="],
+
+    "@betteroffice/xlsx-i18n": ["@betteroffice/xlsx-i18n@0.7.1", "https://registry.npmmirror.com/@betteroffice/xlsx-i18n/-/xlsx-i18n-0.7.1.tgz", {}, "sha512-mV2ENU15u5mcROIfNRh7gjWcM7d88sRNsAnm+hE6XZjHZtzSsytuTSrw+2f3AbQTXRKxVUSAZlZfRYOOqev9aQ=="],
+
+    "@betteroffice/xlsx-react": ["@betteroffice/xlsx-react@0.7.1", "https://registry.npmmirror.com/@betteroffice/xlsx-react/-/xlsx-react-0.7.1.tgz", { "dependencies": { "@betteroffice/fonts": "^0.6.0", "@betteroffice/xlsx": "0.7.1", "@betteroffice/xlsx-i18n": "0.7.1" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-HPPuFKsTZ0+oPdUoidjw7XXH56LX5BubefPp2gs/wV/Pq+USXT0zcO2zIKRExeaq34mV2cusSZaR53GCdq9gJA=="],
 
     "@braintree/sanitize-url": ["@braintree/sanitize-url@7.1.2", "https://registry.npmmirror.com/@braintree/sanitize-url/-/sanitize-url-7.1.2.tgz", {}, "sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA=="],
 
@@ -430,6 +472,50 @@
     "@protobufjs/pool": ["@protobufjs/pool@1.1.0", "https://registry.npmmirror.com/@protobufjs/pool/-/pool-1.1.0.tgz", {}, "sha512-0kELaGSIDBKvcgS4zkjz1PeddatrjYcmMWOlAuAPwAeccUrPHdUqo/J6LiymHHEiJT5NrF1UVwxY14f+fy4WQw=="],
 
     "@protobufjs/utf8": ["@protobufjs/utf8@1.1.2", "https://registry.npmmirror.com/@protobufjs/utf8/-/utf8-1.1.2.tgz", {}, "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug=="],
+
+    "@radix-ui/react-arrow": ["@radix-ui/react-arrow@1.1.22", "https://registry.npmmirror.com/@radix-ui/react-arrow/-/react-arrow-1.1.22.tgz", { "dependencies": { "@radix-ui/react-primitive": "2.2.5" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-YFVcWyatPaH8nstX34f1abctR50PTPEAkp25D4qQg7zlzJ4+yddqGQEgYyy4/EztYUdiSHmDRWEXpMHGkkQtuA=="],
+
+    "@radix-ui/react-collection": ["@radix-ui/react-collection@1.2.5", "https://registry.npmmirror.com/@radix-ui/react-collection/-/react-collection-1.2.5.tgz", { "dependencies": { "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/react-context": "1.3.2", "@radix-ui/react-primitive": "2.2.5", "@radix-ui/react-slot": "1.5.5", "@radix-ui/react-use-layout-effect": "1.1.7" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-3GYoc+4U5NENwUC/e1YS8dIzJJk1mepW+h29v5Ali5WXPZi6lkI4WUZYV5gh4uAE7O9m+ytn1lwtSIF8g0HYBA=="],
+
+    "@radix-ui/react-compose-refs": ["@radix-ui/react-compose-refs@1.1.7", "https://registry.npmmirror.com/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.7.tgz", { "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-e6g9aoeXgkZmhXjQAgEYEfZp9Pn7xu/RquJI2SkR+QvAZy6rMP2zUcZJOXcmzAL2/arwQrx69L+3KfkJsqNG7Q=="],
+
+    "@radix-ui/react-context": ["@radix-ui/react-context@1.3.2", "https://registry.npmmirror.com/@radix-ui/react-context/-/react-context-1.3.2.tgz", { "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-phE60tbercHmwN6uy8iREpTCVcIRJc3eihj3NlwbVPOL4cdO0zWlgAu5Cl9trFz2lmRhXGW2ar1IPyvkNc832w=="],
+
+    "@radix-ui/react-direction": ["@radix-ui/react-direction@1.2.2", "https://registry.npmmirror.com/@radix-ui/react-direction/-/react-direction-1.2.2.tgz", { "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-dNiNHNfvt2T3yr5qONBNi2a9KBuYohbW3ReM8F10VnOYhl4mDFa2qWuUUWI70ebr4yevCTaB+787GCxd+Sb0WA=="],
+
+    "@radix-ui/react-dismissable-layer": ["@radix-ui/react-dismissable-layer@1.3.0", "https://registry.npmmirror.com/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.3.0.tgz", { "dependencies": { "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/react-context": "1.3.2", "@radix-ui/react-primitive": "2.2.5", "@radix-ui/react-use-callback-ref": "1.1.8", "@radix-ui/react-use-effect-event": "0.0.8", "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-SnSL6n4hjbXiA7Vq6O71Yrk7Eux+mS3MMhugfw4ZOz5zsNJJEobmYOffLRUeVYBCL8M8QzuEnt3mUKST9n8Prw=="],
+
+    "@radix-ui/react-focus-guards": ["@radix-ui/react-focus-guards@1.2.3", "https://registry.npmmirror.com/@radix-ui/react-focus-guards/-/react-focus-guards-1.2.3.tgz", { "dependencies": { "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-ebLnOJzQHZK90NIffwZN1qKnMIhPhfo+Rdkz+JuBUrUrOh70DOWc+QikaZP038fTvClU8ONUGypB8GVGXyb8Bw=="],
+
+    "@radix-ui/react-focus-scope": ["@radix-ui/react-focus-scope@1.4.0", "https://registry.npmmirror.com/@radix-ui/react-focus-scope/-/react-focus-scope-1.4.0.tgz", { "dependencies": { "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/react-primitive": "2.2.5", "@radix-ui/react-use-callback-ref": "1.1.8", "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-kWEkXX+PHK6mhQhanOU2rQybMfxQFui2kuw08ywLy6QMNyo1csgNO92Mx+5azBfH2uG1rEYmXztPUVrdDmkzsg=="],
+
+    "@radix-ui/react-id": ["@radix-ui/react-id@1.1.8", "https://registry.npmmirror.com/@radix-ui/react-id/-/react-id-1.1.8.tgz", { "dependencies": { "@radix-ui/react-use-layout-effect": "1.1.7" }, "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-IXmKHCX01hFv9Bm+dwH6RDqfga9w9W16x4G30jdrxLLJxtE0vVktmXoYekBihtJiDB/vHMv43C6FeIumr+dj+A=="],
+
+    "@radix-ui/react-popper": ["@radix-ui/react-popper@1.5.2", "https://registry.npmmirror.com/@radix-ui/react-popper/-/react-popper-1.5.2.tgz", { "dependencies": { "@floating-ui/react-dom": "^2.0.0", "@radix-ui/react-arrow": "1.1.22", "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/react-context": "1.3.2", "@radix-ui/react-primitive": "2.2.5", "@radix-ui/react-use-callback-ref": "1.1.8", "@radix-ui/react-use-layout-effect": "1.1.7", "@radix-ui/react-use-size": "1.1.9", "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-zu+Of6DPTQMkMwLdLrYU3soFBncZuoCFi+G2YaBv4wMqWjqeULsRdpXxOAfPO81Q/3S6XkflrAk3g8oZI7Wrbw=="],
+
+    "@radix-ui/react-portal": ["@radix-ui/react-portal@1.3.2", "https://registry.npmmirror.com/@radix-ui/react-portal/-/react-portal-1.3.2.tgz", { "dependencies": { "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/react-primitive": "2.2.5", "@radix-ui/react-use-layout-effect": "1.1.7", "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-hHX+jKP9hcmOihuRDuU0be7JQkEOG0vXKx/hRRN5IAxw1s2ZygZ+q3UY2O5wJzM7nOS+lLnfZzG4Uu0dzZoEiw=="],
+
+    "@radix-ui/react-presence": ["@radix-ui/react-presence@1.1.16", "https://registry.npmmirror.com/@radix-ui/react-presence/-/react-presence-1.1.16.tgz", { "dependencies": { "@radix-ui/react-use-layout-effect": "1.1.7", "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-ixGk9dpBeEeF0hYBqGG/fKKfasX8ue28lAuhDfH3wO3kI8j6aIImMu/dxDU6sZ6ab47fCOamHSV0DA9AEYHcFg=="],
+
+    "@radix-ui/react-primitive": ["@radix-ui/react-primitive@2.2.5", "https://registry.npmmirror.com/@radix-ui/react-primitive/-/react-primitive-2.2.5.tgz", { "dependencies": { "@radix-ui/react-slot": "1.5.5" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-Emnwmevqx6qqxHxoabkHHvTWYIP8y+miR8JcNid49jWgK9j3ZaRWNT4Dq4gvzG2r8bnavckcSei9zemyBoMvFQ=="],
+
+    "@radix-ui/react-select": ["@radix-ui/react-select@2.5.2", "https://registry.npmmirror.com/@radix-ui/react-select/-/react-select-2.5.2.tgz", { "dependencies": { "@radix-ui/react-collection": "1.2.5", "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/react-context": "1.3.2", "@radix-ui/react-direction": "1.2.2", "@radix-ui/react-dismissable-layer": "1.3.0", "@radix-ui/react-focus-guards": "1.2.3", "@radix-ui/react-focus-scope": "1.4.0", "@radix-ui/react-id": "1.1.8", "@radix-ui/react-popper": "1.5.2", "@radix-ui/react-portal": "1.3.2", "@radix-ui/react-presence": "1.1.16", "@radix-ui/react-primitive": "2.2.5", "@radix-ui/react-slot": "1.5.5", "@radix-ui/react-use-callback-ref": "1.1.8", "@radix-ui/react-use-controllable-state": "1.3.5", "@radix-ui/react-use-layout-effect": "1.1.7", "@radix-ui/react-visually-hidden": "1.2.18", "@radix-ui/utils": "0.0.7", "react-remove-scroll": "^2.7.2" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-GghLKAl9I+ItmoyVUPWhQfx0SHyu1DYjCzuZHIy3u2ApwI8A+Q/KEVgo+TJ8CC4EH8UrokWRUBO4XQkDpt2ilQ=="],
+
+    "@radix-ui/react-slot": ["@radix-ui/react-slot@1.5.5", "https://registry.npmmirror.com/@radix-ui/react-slot/-/react-slot-1.5.5.tgz", { "dependencies": { "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-WSboXQ2g6JbF1FlD3bATuRGh5Q7J0Z3jb8I3greNOLc5gb+VngdM3P2iySxOdwLByOACuPpQJd3fsa2lVmbDJQ=="],
+
+    "@radix-ui/react-use-callback-ref": ["@radix-ui/react-use-callback-ref@1.1.8", "https://registry.npmmirror.com/@radix-ui/react-use-callback-ref/-/react-use-callback-ref-1.1.8.tgz", { "dependencies": { "@radix-ui/react-use-layout-effect": "1.1.7" }, "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-CRLXKQ2hDjVg5EgB9NkrN8n4Rd/8/gy0ucfmfZsjwei8TzwFJbJvABofV/hb3KgO9S3qoGQuVKG6ONAoPWuOcQ=="],
+
+    "@radix-ui/react-use-controllable-state": ["@radix-ui/react-use-controllable-state@1.3.5", "https://registry.npmmirror.com/@radix-ui/react-use-controllable-state/-/react-use-controllable-state-1.3.5.tgz", { "dependencies": { "@radix-ui/react-use-effect-event": "0.0.8", "@radix-ui/react-use-layout-effect": "1.1.7", "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-8oDl/rFTTdVLzBsl3kNSZl1k2aJQjtaIqF9e3wCnKmFKnqsAdEO92WjbIMkPfxEAKqMbi+3sPiVLtvsghjdYOw=="],
+
+    "@radix-ui/react-use-effect-event": ["@radix-ui/react-use-effect-event@0.0.8", "https://registry.npmmirror.com/@radix-ui/react-use-effect-event/-/react-use-effect-event-0.0.8.tgz", { "dependencies": { "@radix-ui/react-use-layout-effect": "1.1.7" }, "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-9+P/gvrOsm4k1OWZEwBYcUAHbV/zS1Blu64UV+ofc2ukGy2eWgrKevH0xz2aVGkCSSyfU3r0Abz9kVL/0XrFWQ=="],
+
+    "@radix-ui/react-use-layout-effect": ["@radix-ui/react-use-layout-effect@1.1.7", "https://registry.npmmirror.com/@radix-ui/react-use-layout-effect/-/react-use-layout-effect-1.1.7.tgz", { "dependencies": { "@radix-ui/utils": "0.0.7" }, "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-YNjRZYsnDCoCS/wSe525ZxHiOsToVn514f5kwvLO/QGF4G6ZJxIC11GyjPZyEeBjwpdp5mWVZv1NU32Nh6d6cg=="],
+
+    "@radix-ui/react-use-size": ["@radix-ui/react-use-size@1.1.9", "https://registry.npmmirror.com/@radix-ui/react-use-size/-/react-use-size-1.1.9.tgz", { "dependencies": { "@radix-ui/react-use-layout-effect": "1.1.7" }, "peerDependencies": { "@types/react": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-75hzs+xWtGzYtPJ6tGY8QEv3sD1xTdhq8AR0TUxgu1TmaJ5QSLWWB2ruhMgQcNr8fIgeHsQ9Daj5KlWtROAsEg=="],
+
+    "@radix-ui/react-visually-hidden": ["@radix-ui/react-visually-hidden@1.2.18", "https://registry.npmmirror.com/@radix-ui/react-visually-hidden/-/react-visually-hidden-1.2.18.tgz", { "dependencies": { "@radix-ui/react-primitive": "2.2.5" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-7JmujcaZcbRZNpMK8fabePhs3TjOCb6mU85Gvb9swtc/U8jQGJGYnlPTi4XcIAnCXQviCtCu5KdoxFla1vnHeQ=="],
+
+    "@radix-ui/utils": ["@radix-ui/utils@0.0.7", "https://registry.npmmirror.com/@radix-ui/utils/-/utils-0.0.7.tgz", { "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom", "react", "react-dom"] }, "sha512-E3fCkgsyahfkzGT9yUm2ZnY1lniOTxWnQdFRTIF/0gjmYMc4CbhhrqSXtUd5vI0Q36SiDsinqXgVtzM7u34x7A=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.0-rc.3", "https://registry.npmmirror.com/@rolldown/pluginutils/-/pluginutils-1.0.0-rc.3.tgz", {}, "sha512-eybk3TjzzzV97Dlj5c+XrBFW57eTNhzod66y9HrBlzJ6NsCrWCp/2kaPS3K9wJmurBC0Tdw4yPjXKZqlznim3Q=="],
 
@@ -797,6 +883,8 @@
 
     "clone-response": ["clone-response@1.0.3", "https://registry.npmmirror.com/clone-response/-/clone-response-1.0.3.tgz", { "dependencies": { "mimic-response": "^1.0.0" } }, "sha512-ROoL94jJH2dUVML2Y/5PEDNaSHgeOdSDicUyS7izcF63G6sTc/FTjLub4b8Il9S8S0beOfYt0TaA5qvFK+w0wA=="],
 
+    "clsx": ["clsx@2.1.1", "https://registry.npmmirror.com/clsx/-/clsx-2.1.1.tgz", {}, "sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA=="],
+
     "codex-computer-use-mcp": ["codex-computer-use-mcp@0.7.1", "https://registry.npmmirror.com/codex-computer-use-mcp/-/codex-computer-use-mcp-0.7.1.tgz", { "dependencies": { "@modelcontextprotocol/sdk": "1.32.1", "zod": "4.4.3" }, "peerDependencies": { "@earendil-works/pi-coding-agent": ">=0.99.0" }, "optionalPeers": ["@earendil-works/pi-coding-agent"], "os": "darwin", "bin": { "codex-computer-use-mcp": "dist/mcp-server.js" } }, "sha512-V2i+l7rnh3o7+A+snTPOUNfJYalvBVoy0g7wKOmZNZ3FMZ1CniTjrOKMj1GCLQcyV3PbvzoQWyXcFLMlX9IULg=="],
 
     "color-convert": ["color-convert@2.0.1", "https://registry.npmmirror.com/color-convert/-/color-convert-2.0.1.tgz", { "dependencies": { "color-name": "~1.1.4" } }, "sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ=="],
@@ -948,6 +1036,8 @@
     "detect-libc": ["detect-libc@2.1.2", "https://registry.npmmirror.com/detect-libc/-/detect-libc-2.1.2.tgz", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
     "detect-node": ["detect-node@2.1.0", "https://registry.npmmirror.com/detect-node/-/detect-node-2.1.0.tgz", {}, "sha512-T0NIuQpnTvFDATNuHN5roPwSBG83rFsuO+MXXH9/3N1eFbn4wcPjttvjMLEPWJ0RGUYgQE7cGgS3tNxbqCGM7g=="],
+
+    "detect-node-es": ["detect-node-es@1.1.0", "https://registry.npmmirror.com/detect-node-es/-/detect-node-es-1.1.0.tgz", {}, "sha512-ypdmJU/TbBby2Dxibuv7ZLW3Bs1QEmM7nHjEANfohJLvE0XVujisn1qPJcZxg+qDucsr+bP6fLD1rPS3AhJ7EQ=="],
 
     "devlop": ["devlop@1.1.0", "https://registry.npmmirror.com/devlop/-/devlop-1.1.0.tgz", { "dependencies": { "dequal": "^2.0.0" } }, "sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA=="],
 
@@ -1110,6 +1200,8 @@
     "get-east-asian-width": ["get-east-asian-width@1.6.0", "https://registry.npmmirror.com/get-east-asian-width/-/get-east-asian-width-1.6.0.tgz", {}, "sha512-QRbvDIbx6YklUe6RxeTeleMR0yv3cYH6PsPZHcnVn7xv7zO1BHN8r0XETu8n6Ye3Q+ahtSarc3WgtNWmehIBfA=="],
 
     "get-intrinsic": ["get-intrinsic@1.3.0", "https://registry.npmmirror.com/get-intrinsic/-/get-intrinsic-1.3.0.tgz", { "dependencies": { "call-bind-apply-helpers": "^1.0.2", "es-define-property": "^1.0.1", "es-errors": "^1.3.0", "es-object-atoms": "^1.1.1", "function-bind": "^1.1.2", "get-proto": "^1.0.1", "gopd": "^1.2.0", "has-symbols": "^1.1.0", "hasown": "^2.0.2", "math-intrinsics": "^1.1.0" } }, "sha512-9fSjSaos/fRIVIp+xSJlE6lfwhES7LNtKaCBIamHsjr2na1BiABJPo0mOjjz8GJDURarmCPGqaiVg5mfjb98CQ=="],
+
+    "get-nonce": ["get-nonce@1.0.1", "https://registry.npmmirror.com/get-nonce/-/get-nonce-1.0.1.tgz", {}, "sha512-FJhYRoDaiatfEkUK8HKlicmu/3SGFD51q3itKDGoSTysQJBnfOcxU5GxnhE1E6soB76MbT0MBtnKJuXyAx+96Q=="],
 
     "get-proto": ["get-proto@1.0.1", "https://registry.npmmirror.com/get-proto/-/get-proto-1.0.1.tgz", { "dependencies": { "dunder-proto": "^1.0.1", "es-object-atoms": "^1.0.0" } }, "sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g=="],
 
@@ -1701,6 +1793,12 @@
 
     "react-refresh": ["react-refresh@0.18.0", "https://registry.npmmirror.com/react-refresh/-/react-refresh-0.18.0.tgz", {}, "sha512-QgT5//D3jfjJb6Gsjxv0Slpj23ip+HtOpnNgnb2S5zU3CB26G/IDPGoy4RJB42wzFE46DRsstbW6tKHoKbhAxw=="],
 
+    "react-remove-scroll": ["react-remove-scroll@2.7.2", "https://registry.npmmirror.com/react-remove-scroll/-/react-remove-scroll-2.7.2.tgz", { "dependencies": { "react-remove-scroll-bar": "^2.3.7", "react-style-singleton": "^2.2.3", "tslib": "^2.1.0", "use-callback-ref": "^1.3.3", "use-sidecar": "^1.1.3" }, "peerDependencies": { "@types/react": "*", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-Iqb9NjCCTt6Hf+vOdNIZGdTiH1QSqr27H/Ek9sv/a97gfueI/5h1s3yRi1nngzMUaOOToin5dI1dXKdXiF+u0Q=="],
+
+    "react-remove-scroll-bar": ["react-remove-scroll-bar@2.3.9", "https://registry.npmmirror.com/react-remove-scroll-bar/-/react-remove-scroll-bar-2.3.9.tgz", { "dependencies": { "react-style-singleton": "^2.2.2", "tslib": "^2.0.0" }, "peerDependencies": { "@types/react": "*", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-U6bw41y+wEfQ0cIkoAsQOjJh1X73O4QA9HukDUY3wFeFyFWfKMHt4P7l44hfM6WesWeOH3gR3zHyInHNvKKcXg=="],
+
+    "react-style-singleton": ["react-style-singleton@2.2.3", "https://registry.npmmirror.com/react-style-singleton/-/react-style-singleton-2.2.3.tgz", { "dependencies": { "get-nonce": "^1.0.0", "tslib": "^2.0.0" }, "peerDependencies": { "@types/react": "*", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-b6jSvxvVnyptAiLjbkWLE/lOnR4lfTtDAl+eUC7RZy+QQWc6wRzIV2CE6xBuMmDxc2qIihtDCZD5NPOFl7fRBQ=="],
+
     "react-syntax-highlighter": ["react-syntax-highlighter@16.1.2", "https://registry.npmmirror.com/react-syntax-highlighter/-/react-syntax-highlighter-16.1.2.tgz", { "dependencies": { "@babel/runtime": "^7.28.4", "highlight.js": "^10.4.1", "highlightjs-vue": "^1.0.0", "lowlight": "^1.17.0", "prismjs": "^1.30.0", "refractor": "^5.0.0" }, "peerDependencies": { "react": ">= 0.14.0" } }, "sha512-4dM0+mYtfnhgwYWAvFx56fgyjIYk2yFopfiICFvMDhRfeSGRNd+ngFALdPD9q7llyGAmiE6pzOSOwI8Lf9ca1w=="],
 
     "read-binary-file-arch": ["read-binary-file-arch@1.0.6", "https://registry.npmmirror.com/read-binary-file-arch/-/read-binary-file-arch-1.0.6.tgz", { "dependencies": { "debug": "^4.3.4" }, "bin": { "read-binary-file-arch": "cli.js" } }, "sha512-BNg9EN3DD3GsDXX7Aa8O4p92sryjkmzYYgmgTAc6CA4uGLEDzFfxOxugu21akOxpcXHiEgsYkC6nPsQvLLLmEg=="],
@@ -1814,6 +1912,8 @@
     "signal-exit": ["signal-exit@3.0.7", "https://registry.npmmirror.com/signal-exit/-/signal-exit-3.0.7.tgz", {}, "sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ=="],
 
     "simple-update-notifier": ["simple-update-notifier@2.0.0", "https://registry.npmmirror.com/simple-update-notifier/-/simple-update-notifier-2.0.0.tgz", { "dependencies": { "semver": "^7.5.3" } }, "sha512-a2B9Y0KlNXl9u/vsW6sTIu9vGEpfKu2wRV6l1H3XEas/0gUIzGzBoP/IouTcUQbm9JWZLH3COxyn03TYlFax6w=="],
+
+    "sonner": ["sonner@2.0.8", "https://registry.npmmirror.com/sonner/-/sonner-2.0.8.tgz", { "peerDependencies": { "@types/react": "^18.0.0 || ^19.0.0", "react": "^18.0.0 || ^19.0.0 || ^19.0.0-rc", "react-dom": "^18.0.0 || ^19.0.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-UM/ByIoFra8yzV75n1o0Puu0bw5U/9UNnDacrJNspekBewIfsQ3D6ez1nvlWpt7aTsO6rujQtifBpycwIivqlg=="],
 
     "source-map": ["source-map@0.6.1", "https://registry.npmmirror.com/source-map/-/source-map-0.6.1.tgz", {}, "sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g=="],
 
@@ -1939,11 +2039,17 @@
 
     "universalify": ["universalify@2.0.1", "https://registry.npmmirror.com/universalify/-/universalify-2.0.1.tgz", {}, "sha512-gptHNQghINnc/vTGIk0SOFGFNXw7JVrlRUtConJRlvaw6DuX0wO5Jeko9sWrMBhh+PsYAZ7oXAiOnf/UKogyiw=="],
 
+    "unpdf": ["unpdf@3.1.0", "https://registry.npmmirror.com/unpdf/-/unpdf-3.1.0.tgz", { "peerDependencies": { "@napi-rs/canvas": "^0.1.69 || ^1.0.0", "pdfjs-dist": "*" }, "optionalPeers": ["@napi-rs/canvas", "pdfjs-dist"] }, "sha512-QR8UEfSvfKoj6dJ94p9Ao91ozcyGQlUHwYs3/ev0fYXW++WMBo7KFQYQ9VAvnDzbx+WHeaf/ZsacUaUqnWfhYg=="],
+
     "unpipe": ["unpipe@1.0.0", "https://registry.npmmirror.com/unpipe/-/unpipe-1.0.0.tgz", {}, "sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ=="],
 
     "unzipper": ["unzipper@0.10.14", "https://registry.npmmirror.com/unzipper/-/unzipper-0.10.14.tgz", { "dependencies": { "big-integer": "^1.6.17", "binary": "~0.3.0", "bluebird": "~3.4.1", "buffer-indexof-polyfill": "~1.0.0", "duplexer2": "~0.1.4", "fstream": "^1.0.12", "graceful-fs": "^4.2.2", "listenercount": "~1.0.1", "readable-stream": "~2.3.6", "setimmediate": "~1.0.4" } }, "sha512-ti4wZj+0bQTiX2KmKWuwj7lhV+2n//uXEotUmGuQqrbVZSEGFMbI68+c6JCQ8aAmUWYvtHEz2A8K6wXvueR/6g=="],
 
     "update-browserslist-db": ["update-browserslist-db@1.4.0", "https://registry.npmmirror.com/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz", { "dependencies": { "escalade": "^3.2.0", "picocolors": "^1.1.1" }, "peerDependencies": { "browserslist": ">= 4.21.0" }, "bin": { "update-browserslist-db": "cli.js" } }, "sha512-WPJuOnjI9FWDct4fB+ej4Mz8opLaw5CDcZ2t44tFZ0vIQVYWzBhWR3mkixuUj/A7+vY4V9+ApOZ2YYLwdgq46w=="],
+
+    "use-callback-ref": ["use-callback-ref@1.3.3", "https://registry.npmmirror.com/use-callback-ref/-/use-callback-ref-1.3.3.tgz", { "dependencies": { "tslib": "^2.0.0" }, "peerDependencies": { "@types/react": "*", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-jQL3lRnocaFtu3V00JToYz/4QkNWswxijDaCVNZRiRTO3HQDLsdu1ZtmIUvV4yPp+rvWm5j0y0TG/S61cuijTg=="],
+
+    "use-sidecar": ["use-sidecar@1.1.3", "https://registry.npmmirror.com/use-sidecar/-/use-sidecar-1.1.3.tgz", { "dependencies": { "detect-node-es": "^1.1.0", "tslib": "^2.0.0" }, "peerDependencies": { "@types/react": "*", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-Fedw0aZvkhynoPYlA5WXrMCAMm+nSWdZt6lzJQ7Ok8S6Q+VsHmHpRWndVRJ8Be0ZbkfPc5LRYH+5XrzXcEeLRQ=="],
 
     "use-sync-external-store": ["use-sync-external-store@1.7.0", "https://registry.npmmirror.com/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz", { "peerDependencies": { "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A=="],
 

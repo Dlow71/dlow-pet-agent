@@ -113,7 +113,7 @@ if (mode === 'dev') {
   await run(process.execPath, ['run', '--cwd', desktop, 'build']);
   // Build from a fresh dependency tree; a previous package must never leak removed
   // modules or stale UI files into the next installer.
-  const stagingRoot = join(root, '.local/electron-staging');
+  const stagingRoot = resolve(parseOption('--staging-dir') ?? join(root, '.local/electron-staging'));
   await mkdir(stagingRoot, { recursive: true });
   const staging = await mkdtemp(join(stagingRoot, 'app-'));
   try {

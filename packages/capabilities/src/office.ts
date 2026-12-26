@@ -1,4 +1,4 @@
-import * as yauzl from 'yauzl';
+import { readOfficeArchive } from './office-archive';
 import { zipSync } from 'fflate';
 import { posix } from 'node:path';
 import {
@@ -8,14 +8,14 @@ import {
   type Element as XmlElement,
 } from '@xmldom/xmldom';
 
+export { readOfficeArchive };
+
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PRESENTATION = 'http://schemas.openxmlformats.org/presentationml/2006/main';
-const MAX_FILE = 8 * 1024 * 1024,
-  MAX_EXPANDED = 64 * 1024 * 1024,
-  MAX_PART = 8 * 1024 * 1024;
+const MAX_FILE = 8 * 1024 * 1024;
 type OfficeType = 'docx' | 'xlsx' | 'pptx';
 
 function parse(bytes: Uint8Array): XmlDocument {
@@ -48,58 +48,6 @@ function inlineTextNodes(paragraph: XmlElement, namespace: string): XmlElement[]
 }
 function serialized(document: XmlDocument): Uint8Array {
   return Buffer.from(new XMLSerializer().serializeToString(document));
-}
-
-export async function readOfficeArchive(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
-  if (bytes.length === 0 || bytes.length > MAX_FILE)
-    throw new Error('Office files must be no larger than 8 MiB');
-  const zip = await yauzl.fromBufferPromise(Buffer.from(bytes), {
-    lazyEntries: true,
-    validateEntrySizes: true,
-    strictFileNames: true,
-  });
-  const parts = new Map<string, Uint8Array>();
-  let total = 0,
-    count = 0;
-  try {
-    for await (const entry of zip.eachEntry()) {
-      if (++count > 2000) throw new Error('Office archive contains too many entries');
-      const name = entry.fileName;
-      if (
-        name.startsWith('/') ||
-        name.includes('\\') ||
-        name.split('/').includes('..') ||
-        name.includes('\0') ||
-        parts.has(name)
-      )
-        throw new Error('Unsafe or duplicate archive entry');
-      if (entry.isEncrypted()) throw new Error('Encrypted Office files are not supported');
-      if (entry.uncompressedSize > MAX_PART)
-        throw new Error('An Office XML or media part is too large');
-      if (name.endsWith('/')) continue;
-      if (/vbaProject\.bin$/i.test(name)) throw new Error('Macro-enabled files are not supported');
-      const stream = await zip.openReadStreamPromise(entry);
-      const chunks: Buffer[] = [];
-      let size = 0;
-      for await (const chunk of stream) {
-        const buffer = Buffer.from(chunk);
-        size += buffer.length;
-        total += buffer.length;
-        if (size > MAX_PART || total > MAX_EXPANDED) {
-          stream.destroy();
-          throw new Error('Office archive expands beyond its size limit');
-        }
-        chunks.push(buffer);
-      }
-      parts.set(name, Buffer.concat(chunks));
-    }
-  } finally {
-    zip.close();
-  }
-  const types = parts.get('[Content_Types].xml');
-  if (!types || /macroEnabled/i.test(Buffer.from(types).toString('utf8')))
-    throw new Error('Use a standard DOCX, XLSX or PPTX file without macros');
-  return parts;
 }
 
 function typeOf(parts: Map<string, Uint8Array>): OfficeType {

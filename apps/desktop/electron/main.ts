@@ -354,7 +354,7 @@ if (!app.requestSingleInstanceLock()) {
       ses.setPermissionRequestHandler((_wc, _p, callback) => callback(false));
       ses.setPermissionCheckHandler(() => false);
       ses.webRequest.onHeadersReceived((details, callback) => {
-        const csp = `default-src 'self'; script-src 'self'${development ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src ${development ? "'self' ws://127.0.0.1:1420" : "'none'"}; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
+        const csp = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'${development ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self'; connect-src ${development ? "'self' ws://127.0.0.1:1420" : "'self'"}; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
         callback({
           responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] },
         });
@@ -434,7 +434,9 @@ if (!app.requestSingleInstanceLock()) {
         }
         assert(typeof name === 'string' && HOST_COMMANDS.has(name), 'Unknown desktop command');
         assert(
-          JSON.stringify(args ?? {}).length <= 12 * 1024 * 1024,
+          (name === 'office_action' && args?.bytes instanceof Uint8Array
+            ? args.bytes.byteLength <= 24 * 1024 * 1024 && JSON.stringify({...args, bytes: undefined}).length <= 128 * 1024
+            : JSON.stringify(args ?? {}).length <= 12 * 1024 * 1024),
           'Command payload exceeds limit',
         );
         try {

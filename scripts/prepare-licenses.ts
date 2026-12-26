@@ -63,6 +63,7 @@ for (const item of await readdir(resolve(root, 'node_modules/.bun'), { withFileT
   if (!item.isDirectory() || item.name === 'node_modules') continue;
   await collectModules(resolve(root, 'node_modules/.bun', item.name, 'node_modules'));
 }
+await cp(resolve(root, 'apps/desktop/node_modules/unpdf/dist/licenses'), join(destination, 'unpdf-pdfjs'), { recursive: true });
 inventory.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 await writeFile(join(destination, 'INDEX.json'), JSON.stringify(inventory, null, 2));
 console.log(`Preserved dependency license inventory (${inventory.length} build/runtime packages).`);

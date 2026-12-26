@@ -27,6 +27,7 @@
     "browser:lab": "bun scripts/browser-lab.ts",
     "test:browser": "bun scripts/test-agent-browser.ts",
     "test:electron": "bun scripts/test-electron.ts",
+    "test:office:smoke": "bun scripts/smoke-office.ts",
     "test:electron:smoke": "bun scripts/smoke-electron.ts",
     "test:account:browser": "bun scripts/test-account-browser.ts",
     "runtime:dev": "node --experimental-strip-types packages/agent-adapter/src/server.ts",

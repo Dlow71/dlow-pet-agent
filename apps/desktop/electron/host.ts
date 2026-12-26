@@ -1,3 +1,5 @@
+import { OfficeDesk } from './office';
+import { reviewRequest } from '../../../packages/contracts/src/office';
 import { ModelProxy, runtimeModelInput } from './model-proxy';
 import { resolveModelRules } from '../../../packages/contracts/src/model-rules';
 import { ProjectTrust } from './project-trust';
@@ -49,6 +51,7 @@ export const HOST_COMMANDS = new Set([
   'configure_workspace',
   'select_workspace',
   'workspace_action',
+  'office_action',
   'set_access_mode',
   'resolve_approval',
   'choose_files',
@@ -114,6 +117,8 @@ export class Host extends EventEmitter {
   readonly credentials: Credentials;
   readonly settings: SettingsStore;
   readonly vault: Vault;
+  readonly office: OfficeDesk;
+  private review?: { id: string; session: string; cancelled: boolean };
   readonly runtime: Worker;
   readonly modelProxy = new ModelProxy();
   readonly computer: Worker;
@@ -159,6 +164,7 @@ export class Host extends EventEmitter {
     this.credentials = credentials ?? new Credentials(dataDir);
     this.settings = new SettingsStore(this.store, this.credentials);
     this.vault = new Vault(this.store);
+    this.office = new OfficeDesk(this.store, this.vault, (name) => this.native.savePath(name));
     this.runtime = new Worker(resources, dataDir);
     this.computer = new Worker(
       resources,
@@ -208,7 +214,7 @@ export class Host extends EventEmitter {
     return this.run !== null && ['starting', 'running'].includes(this.run.status);
   }
   busy() {
-    return !!this.automationRun || this.pendingResourceReload || !!this.resourceReload || this.mainBusy() || this.sideChat?.running === true;
+    return !!this.review || !!this.automationRun || this.pendingResourceReload || !!this.resourceReload || this.mainBusy() || this.sideChat?.running === true;
   }
   async prepareUpdateInstall() {
     await this.serial.run(() => {
@@ -741,6 +747,47 @@ export class Host extends EventEmitter {
     assert(HOST_COMMANDS.has(name), 'Unknown desktop command');
     assert(args && typeof args === 'object' && !Array.isArray(args), 'Invalid command arguments');
     if (name === 'get_snapshot') return this.snapshot();
+    if (name === 'office_action') {
+      const session = id(args.sessionId);
+      if (args.action === 'cancel') {
+        const review = this.review;
+        if (review && review.id === id(args.id) && review.session === session) {
+          review.cancelled = true;
+          if (this.runtime.child) await this.runtime.request('office_cancel', { id: review.id });
+        }
+        return;
+      }
+      assert(!this.updating, 'The application is restarting to install an update');
+      this.capability('office');
+      if (args.action === 'review') return this.officeReview(session, args);
+      if (args.action === 'replace') this.idle();
+      this.pendingChanges++;
+      try {
+        if (args.action === 'defense') {
+          assert(session === this.store.get('activeSessionId'), 'Conversation changed');
+          this.store.requireSession(session);
+          const zh = this.settings.get().language === 'zh';
+          const result = await this.runtime.request('office_defense', {
+            slides: args.slides,
+            labels: args.labels,
+            zh,
+          });
+          this.capability('office');
+          assert(session === this.store.get('activeSessionId'), 'Conversation changed');
+          const asset = this.vault.create(
+            session,
+            (zh ? '毕业答辩' : 'Thesis defense') + '.pptx',
+            'artifact',
+            decode(result),
+          );
+          this.changed();
+          return asset;
+        }
+        return await this.office.run(session, args);
+      } finally {
+        this.pendingChanges--;
+      }
+    }
     // Network checks and downloads must not hold task/settings admission.
     // Installation acquires it only for the final idle check and data backup.
     if (['get_update_status', 'check_update', 'download_update', 'install_update'].includes(name)) {
@@ -1367,6 +1414,41 @@ export class Host extends EventEmitter {
     this.persistRun();
     this.changed();
     return { ...this.run };
+  }
+  private async officeReview(session: string, args: any) {
+    assert(!this.review && session === this.store.get('activeSessionId'), 'Review unavailable');
+    this.store.requireSession(session);
+    const input = reviewRequest(args.input);
+    const settings = this.settings.get(),
+      provider = settings.provider;
+    assert(provider.enabled !== false, 'Enable this provider first');
+    const task = { id: id(args.id), session, cancelled: false };
+    this.review = task;
+    try {
+      const key = await this.credentials.load(provider);
+      const group = settings.modelProviders?.find((g) => g.id === provider.providerId);
+      const proxy = await this.modelProxy.register({ ...group, ...provider, apiKey: key });
+      await this.runtime.ensure();
+      assert(!task.cancelled && session === this.store.get('activeSessionId'), 'Review cancelled');
+      const response = await this.runtime.request(
+        'office_review',
+        runtimeModelInput(
+          {
+            id: task.id,
+            provider,
+            model: provider.model,
+            ...proxy,
+            input,
+          },
+          key,
+        ),
+        185000,
+      );
+      assert(!task.cancelled && session === this.store.get('activeSessionId'), 'Review cancelled');
+      return response;
+    } finally {
+      this.review = undefined;
+    }
   }
   private async sideAction(a: any) {
     if (a.action === 'close' && this.sideChat?.id !== a.id) return null;

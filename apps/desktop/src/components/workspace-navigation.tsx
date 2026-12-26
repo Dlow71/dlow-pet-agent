@@ -426,6 +426,7 @@ export function WorkspaceNavigation({
           <header><Trash2 size={20}/><h2>{t(removal?.kind === 'workspace' ? 'Remove workspace' : 'Delete conversation')}</h2></header>
           <strong>{removal?.name}</strong>
           <p>{t(removal?.kind === 'workspace' ? 'Conversations will move out of this workspace. Files on your computer will stay where they are.' : 'This will permanently delete this conversation and its local attachment copies. Exported files and project files will be kept.')}</p>
+          <p>{t(removal?.kind === 'workspace' ? 'The project notebook and local versions of project documents will also be deleted.' : 'Local versions of attachments and notes stored only in this conversation will also be deleted.')}</p>
           <footer><button className="button" disabled={removing} onClick={() => setRemoval(undefined)}>{t('Cancel')}</button><button className="button danger" disabled={removing} onClick={() => void remove()}>{t(removing ? 'Removing…' : removal?.kind === 'workspace' ? 'Remove workspace' : 'Delete conversation')}</button></footer>
         </div>
       </Modal>

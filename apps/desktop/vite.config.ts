@@ -10,6 +10,22 @@ export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
   resolve: { alias: { 'pi-web/components': resolve(upstream, 'entry.tsx'), '@': upstream } },
+  // Keep the SDK's import.meta.url worker and font locations intact in dev.
+  optimizeDeps: {
+    exclude: [
+      'docx',
+      'xlsx',
+      'pptx',
+      'docx-react',
+      'xlsx-react',
+      'pptx-react',
+      'fonts',
+      'fonts-cjk',
+      'fonts-intl',
+      'fonts-latin',
+    ].map((pkg) => '@betteroffice/' + pkg),
+  },
+  worker: { format: 'es' },
   clearScreen: false,
   server: { host: '127.0.0.1', port: 1420, strictPort: true },
   build: {

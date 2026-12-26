@@ -1,7 +1,8 @@
+import { officeFormat, type OfficeSource } from '../../../packages/contracts/src/office';
 import { CanvasWorkspacePanel } from './components/canvas-workspace';
 import { AutomationsPanel } from './components/automations-panel';
 import './components/canvas-workspace.css';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowDown,
@@ -274,6 +275,13 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   const [toast, setToast] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
   const [previewFile, setPreviewFile] = useState<Asset>();
+  const [office, setOffice] = useState<{ sessionId: string; source: OfficeSource }>();
+  const openFile = (asset: Asset) => {
+    if (native && state.settings.capabilities.office && officeFormat(asset.name))
+      setOffice({ sessionId: state.activeSessionId, source: { assetId: asset.id } });
+    else setPreviewFile(asset);
+  };
+  useEffect(() => { setOffice(undefined); setPreviewFile(undefined); }, [state.activeSessionId]);
   const [importing, setImporting] = useState(false);
   const navigate = (next: Tab) => {
     const category =
@@ -293,6 +301,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
   };
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
+      if (document.querySelector('.office-studio')) return;
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault();
         setSettingsCategory((current) => (current ? null : 'general'));
@@ -311,6 +320,10 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
     try {
       const files = await host.act<Asset[]>('choose_files', { sessionId });
       if (files?.length && activeSession.current === sessionId) {
+        if (files.length === 1 && officeFormat(files[0].name)) {
+          openFile(files[0]);
+          return;
+        }
         setSelectedFiles(files.map((file) => file.id));
         navigate('chat');
       }
@@ -344,7 +357,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                   if (activeSession.current === sessionId) setSelectedFiles(ids);
                 }}
                 importing={importing}
-                onPreview={setPreviewFile}
+                onPreview={openFile}
                 onBrowserOpened={browserOpened}
               />);
   const startPrompt = (text: string) => {
@@ -366,7 +379,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           />
         )}
         {!panel && (
-          <aside className="sidebar" id="workbench-sidebar" ref={sidebarElement}>
+          <aside inert={!!office} className="sidebar" id="workbench-sidebar" ref={sidebarElement}>
             <div className="activity-rail">
             </div>
             <div className="session-pane">
@@ -376,7 +389,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                 <span className="sidebar-brand-byline">by DlowAPI</span>
               </div>
               <WorkspaceNavigation
-                activeView={settingsCategory === null && !reminderOpen && !previewFile}
+                activeView={settingsCategory === null && !reminderOpen && !previewFile && !office}
                 shortcuts={<>              <nav className="rail-primary" aria-label={t('Main navigation')}>
                 {navigation.filter((item) => item.id === 'chat' || item.id === 'canvas').map((item) => (
                   <button
@@ -402,7 +415,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
             <SidebarTools active={tab} pending={pending.length} onNavigate={navigate} host={host} dark={isDarkTheme} onThemeChange={() => setThemePreference(isDarkTheme ? 'light' : 'dark')} />
           </aside>
         )}
-        <div className="workspace">
+        <div inert={!!office} className="workspace">
           {!native && !webWorkbench && (
             <div className="preview-banner">
               <CircleHelp size={14} />
@@ -464,7 +477,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           <div className="workbench-body">
           <main className={`page page-${tab}`}>
             {tab !== 'chat' && <ApprovalCards host={host} />}
-            <CanvasWorkspacePanel host={host} visible={tab==='canvas'&&!settingsCategory&&!reminderOpen&&!previewFile} onSignIn={()=>navigate('account')}/>
+            <CanvasWorkspacePanel host={host} visible={tab==='canvas'&&!settingsCategory&&!reminderOpen&&!previewFile && !office} onSignIn={()=>navigate('account')}/>
             {tab === 'overview' && (
               <>
                 <div className="page-intro">
@@ -629,10 +642,21 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
                     {t('Add files')}
                   </button>
                 </div>
+                {native && state.settings.capabilities.office && (
+                  <div className="office-project-entry">
+                    <div>
+                      <strong>{t('Thesis project')}</strong>
+                      <p>{t('Open a Word document in a project folder to check citations, compare sources and prepare a defense deck.')}</p>
+                    </div>
+                    <button className="button" onClick={() => navigate('workspace')}>
+                      <FolderCode size={16} />{t('Open project files')}
+                    </button>
+                  </div>
+                )}
                 <FileCards
                   host={host}
                   assets={state.assets.filter((file) => file.sessionId === state.activeSessionId)}
-                  onPreview={setPreviewFile}
+                  onPreview={openFile}
                 />
                 {!state.assets.some((file) => file.sessionId === state.activeSessionId) && (
                   <div className="empty-large">
@@ -698,6 +722,9 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               <WorkspacePanel
                 key={state.activeSessionId}
                 host={host}
+                onOffice={(path, workspaceId) =>
+                  setOffice({ sessionId: state.activeSessionId, source: { workspaceId, path } })
+                }
                 onChat={(prompt) => {
                   if (prompt)
                     setPrompt({
@@ -732,7 +759,7 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               <button className="icon-button" aria-label={t('New side tab')} title={t('New side tab')} onClick={() => openSidePanel('start')}><Plus size={16}/></button>
             </>}>
             {sidePanelTabs.includes('start') && <NewSideTab sessionId={state.activeSessionId} visible={sidePanel==='start'} onTool={openSidePanel} onBrowserOpened={browserOpened}/>}
-            <EmbeddedBrowserPanel sessionId={state.activeSessionId} revision={browserRevision} visible={sidePanel==='browser' && !settingsCategory && !reminderOpen && !previewFile} onTool={openSidePanel}/>
+            <EmbeddedBrowserPanel sessionId={state.activeSessionId} revision={browserRevision} visible={sidePanel==='browser' && !settingsCategory && !reminderOpen && !previewFile && !office} onTool={openSidePanel}/>
             {sideChatSession && <TemporaryChatPanel sessionId={sideChatSession.id} title={sideChatSession.title} visible={sidePanel==='chat'} onBrowserOpened={browserOpened}/>}
             {terminalStarted && <TerminalPanel sessionId={state.activeSessionId} workspaceName={currentSession?.workspace?.name ?? t('Local workspace')} visible={sidePanel==='terminal'}/>}
           </ResizableSidePanel>}
@@ -764,6 +791,19 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
               setToast(t('Reminder saved'));
             }}
           />
+        )}
+        {office && office.sessionId === state.activeSessionId && (
+          <Suspense fallback={<div className="modal-backdrop"><LoaderCircle className="spin"/></div>}>
+            <OfficeStudio
+              key={JSON.stringify(office.source)}
+              source={office.source}
+              state={state}
+              close={() => setOffice(undefined)}
+              openDeck={(assetId) =>
+                setOffice({ sessionId: state.activeSessionId, source: { assetId } })
+              }
+            />
+          </Suspense>
         )}
         {previewFile && (
           <FilePreview host={host} asset={previewFile} onClose={() => setPreviewFile(undefined)} />
@@ -1823,3 +1863,5 @@ function Pet({ host }: { host: Host }) {
     </div>
   );
 }
+
+const OfficeStudio = lazy(() => import('./office/studio'));

@@ -1,3 +1,4 @@
+import { reviewOffice, cancelOfficeReview } from './office-review';
 import type { Agent, AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { createProviderTransport } from './provider-transport';
@@ -1107,6 +1108,22 @@ input.on('line', async (line) => {
         }
         break;
       }
+      case 'office_defense': {
+        const { createDefense } = await import('../../capabilities/src/defense');
+        const bytes = await createDefense(
+          params.slides as import('../../contracts/src/defense').DefenseSlide[],
+          params.labels as string[],
+          params.zh === true,
+        );
+        result = Buffer.from(bytes).toString('base64');
+        break;
+      }
+      case 'office_review':
+        result = await reviewOffice(params);
+        break;
+      case 'office_cancel':
+        cancelOfficeReview(String(params.id));
+        break;
       case 'inspect_file': {
         if (typeof params.dataBase64 !== 'string' || params.dataBase64.length > 12 * 1024 * 1024)
           throw new Error('File is too large');

@@ -63,6 +63,8 @@ export class Store {
       UPDATE runs SET status='interrupted' WHERE status IN ('starting','running');
       UPDATE automation_runs SET status='interrupted',error='Application stopped during automation' WHERE status='running';
       UPDATE automations SET last_status='interrupted',last_error='Application stopped during automation' WHERE last_status='running';
+      CREATE TABLE IF NOT EXISTS office_versions(id TEXT PRIMARY KEY,owner TEXT NOT NULL,source TEXT NOT NULL,created INTEGER NOT NULL,kind TEXT NOT NULL,base TEXT NOT NULL,checksum TEXT NOT NULL,data BLOB NOT NULL);
+      CREATE INDEX IF NOT EXISTS office_by_source ON office_versions(owner,source);
       PRAGMA user_version=5; COMMIT;`);
     if (this.get('workspace_catalog_version') !== '1')
       this.transaction(() => {
@@ -213,6 +215,8 @@ export class Store {
     id(workspace);
     this.transaction(() => {
       this.run('DELETE FROM session_workspaces WHERE workspace_id=?', workspace);
+      this.run('DELETE FROM office_versions WHERE owner=?', workspace);
+      this.run('DELETE FROM settings WHERE key=?', 'office-note:' + workspace);
       this.run('DELETE FROM workspaces WHERE id=?', workspace);
     });
   }
@@ -362,6 +366,8 @@ export class Store {
         for (const table of ['sessions', 'conversation_drafts'])
           this.run(`DELETE FROM ${table} WHERE id=?`, session);
         this.run('DELETE FROM settings WHERE key=?', `workspace:${session}`);
+        this.run('DELETE FROM office_versions WHERE owner=?', session);
+        this.run('DELETE FROM settings WHERE key=?', 'office-note:' + session);
         this.replaceActive(session);
       });
     } catch (e) {

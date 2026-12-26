@@ -447,3 +447,16 @@
   border-radius: var(--radius-xs);
   margin: 7px 0;
 }
+
+.office-project-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+}
+.office-project-entry > div { flex: 1 1 240px; }
+.office-project-entry p { margin: 4px 0 0; color: var(--text-muted); font-size: 13px; }

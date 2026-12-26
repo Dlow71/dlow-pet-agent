@@ -1,3 +1,4 @@
+import { officeFormat } from '../../../../packages/contracts/src/office';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -5,6 +6,7 @@ import {
   Check,
   Download,
   Eye,
+  FilePenLine,
   FileText,
   Globe,
   LoaderCircle,
@@ -52,48 +54,49 @@ export function FileCards({
   const { t } = useTranslation();
   return (
     <div className="file-cards">
-      {assets.map((asset) => (
-        <article className="file-card" key={asset.id}>
-          <span className={`file-format ${asset.extension}`}>
-            <FileText size={21} />
-            <small>{asset.extension.toUpperCase()}</small>
-          </span>
-          <div className="file-card-info">
-            <strong title={asset.name}>{asset.name}</strong>
-            <span>
-              {t(asset.kind === 'artifact' ? 'Generated output' : 'Selected file')} ·{' '}
-              {(asset.size / 1024).toFixed(1)} KB
+      {assets.map((asset) => {
+        const editable =
+          native && host.state?.settings.capabilities.office && officeFormat(asset.name);
+        const label = t(editable ? 'Office editor' : 'Preview text');
+        return (
+          <article className="file-card" key={asset.id}>
+            <span className={`file-format ${asset.extension}`}>
+              <FileText size={21} />
+              <small>{asset.extension.toUpperCase()}</small>
             </span>
-          </div>
-          <div className="file-card-actions">
-            <button
-              aria-label={t('Preview text')}
-              title={t('Preview text')}
-              onClick={() => onPreview(asset)}
-            >
-              <Eye size={16} />
-            </button>
-            <button
-              aria-label={t('Export file')}
-              title={t('Export file')}
-              onClick={() => {
-                void host.act('export_asset', { id: asset.id }).catch(() => {});
-              }}
-            >
-              <Download size={16} />
-            </button>
-            <button
-              aria-label={t('Open in default app')}
-              title={t('Open in default app')}
-              onClick={() => {
-                void host.act('open_asset', { id: asset.id }).catch(() => {});
-              }}
-            >
-              <ArrowUpRight size={16} />
-            </button>
-          </div>
-        </article>
-      ))}
+            <div className="file-card-info">
+              <strong title={asset.name}>{asset.name}</strong>
+              <span>
+                {t(asset.kind === 'artifact' ? 'Generated output' : 'Selected file')} ·{' '}
+                {(asset.size / 1024).toFixed(1)} KB
+              </span>
+            </div>
+            <div className="file-card-actions">
+              <button aria-label={label} title={label} onClick={() => onPreview(asset)}>
+                {editable ? <FilePenLine size={16} /> : <Eye size={16} />}
+              </button>
+              <button
+                aria-label={t('Export file')}
+                title={t('Export file')}
+                onClick={() => {
+                  void host.act('export_asset', { id: asset.id }).catch(() => {});
+                }}
+              >
+                <Download size={16} />
+              </button>
+              <button
+                aria-label={t('Open in default app')}
+                title={t('Open in default app')}
+                onClick={() => {
+                  void host.act('open_asset', { id: asset.id }).catch(() => {});
+                }}
+              >
+                <ArrowUpRight size={16} />
+              </button>
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }

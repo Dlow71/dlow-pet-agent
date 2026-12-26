@@ -1,0 +1,420 @@
+.office-studio {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  background: var(--bg);
+  font: 13px/1.55 var(--font-sans);
+  user-select: text;
+  isolation: isolate;
+}
+.office-studio :is(.os-rail, .os-top)[hidden],
+.office-studio .os-pane[hidden] {
+  display: none;
+}
+.os-top,
+.os-message,
+.os-line,
+.os-heading,
+.os-search,
+.os-rail nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.os-top {
+  min-height: 49px;
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 7px 14px;
+  -webkit-app-region: drag;
+  background: var(--frame-gradient);
+}
+[data-native-chrome='mac'] .os-top {
+  padding-left: 90px;
+}
+[data-native-chrome='win'] .os-top {
+  padding-right: 150px;
+}
+.os-top b,
+.os-line small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.os-top b {
+  font-size: 14px;
+  font-weight: 620;
+}
+.os-space {
+  flex: 1;
+}
+.os-top small {
+  flex-shrink: 0;
+}
+.os-docx {
+  color: #347ad0;
+}
+.os-pptx {
+  color: #c7623e;
+}
+.os-xlsx {
+  color: #24855c;
+}
+.office-studio :is(.os-top, .os-rail, .os-message) button {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 9px;
+  font-weight: 530;
+  line-height: 1.45;
+  font-size: 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text);
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+.office-studio .os-top button {
+  background: transparent;
+  font-size: 13px;
+}
+.office-studio :is(.os-top, .os-rail, .os-message) button:disabled {
+  opacity: 0.47;
+}
+.office-studio :is(.os-top, .os-rail, .os-message) button:not(:disabled):hover,
+.office-studio .os-rail button[data-on='true'] {
+  background: var(--bg-hover);
+  color: var(--accent-text);
+}
+.office-studio :is(.os-top, .os-rail) button.os-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  padding: 7px 13px;
+}
+.office-studio :is(.os-top, .os-rail) button.os-primary:not(:disabled):hover {
+  background: var(--accent-hover);
+  color: var(--accent-contrast);
+}
+.os-message {
+  padding: 4px 18px;
+  font-size: 12px;
+  background: var(--success-bg);
+  color: var(--success);
+  overflow-wrap: anywhere;
+}
+.os-message span {
+  flex: 1;
+}
+.os-message[data-error='true'] {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.office-studio .os-message button {
+  padding: 4px 7px;
+  background: transparent;
+  color: inherit;
+}
+.os-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  isolation: isolate;
+}
+.os-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: #eceef2;
+  color: #202732;
+  color-scheme: light;
+  font: 14px/1.45 var(--font-sans);
+}
+.os-canvas > div:first-child {
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+}
+.os-canvas > .spin,
+.os-loading {
+  display: grid;
+  place-items: center;
+  margin: auto;
+}
+.os-reading {
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+  padding: 32px 10%;
+  font-size: 16px;
+  line-height: 1.85;
+}
+.os-reading p {
+  margin-bottom: 14px;
+}
+.os-rail {
+  display: flex;
+  flex-direction: column;
+  width: clamp(316px, 27vw, 420px);
+  border-left: 1px solid var(--border);
+  background: var(--bg-raised);
+  overflow-wrap: anywhere;
+  position: relative;
+}
+.os-rail nav {
+  padding: 8px 12px;
+  gap: 2px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.office-studio .os-rail nav button {
+  flex: 1;
+  background: transparent;
+  padding: 8px 5px;
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.office-studio .os-rail nav button[data-on='true'] {
+  font-weight: 650;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.os-scrollpane {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding: 0 16px 16px;
+}
+.os-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding-top: 16px;
+}
+.os-heading {
+  font-size: 14px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+}
+.os-heading:not(:first-child) {
+  margin-top: 7px;
+}
+.office-studio .os-line button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.os-line {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.office-studio :is(.os-top, .os-rail, .os-reading) small {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.os-heading small,
+.os-line small:last-child,
+.os-line small + button.os-primary,
+.os-line small:first-child + button {
+  margin-left: auto;
+}
+.os-line small:first-child {
+  flex: 1;
+}
+.os-rail textarea,
+.os-rail input:not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  padding: 10px 12px;
+  resize: vertical;
+  font: 13px/1.65 var(--font-sans);
+}
+.os-rail textarea {
+  min-height: 84px;
+}
+.os-rail input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.os-rail :is(input, textarea)::placeholder {
+  color: var(--text-dim);
+}
+.os-rail .os-search {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 4px 8px;
+  color: var(--text-muted);
+}
+.os-rail .os-search:focus-within {
+  border-color: var(--accent);
+}
+.os-rail .os-search input:not([type='checkbox']) {
+  padding: 5px 0;
+  outline: none;
+  border: 0;
+  background: none;
+}
+.os-info,
+.os-empty {
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.75;
+  white-space: pre-line;
+}
+.os-empty {
+  display: grid;
+  gap: 7px;
+  padding: 18px 14px;
+  justify-items: start;
+}
+.office-studio .os-rail .os-link {
+  color: var(--accent-text);
+  background: transparent;
+  font-weight: 550;
+  padding: 3px 1px;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.os-scope,
+.os-scroll {
+  overflow: auto;
+  max-height: 32vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.os-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  background: var(--bg);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.os-block[data-chosen='true'] {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
+}
+.os-block p,
+.os-block del,
+.os-block ins {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+.os-block strong,
+.os-warning {
+  font-size: 12px;
+  font-weight: 550;
+}
+.os-warning {
+  color: var(--warning);
+  background: var(--warning-bg);
+  padding: 3px 6px;
+  border-radius: 5px;
+}
+.os-scroll {
+  gap: 4px;
+  max-height: 170px;
+}
+.os-rail label {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+.os-rail summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--accent-text);
+  margin-block: 4px;
+}
+.office-studio .os-rail .os-excerpt {
+  white-space: pre-wrap;
+  text-align: left;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.os-diff del,
+.os-diff ins {
+  border-radius: 6px;
+  padding: 8px 9px;
+}
+.os-diff del {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.os-diff ins {
+  background: var(--success-bg);
+  color: var(--success);
+  text-decoration: none;
+}
+.os-diff label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.os-bottom {
+  position: sticky;
+  bottom: -16px;
+  background: var(--bg-raised);
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 970px) {
+  .os-top button span,
+  .os-top small {
+    display: none;
+  }
+  .os-rail {
+    width: 308px;
+  }
+  .os-scrollpane {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .os-rail {
+    position: absolute;
+    right: 0;
+    inset-block: 0;
+    z-index: 2;
+    width: min(345px, 95vw);
+    box-shadow: var(--popover-shadow);
+  }
+  .os-top {
+    gap: 2px;
+    padding-inline: 6px;
+  }
+  .os-top b {
+    font-size: 12px;
+  }
+  .os-top > svg {
+    display: none;
+  }
+  [data-native-chrome='win'] .os-top {
+    padding-right: 142px;
+  }
+}

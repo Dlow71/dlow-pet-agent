@@ -1,9 +1,13 @@
+import { officeFormat } from '../../../../packages/contracts/src/office';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronRight,
   Code2,
   FileCode2,
+  FileText,
+  Presentation,
+  Sheet,
   Folder,
   FolderOpen,
   GitBranch,
@@ -21,6 +25,16 @@ interface Entry {
   directory: boolean;
   symlink: boolean;
 }
+function EntryIcon({ entry }: { entry: Entry }) {
+  if (entry.directory) return <Folder size={15} />;
+  switch (officeFormat(entry.path)) {
+    case 'docx': return <FileText color="#367dc8" size={15} />;
+    case 'pptx': return <Presentation color="#c65936" size={15} />;
+    case 'xlsx': return <Sheet color="#23865b" size={15} />;
+    default: return <FileCode2 size={15} />;
+  }
+}
+
 interface Document {
   path: string;
   text: string;
@@ -35,9 +49,11 @@ interface GitView {
 
 export function WorkspacePanel({
   host,
+  onOffice,
   onChat,
 }: {
   host: Host;
+  onOffice: (path: string, workspaceId: string) => void;
   onChat: (prompt?: string) => void;
 }) {
   const { t } = useTranslation();
@@ -190,9 +206,9 @@ export function WorkspacePanel({
     <section className="workspace-panel">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">PI CODING AGENT</div>
+          <div className="eyebrow">{t('Local workspace')}</div>
           <h1>{t('Your project. Within reach.')}</h1>
-          <p>{t('Open a folder, describe a change, and let Pi work with your actual code.')}</p>
+          <p>{t('Choose a folder to edit Office documents, collect research notes or work with Pi on code.')}</p>
         </div>
         <button
           className="button primary"
@@ -210,7 +226,7 @@ export function WorkspacePanel({
           <div className="workspace-orbit">
             <Code2 size={36} />
           </div>
-          <h2>{t('From conversation to working code.')}</h2>
+          <h2>{t('One folder for your project.')}</h2>
           <p>
             {t(
               'Pi can read, search, edit and create source files in your chosen folder. Each workspace can hold multiple conversations.',
@@ -219,7 +235,7 @@ export function WorkspacePanel({
           <div className="workspace-features">
             <span>
               <FileCode2 size={16} />
-              {t('Real source files')}
+              {t('Office and code')}
             </span>
             <span>
               <GitBranch size={16} />
@@ -330,10 +346,12 @@ export function WorkspacePanel({
                         title={entry.path}
                         onClick={() => {
                           if (entry.directory) setPath(entry.path);
+                          else if (officeFormat(entry.path) && state.settings.capabilities.office)
+                            onOffice(entry.path, workspace.id);
                           else void open(entry.path);
                         }}
                       >
-                        {entry.directory ? <Folder size={15} /> : <FileCode2 size={15} />}
+                        <EntryIcon entry={entry} />
                         <span>
                           {entry.name}
                           {entry.symlink ? ' ↗' : ''}
