@@ -801,17 +801,15 @@ function Workbench({ host, panel }: { host: Host; panel: boolean }) {
           />
         )}
         {office && office.sessionId === state.activeSessionId && (
-          <Suspense fallback={<div className="modal-backdrop"><LoaderCircle className="spin"/></div>}>
-            <OfficeStudio
-              key={JSON.stringify(office.source)}
-              source={office.source}
-              state={state}
-              close={() => setOffice(undefined)}
-              openDeck={(assetId) =>
-                setOffice({ sessionId: state.activeSessionId, source: { assetId } })
-              }
-            />
-          </Suspense>
+          <OfficeStudio
+            key={JSON.stringify(office.source)}
+            source={office.source}
+            state={state}
+            close={() => setOffice(undefined)}
+            openDeck={(assetId) =>
+              setOffice({ sessionId: state.activeSessionId, source: { assetId } })
+            }
+          />
         )}
         {previewFile && (
           <FilePreview host={host} asset={previewFile} onClose={() => setPreviewFile(undefined)} />
@@ -1875,4 +1873,34 @@ function Pet({ host }: { host: Host }) {
 const TerminalPanel = lazy(async () => ({
   default: (await import('./components/terminal-panel')).TerminalPanel,
 }));
-const OfficeStudio = lazy(() => import('./office/studio'));
+// Start the file read as soon as the module resolves, without the nested
+// Suspense fallback delay. The editor stays out of the initial chat bundle.
+type StudioModule = typeof import('./office/studio').default;
+function OfficeStudio(props: Parameters<StudioModule>[0]) {
+  const { t } = useTranslation();
+  const [Studio, setStudio] = useState<StudioModule>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void import('./office/studio').then(
+      (module) => { if (alive) setStudio(() => module.default); },
+      () => { if (alive) setFailed(true); },
+    );
+    return () => { alive = false; };
+  }, []);
+  if (Studio) return <Studio {...props} />;
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t('Office editor')}>
+      <div className={failed ? 'modal modal-heading' : 'modal-heading'}>
+        {failed ? (
+          <span role="alert">{t('Unable to open this file')}</span>
+        ) : (
+          <LoaderCircle className="spin" />
+        )}
+        <IconButton label={t('Close')} onClick={props.close}>
+          <X size={18} />
+        </IconButton>
+      </div>
+    </div>
+  );
+}

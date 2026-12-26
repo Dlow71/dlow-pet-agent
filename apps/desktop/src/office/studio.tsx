@@ -204,10 +204,18 @@ export default function Studio({ source, state, close, openDeck }: Props) {
     active.current = true;
     void (async () => {
       try {
+        // Fetch the editor code while the host validates the file and checks
+        // for other editors. Do not pass it bytes until validation completes.
+        const hint =
+          'path' in source
+            ? source.path
+            : state.assets.find((asset) => asset.id === source.assetId)?.name;
+        const expected = officeFormat(hint ?? '');
+        if (expected) void loadEditor[expected]().catch(() => {});
         const file = await invoke<OfficeFile>('open');
         if (controller.signal.aborted) return;
         const kind = officeFormat(file.name);
-        if (kind) void loadEditor[kind]().catch(() => {});
+        if (kind && kind !== expected) void loadEditor[kind]().catch(() => {});
         const indexed = await processFile(file, controller.signal);
         if (controller.signal.aborted) return;
         setIssue(file.issue);
