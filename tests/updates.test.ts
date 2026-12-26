@@ -2,9 +2,10 @@ import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { cleanupInstalledUpdate } from '../apps/desktop/electron/windows-update-cache';
 import {
   Updates,
   compareSemver,
@@ -23,7 +24,7 @@ class MockAutoUpdater extends EventEmitter implements AutoUpdaterLike {
   autoInstallOnAppQuit = true;
   channel: string | null = null;
   allowDowngrade = true;
-  feedConfig: { provider: 'generic'; url: string; channel?: string } | null = null;
+  feedConfig: Parameters<AutoUpdaterLike['setFeedURL']>[0] | null = null;
   checkCalls = 0;
   downloadCalls = 0;
   installCalls = 0;
@@ -31,7 +32,7 @@ class MockAutoUpdater extends EventEmitter implements AutoUpdaterLike {
   nextDownload: (() => Promise<void>) | null = null;
   nextInstall: (() => void) | null = null;
 
-  setFeedURL(options: { provider: 'generic'; url: string; channel?: string }) {
+  setFeedURL(options: Parameters<AutoUpdaterLike['setFeedURL']>[0]) {
     this.feedConfig = options;
   }
 
@@ -120,6 +121,7 @@ test('auto updater checks silently without auto-downloading and only downloads/i
     provider: 'generic',
     url: 'https://updates.example.test/dlowapi/',
     channel: 'electron',
+    useMultipleRangeRequest: false,
   });
 
   // Silent check failure must stay quiet and not surface an error state.
@@ -478,4 +480,77 @@ test('release feeds reject preview-only packages and isolate each validated uplo
     await expect(prepareUpdateFeed(options)).rejects.toThrow(/Missing blockmap/);
     expect(readdirSync(outputDir).sort()).toEqual(before);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('cleanup removes only an installed Waven payload and preserves the delta base and future updates', async () => {
+  const cache = mkdtempSync(join(tmpdir(), 'waven-update-cache-'));
+  try {
+    const pending = join(cache, 'pending');
+    mkdirSync(pending);
+    const installed = 'Waven-0.6.2-win-x64.exe';
+    const future = 'Waven-0.6.3-win-x64.exe';
+    const meta = join(pending, 'update-info.json');
+    const keep = [
+      join(cache, 'installer.exe'), join(cache, 'current.blockmap'),
+      join(pending, future), join(pending, 'other.exe'), join(cache, 'companion.sqlite'),
+      join(pending, 'current.blockmap'),
+    ];
+    for (const file of [...keep, join(pending, installed)]) writeFileSync(file, 'keep');
+    writeFileSync(meta, JSON.stringify({ fileName: future }));
+    await cleanupInstalledUpdate(cache, '0.6.1');
+    expect(existsSync(join(pending, installed))).toBe(true);
+    await cleanupInstalledUpdate(cache, '0.6.2');
+    expect(existsSync(join(pending, installed))).toBe(false);
+    expect(JSON.parse(readFileSync(meta, 'utf8')).fileName).toBe(future);
+    for (const file of keep) expect(readFileSync(file, 'utf8')).toBe('keep');
+    await cleanupInstalledUpdate(cache, '0.6.3');
+    expect(existsSync(join(pending, future))).toBe(false);
+    expect(existsSync(meta)).toBe(false);
+    expect(existsSync(join(pending, 'current.blockmap'))).toBe(false);
+    expect(readFileSync(join(cache, 'current.blockmap'), 'utf8')).toBe('keep');
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+  }
+});
+
+test('cleanup leaves a redirected pending directory untouched', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'waven-cache-link-'));
+  try {
+    const cache = join(root, 'cache');
+    const other = join(root, 'other');
+    mkdirSync(cache);
+    mkdirSync(other);
+    const file = join(other, 'Waven-0.6.2-win-x64.exe');
+    writeFileSync(file, 'keep');
+    symlinkSync(other, join(cache, 'pending'), process.platform === 'win32' ? 'junction' : 'dir');
+    await cleanupInstalledUpdate(cache, '0.6.2');
+    expect(readFileSync(file, 'utf8')).toBe('keep');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('insufficient space for a reconstructed EXE stops download before the updater writes bytes', async () => {
+  const cache = mkdtempSync(join(tmpdir(), 'waven-space-'));
+  try {
+    const updater = new MockAutoUpdater();
+    updater.nextCheck = async () => {
+      updater.emit('update-available', {
+        version: '0.6.2',
+        files: [{ url: 'Waven-0.6.2-win-x64.exe', size: Number.MAX_SAFE_INTEGER, sha512: 'fixture' }],
+      });
+    };
+    const updates = new Updates({
+      platform: 'win32', version: '0.6.1', feedUrl: 'https://example.test/',
+      enabled: true, windowsCacheDir: cache, updater, changed() {}, beforeInstall() {},
+    });
+    await updates.check();
+    const result = await updates.action('download_update');
+    expect(result.phase).toBe('error');
+    expect(result.error).toContain('Not enough space');
+    expect(updater.downloadCalls).toBe(0);
+    expect(updater.installCalls).toBe(0);
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+  }
 });

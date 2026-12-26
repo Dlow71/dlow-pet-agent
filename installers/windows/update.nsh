@@ -10,9 +10,9 @@
     ${OrIf} ${UAC_IsAdmin}
       ${If} $LANGUAGE == 2052
       ${OrIf} $LANGUAGE == 1028
-        Banner::show /NOUNLOAD "正在更新 Waven，完成后会自动重新打开。"
+        Banner::show /NOUNLOAD "正在更新 Waven，稍后自动重启。"
       ${Else}
-        Banner::show /NOUNLOAD "Updating Waven. The app will reopen automatically."
+        Banner::show /NOUNLOAD "Updating Waven. Restarting soon."
       ${EndIf}
     ${EndIf}
   ${EndIf}

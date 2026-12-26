@@ -1,5 +1,6 @@
 import updaterPackage from 'electron-updater';
 import { assert } from './util';
+import { hasDownloadSpace, type InstallerDownload } from './windows-update-cache';
 
 export type UpdatePhase =
   | 'idle'
@@ -31,7 +32,12 @@ export interface AutoUpdaterLike {
   autoInstallOnAppQuit: boolean;
   channel: string | null;
   allowDowngrade: boolean;
-  setFeedURL(options: { provider: 'generic'; url: string; channel?: string }): void;
+  setFeedURL(options: {
+    provider: 'generic';
+    url: string;
+    channel?: string;
+    useMultipleRangeRequest?: boolean;
+  }): void;
   on(event: string, listener: (...args: any[]) => void): any;
   checkForUpdates(): Promise<any>;
   downloadUpdate(): Promise<any>;
@@ -44,6 +50,7 @@ export interface UpdatesOptions {
   feedUrl?: string | null;
   mode?: UpdateMode;
   platform?: NodeJS.Platform;
+  windowsCacheDir?: string;
   arch?: NodeJS.Architecture;
   allowInsecureLocal?: boolean;
   changed: (status: UpdateStatus) => void;
@@ -309,12 +316,15 @@ export class Updates {
   private installationPending = false;
   private candidateIdentity: string | null = null;
   private downloadedIdentity: string | null = null;
+  private readonly windowsCacheDir?: string;
+  private installer?: InstallerDownload;
   private initialTimer?: ReturnType<typeof setTimeout>;
   private pollTimer?: ReturnType<typeof setInterval>;
 
   constructor(options: UpdatesOptions) {
     this.version = options.version;
     this.platform = options.platform ?? process.platform;
+    if (this.platform === 'win32') this.windowsCacheDir = options.windowsCacheDir;
     this.arch = options.arch ?? process.arch;
     this.allowInsecureLocal = options.allowInsecureLocal === true;
     this.feedUrl = normalizeFeedUrl(options.feedUrl, this.allowInsecureLocal);
@@ -354,9 +364,14 @@ export class Updates {
         provider: 'generic',
         url: this.feedUrl,
         channel: 'electron',
+        // CNB serves single byte ranges but not multipart/byteranges.
+        ...(this.platform === 'win32' ? { useMultipleRangeRequest: false } : {}),
       });
       this.updater.on('update-available', (info: any) => {
         this.checkSucceeded = true;
+        this.installer = Array.isArray(info?.files)
+          ? info.files.find((file: any) => /\.exe(?:[?#]|$)/i.test(file?.url))
+          : undefined;
         // Compare package contents, so changing a mirror does not invalidate a
         // downloaded package, while replacing bytes under the same version does.
         this.candidateIdentity = JSON.stringify([
@@ -413,6 +428,7 @@ export class Updates {
   private markCurrent(silent: boolean) {
     this.checkSucceeded = true;
     this.candidateIdentity = null;
+    this.installer = undefined;
     this.downloadedIdentity = null;
     this.set({ phase: silent ? 'idle' : 'current', version: null, notes: null,
       downloadUrl: null, downloaded: 0, total: null, error: null, checkedAt: Date.now() });
@@ -595,6 +611,14 @@ export class Updates {
           assert(target, 'The update download must use HTTPS.');
           assert(this.openExternal, 'Cannot open external update download');
           await this.openExternal(target);
+          return { ...this.status };
+        }
+        if (this.windowsCacheDir && requestedVersion && this.installer &&
+            !(await hasDownloadSpace(this.windowsCacheDir, requestedVersion, this.installer))) {
+          this.set({
+            phase: 'error',
+            error: 'Not enough space for the full installer. Free space on the update cache drive and retry.',
+          });
           return { ...this.status };
         }
         this.set({ phase: 'downloading', downloaded: 0, total: null, error: null });

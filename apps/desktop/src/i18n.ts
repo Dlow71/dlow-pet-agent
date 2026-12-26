@@ -189,6 +189,8 @@ const zh: Record<string, string> = {
   'You are up to date.': '当前已是最新版本。',
   'Available version': '可用版本',
   'Downloading update…': '正在下载更新…',
+  'Not enough space for the full installer. Free space on the update cache drive and retry.':
+    '更新缓存所在磁盘空间不足。差分更新也需要生成完整安装包，请释放空间后重试。',
   'Update download progress': '更新下载进度',
   'Download update': '下载更新',
   'Update verified. Waven will back up your chats and reopen automatically. This may take a few minutes.':

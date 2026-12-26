@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -32,9 +35,10 @@ var send = user32.NewProc("SendMessageW")
 var chinese bool
 
 const (
-	progressClass = 0x20  // ICC_PROGRESS_CLASS
-	setRange      = 0x406 // PBM_SETRANGE32
-	setPosition   = 0x402 // PBM_SETPOS
+	diskFull      = syscall.Errno(112) // ERROR_DISK_FULL
+	progressClass = 0x20               // ICC_PROGRESS_CLASS
+	setRange      = 0x406              // PBM_SETRANGE32
+	setPosition   = 0x402              // PBM_SETPOS
 )
 
 type downloadWindow struct{ parent, bar uintptr }
@@ -124,41 +128,106 @@ func fetch(path string, size int64) error {
 		}
 	}
 }
+
+// NSIS consumes the rest of the raw command line after /D=. Keep it
+// unquoted, even with spaces, and escape every other argument normally.
+// The child executable always comes from the verified temporary file.
+func installerArguments(args []string) (string, error) {
+	var parts []string
+	for i, arg := range args {
+		if strings.HasPrefix(arg, "/D=") || strings.HasPrefix(arg, "/d=") {
+			// With an unquoted directory, Windows can split the path into
+			// several arguments. Do not fold trailing switches into the path.
+			for _, word := range args[i+1:] {
+				if strings.HasPrefix(word, "/") || strings.HasPrefix(word, "--") {
+					return "", invalid
+				}
+			}
+			dest := strings.Join(args[i:], " ")[3:]
+			if !filepath.IsAbs(dest) || strings.ContainsAny(dest, "\"\r\n\t") || filepath.Dir(filepath.Clean(dest)) == filepath.Clean(dest) {
+				return "", invalid
+			}
+			parts = append(parts, "/D="+dest)
+			break
+		}
+		parts = append(parts, syscall.EscapeArg(arg))
+	}
+	return strings.Join(parts, " "), nil
+}
+
 func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
 	runtime.LockOSThread()
 	lang, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetUserDefaultUILanguage").Call()
 	chinese = lang&0x3ff == 4
+	silent := slices.Contains(args, "/S")
 	size, err := strconv.ParseInt(length, 10, 64)
 	if err != nil || size <= 0 || digest == "" || address == "" {
-		message(tr("This build has no release attached. Use the full offline installer.", "此构建未绑定发行包，请使用完整离线安装包。"), 16)
-		return
+		if !silent {
+			message(tr("This build has no release attached. Use the full offline installer.", "此构建未绑定发行包，请使用完整离线安装包。"), 16)
+		}
+		return 1
 	}
-	if message(fmt.Sprintf(tr("Download %.1f MB and verify SHA-256? Allow about 4 GB of free space for temporary files and installation. Choose a folder in the wizard. Close the download window to cancel.", "下载 %.1f MB 并校验 SHA-256？建议为临时文件和安装预留约 4 GB 可用空间，可在向导中选择安装目录。关闭下载窗口可取消。"), float64(size)/1e6), 65) != 1 {
-		return
+	line, err := installerArguments(args)
+	if err != nil {
+		if !silent {
+			message(tr("Use an absolute installation folder as the last argument, for example /D=D:\\Apps\\Waven.", "请在命令末尾指定完整安装目录，例如 /D=D:\\Apps\\Waven。"), 16)
+		}
+		return 87
+	}
+	if !silent && message(fmt.Sprintf(tr("Download %.1f MB and verify SHA-256? Allow about 4 GB of free space for temporary files and installation. Choose a folder in the wizard. Close the download window to cancel.", "下载 %.1f MB 并校验 SHA-256？建议为临时文件和安装预留约 4 GB 可用空间，可在向导中选择安装目录。关闭下载窗口可取消。"), float64(size)/1e6), 65) != 1 {
+		return 1602
 	}
 	for {
-		err := install(size)
-		if err == nil || err == context.Canceled {
-			return
+		err := install(size, line, silent)
+		if err == nil {
+			return 0
 		}
-		if message(tr("Download, verification or setup failed. Retry, or cancel and use the full offline installer.", "下载、校验或安装失败。请重试，或取消后使用完整离线安装包。"), 21) != 4 {
-			return
+		if err == context.Canceled {
+			return 1602
+		}
+		code := 1
+		if exit, ok := err.(*exec.ExitError); ok {
+			code = exit.ExitCode()
+		}
+		prompt := tr("Download, verification or setup failed. Retry, or cancel and use the full offline installer.", "下载、校验或安装失败。请重试，或取消后使用完整离线安装包。")
+		if errors.Is(err, diskFull) {
+			code = int(diskFull)
+			prompt = tr("Not enough space in the temporary folder. Free space and retry.", "临时文件夹所在磁盘的空间不足，请释放空间后重试。")
+		}
+		if silent || message(prompt, 21) != 4 {
+			return code
 		}
 	}
 }
-func install(size int64) error {
+
+func install(size int64, args string, silent bool) error {
 	dir, err := os.MkdirTemp("", "WavenSetup-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "WavenSetup.exe")
-	if err = fetch(path, size); err != nil {
+	var available uint64
+	freeSpace := syscall.NewLazyDLL("kernel32.dll").NewProc("GetDiskFreeSpaceExW")
+	if ok, _, _ := freeSpace.Call(uintptr(unsafe.Pointer(wide(dir))), uintptr(unsafe.Pointer(&available)), 0, 0); ok != 0 && available < uint64(size) {
+		return diskFull
+	}
+	if silent {
+		err = download(context.Background(), nil, address, path, digest, size, func(int64) {})
+	} else {
+		err = fetch(path, size)
+	}
+	if err != nil {
 		return err
 	}
-	// Keep the existing interactive NSIS flow, including per-user directory
-	// selection, update registration and uninstall behavior.
 	cmd := exec.Command(path)
+	if args != "" {
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: syscall.EscapeArg(path) + " " + args}
+	}
 	cmd.Dir = dir
 	return cmd.Run()
 }

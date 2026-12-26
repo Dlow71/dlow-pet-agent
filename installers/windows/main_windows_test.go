@@ -25,3 +25,25 @@ func TestNativeDownloadProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallerArguments(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, ""},
+		{[]string{"--probe", "two words"}, `--probe "two words"`},
+		{[]string{"/S", "/currentuser", `/D=D:\Waven Apps\Waven`}, `/S /currentuser /D=D:\Waven Apps\Waven`},
+		{[]string{"/allusers", `/D=D:\Program`, `Files\Waven`}, `/allusers /D=D:\Program Files\Waven`},
+	} {
+		got, err := installerArguments(tc.args)
+		if err != nil || got != tc.want {
+			t.Fatalf("args=%q: got %q, err=%v", tc.args, got, err)
+		}
+	}
+	for _, args := range [][]string{{"/D="}, {`/D=C:\`}, {`/D=relative`}, {`/D=C:\Waven`, "/S"}} {
+		if _, err := installerArguments(args); err == nil {
+			t.Errorf("unexpected valid path: %q", args)
+		}
+	}
+}

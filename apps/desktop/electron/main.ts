@@ -23,6 +23,7 @@ import { AgentBrowser } from './agent-browser';
 import { EmbeddedBrowser, resolveLink } from './browser';
 import { Terminals } from './terminal';
 import { Updates } from './updates';
+import { cleanupInstalledUpdate, windowsUpdateCacheDir } from './windows-update-cache';
 import { assert, privateDir, inside, hash } from './util';
 import { commandsAllowed } from './skills';
 
@@ -385,7 +386,13 @@ if (!app.requestSingleInstanceLock()) {
           : process.platform === 'darwin' && info.updateSigned === true && app.isPackaged
             ? 'auto'
             : 'manual-download';
+      const windowsCacheDir = process.platform === 'win32' && updateMode === 'auto' && !info.preview
+        ? windowsUpdateCacheDir() : undefined;
+      if (windowsCacheDir && !process.env.DLOW_PET_DATA_DIR) {
+        void cleanupInstalledUpdate(windowsCacheDir, info.version);
+      }
       updates = new Updates({
+        windowsCacheDir,
         version: info.version,
         enabled: allowUpdateInRuntime,
         feedUrl: updateFeedUrl,
