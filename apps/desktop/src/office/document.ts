@@ -3,6 +3,7 @@ export { validateCell, coordinate, cellName } from '../../../../packages/contrac
 import type { DocumentFeedback } from '../../../../packages/contracts/src/feedback';
 import type {
   DeskFormat,
+  OfficeVersion,
   Passage,
   ResearchSource,
 } from '../../../../packages/contracts/src/office';
@@ -56,11 +57,15 @@ export function wordParagraph(pieces: Piece[], n: number) {
   }
 }
 
+export type ComparedVersion = OfficeVersion | 'origin' | 'base';
+
 export interface Slice extends Passage {
   key: string;
   offset: number;
   /** An external source has no address in the working document. */
   external?: string;
+  /** A change in a pair of verified local versions. Never part of an edit. */
+  comparison?: { version: ComparedVersion; index: number };
   feedback?: boolean;
   feedbackId?: string;
   /** Local link from a reviewer note to its editable Word excerpt. */

@@ -30,8 +30,14 @@
   font-size: 12px;
   cursor: pointer;
 }
-.os-comparison .os-block > .os-link {
-  align-self: flex-start;
+.os-comparison .os-change-actions {
+  justify-content: space-between;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+}
+.os-comparison .os-change-actions label {
+  min-height: 27px;
+  color: var(--accent-text);
 }
 .os-comparison .os-block code,
 .os-comparison .os-change-result bdi {

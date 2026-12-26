@@ -161,6 +161,18 @@ export const officeChinese: Record<string, string> = {
   'Revision checklist': '修改清单',
   'Revise with feedback': '按意见修改',
   'Draft a response': '回复草稿',
+  'Draft a point-by-point reply. Cite the selected version changes for each reviewer note. Separate changes visible in the working copy from plans and unresolved questions. If the excerpts do not show a fix, say so. Do not infer approval or submission.':
+    '请按审阅意见逐条起草回复，引用所选的版本差异。区分工作副本里可见的改动、拟采取的措施和待确认事项。摘录无法证明已修改时请明确指出，不要推断已获批准或已经提交。',
+  'Summarize the selected differences with their locations. Distinguish text and formatting changes from displayed calculation results. Cite the excerpts and flag what still needs checking. Do not infer that the original was updated.':
+    '请按位置整理修改说明。区分内容修改、格式调整和计算结果显示值的变化。引用所选摘录，列出仍需核实的事项，不要推断已写回原件。',
+  'Summarize changes': '整理修改说明',
+  'Show all changes': '显示全部差异',
+  'Original file': '原件',
+  'Initial file': '初始文件',
+  'Before change': '修改前',
+  'After change': '修改后',
+  'This change is too large to quote as a single reference.':
+    '这处差异无法完整加入参考，请改选较短的片段。',
   'Explain each reviewer comment, identify the evidence needed and give a prioritized checklist. Separate replies and previous changes. Flag marks with no text.':
     '逐条解释审阅意见，列出需要补充的证据，按优先级整理修改清单。区分回复与已有修订，标明需人工核对的无文字标记。',
   'Propose edits only to the editable excerpts in light of the reviewer feedback. Preserve evidence and citations. Explain anything that still needs confirmation.':

@@ -53,6 +53,10 @@ type Props = {
   propose: (value?: Proposal) => void;
   apply: (tracked: boolean) => void;
 };
+const responseWithChanges =
+  'Draft a point-by-point reply. Cite the selected version changes for each reviewer note. Separate changes visible in the working copy from plans and unresolved questions. If the excerpts do not show a fix, say so. Do not infer approval or submission.';
+const summarizeChanges =
+  'Summarize the selected differences with their locations. Distinguish text and formatting changes from displayed calculation results. Cite the excerpts and flag what still needs checking. Do not infer that the original was updated.';
 const feedbackPrompts = [
   'Explain each reviewer comment, identify the evidence needed and give a prioritized checklist. Separate replies and previous changes. Flag marks with no text.',
   'Propose edits only to the editable excerpts in light of the reviewer feedback. Preserve evidence and citations. Explain anything that still needs confirmation.',
@@ -81,6 +85,10 @@ const titles = {
   pptx: ['Defense slides', 'Verify claims'],
 };
 
+function canLocate(p: Slice) {
+  return !p.external || !!(p.feedback || p.comparison || p.pdfPage);
+}
+
 function Sources({
   ids,
   scope,
@@ -95,9 +103,15 @@ function Sources({
       {ids.map((i) => (
         <details key={i}>
           <summary>↳ {scope[i - 1].label}</summary>
-          <button className="os-excerpt" onClick={() => locate(scope[i - 1])}>
-            {scope[i - 1].text} {scope[i - 1].display}
-          </button>
+          {canLocate(scope[i - 1]) ? (
+            <button className="os-excerpt" onClick={() => locate(scope[i - 1])}>
+              {scope[i - 1].text} {scope[i - 1].display}
+            </button>
+          ) : (
+            <p className="os-excerpt">
+              {scope[i - 1].text} {scope[i - 1].display}
+            </p>
+          )}
         </details>
       ))}
     </>
@@ -138,6 +152,7 @@ export function Review({
   const [editing, edit] = useState<{ index: number; value: string }>();
   const count = scope.filter((p) => p.editable).length;
   const hasFeedback = scope.some((p) => p.feedback);
+  const hasChanges = scope.some((p) => p.comparison);
   const images = scope.some((p) => p.image);
   const visionMissing = images && !vision;
   const instruction =
@@ -146,9 +161,11 @@ export function Review({
       ? t(
           'Transcribe legible review marks in these crops. Flag uncertain characters. Separate the reviewer’s words from your proposed changes.',
         )
-      : hasFeedback
-        ? t(feedbackPrompts[count ? 1 : 0])
-        : '');
+      : hasChanges && !count
+        ? t(hasFeedback ? responseWithChanges : summarizeChanges)
+        : hasFeedback
+          ? t(feedbackPrompts[count ? 1 : 0])
+          : '');
   if (choice) return choice;
   if (pending)
     return (
@@ -446,9 +463,15 @@ export function Review({
           {scope.map((p, i) => (
             <article key={p.key} className="os-block">
               <div className="os-line">
-                <button className="os-link" onClick={() => locate(p)}>
-                  {i + 1} · {p.label}
-                </button>
+                {canLocate(p) ? (
+                  <button className="os-link" onClick={() => locate(p)}>
+                    {i + 1} · {p.label}
+                  </button>
+                ) : (
+                  <strong dir="auto">
+                    {i + 1} · {p.label}
+                  </strong>
+                )}
                 <small>{t(p.editable ? 'Editable' : 'Reference')}</small>
                 {p.editable && (
                   <button
@@ -505,12 +528,18 @@ export function Review({
       )}
       <div className="os-heading">{t('Ask about this selection')}</div>
       <div className="os-line">
+        {hasChanges && (
+          <button onClick={() => setPrompt(t(summarizeChanges))}>{t('Summarize changes')}</button>
+        )}
         {hasFeedback &&
           format !== 'pdf' &&
           feedbackPrompts.map(
             (text, i) =>
               (i !== 1 || !!count) && (
-                <button key={text} onClick={() => setPrompt(t(text))}>
+                <button
+                  key={text}
+                  onClick={() => setPrompt(t(i === 2 && hasChanges ? responseWithChanges : text))}
+                >
                   {t(['Revision checklist', 'Revise with feedback', 'Draft a response'][i])}
                 </button>
               ),

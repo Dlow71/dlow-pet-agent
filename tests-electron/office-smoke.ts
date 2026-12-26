@@ -658,6 +658,26 @@ try {
   assert.equal(await diffs.count(), 2);
   const title = diffs.filter({ hasText: 'Pilot results' });
   assert.equal(await title.locator('del').innerText(), 'Title');
+  const citeTitle = title.locator('.os-change-actions input');
+  await citeTitle.check();
+  await page.locator('.os-rail nav button').first().click();
+  const quoted = page.locator('.os-scope article').filter({ hasText: 'Pilot results' });
+  await quoted.waitFor();
+  assert.match(await quoted.innerText(), /Reference|参考/);
+  assert.match(await quoted.innerText(), /Before change|修改前/);
+  assert.match(await quoted.innerText(), /After change|修改后/);
+  assert.match(
+    await page.locator('.os-pane:visible textarea').inputValue(),
+    /Summarize the selected differences|按位置整理修改说明/,
+  );
+  await quoted.locator('button.os-link').click();
+  await citeTitle.waitFor();
+  assert.equal(await diffs.count(), 1);
+  assert(await citeTitle.isChecked());
+  await page.getByRole('button', { name: /^(Show all changes|显示全部差异)$/ }).click();
+  await diffs.nth(1).waitFor();
+  await citeTitle.uncheck();
+  await citeTitle.check();
   await title
     .getByRole('button', { name: /^(Preview undo for this change|预览还原这一处)$/ })
     .click();
@@ -668,6 +688,10 @@ try {
     .locator('.os-message')
     .filter({ hasText: /回读核验并应用|Verified and applied/ })
     .waitFor();
+  assert.equal(await page.locator('.os-scope article').count(), 0);
+  console.log(
+    'Verified a read-only version citation, exact navigation and invalidation after editing.',
+  );
   await page.locator('.os-rail nav button').last().click();
   const base = page.getByRole('button', { name: /^(Compare with initial file|与初始文件对比)$/ });
   await base.click();

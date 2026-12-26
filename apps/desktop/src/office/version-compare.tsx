@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, LocateFixed, Undo2, Search, LoaderCircle } from 'lucide-react';
-import type { OfficeFile, OfficeVersion } from '../../../../packages/contracts/src/office';
-import { difference, targets, type Change, type Comparison } from './comparison';
-import { plan, select, type Piece } from './document';
+import type { OfficeFile } from '../../../../packages/contracts/src/office';
+import { targets, type Change, type Comparison } from './comparison';
+import { plan, select, type ComparedVersion, type Piece, type Slice } from './document';
+import { changeKey, changeReference, visibleDelta, paragraphPreview } from './change-reference';
 import { processFile } from './jobs';
 import { layoutChanges } from './layout-changes';
 import './version-compare.css';
 
 type Props = {
-  current: OfficeFile & { pieces: Piece[] };
-  version: OfficeVersion | 'origin' | 'base';
+  current: OfficeFile & { pieces: Piece[]; checksum: string };
+  version: ComparedVersion;
+  focusKey?: string;
+  selected: Slice[];
+  toggle: (key: string, reference?: Slice) => void;
   fetchPrevious: () => Promise<Pick<OfficeFile, 'name' | 'bytes'>>;
   close: () => void;
   locate: (p: Piece) => void;
@@ -49,7 +53,7 @@ function TextDelta({ change: c }: { change: Change }) {
     return (
       <details className="os-format-context">
         <summary>
-          <span dir="auto">{Array.from(text.slice(0, 110)).slice(0, 42).join('')}…</span>
+          <span dir="auto">{paragraphPreview(text)}</span>
           <span>{t('Collapse paragraph')}</span>
         </summary>
         <p dir="auto">{text}</p>
@@ -64,17 +68,16 @@ function TextDelta({ change: c }: { change: Change }) {
         {c.after && <ins>{c.after}</ins>}
       </>
     );
-  const { prefix, removed, inserted, suffix } = difference(c.before, c.after);
-  const fold = prefix.length > 100 || suffix.length > 100;
+  const { start, removed, inserted, end, folded } = visibleDelta(c.before, c.after);
   return (
     <>
       <div className="os-change-text">
-        {prefix.length > 100 ? '…' + Array.from(prefix).slice(-90).join('') : prefix}
+        {start}
         {removed && <del>{removed}</del>}
         {inserted && <ins>{inserted}</ins>}
-        {suffix.length > 100 ? Array.from(suffix).slice(0, 90).join('') + '…' : suffix}
+        {end}
       </div>
-      {fold && (
+      {folded && (
         <details>
           <summary>{t('Full context')}</summary>
           <p>{c.before}</p>
@@ -88,6 +91,9 @@ function TextDelta({ change: c }: { change: Change }) {
 export function VersionCompare({
   current,
   version,
+  focusKey,
+  selected,
+  toggle,
   fetchPrevious,
   close,
   locate,
@@ -101,6 +107,8 @@ export function VersionCompare({
   const [limit, setLimit] = useState(30);
   const [showResults, setShowResults] = useState(false);
   const [showFormat, setShowFormat] = useState(true);
+  const [focus, setFocus] = useState(focusKey);
+  const references = useMemo(() => new Set(selected.map((s) => s.key)), [selected]);
   useEffect(() => {
     const controller = new AbortController();
     setResult(undefined);
@@ -138,6 +146,7 @@ export function VersionCompare({
   const formatted = items.filter((x) => x.change.kind === 'formatted').length;
   const calculated = items.filter((x) => x.change.kind === 'result').length;
   const visible = useMemo(() => {
+    if (focus) return items.filter(({ i }) => changeKey(current, version, i) === focus);
     const needle = query.trim().toLowerCase();
     return items.filter(
       ({ change: c, rows }) =>
@@ -153,7 +162,7 @@ export function VersionCompare({
             ...(rows?.flatMap((r) => [r.label, r.before, r.after]) ?? []),
           ].some((s) => s?.toLowerCase().includes(needle))),
     );
-  }, [items, query, calculated, showResults, formatted, showFormat]);
+  }, [items, query, calculated, showResults, formatted, showFormat, focus, current, version]);
   return (
     <section className="os-comparison">
       <div className="os-line">
@@ -200,7 +209,18 @@ export function VersionCompare({
               {t('Only part of this comparison fits in the preview.')}
             </small>
           )}
-          {formatted > 0 && formatted !== items.length && (
+          {focus && (
+            <button
+              className="os-link"
+              onClick={() => {
+                setShowResults(true);
+                setFocus(undefined);
+              }}
+            >
+              {t('Show all changes')}
+            </button>
+          )}
+          {!focus && formatted > 0 && formatted !== items.length && (
             <label className="os-line">
               <input
                 type="checkbox"
@@ -210,7 +230,7 @@ export function VersionCompare({
               {t('Include format-only changes · {{count}}', { count: formatted })}
             </label>
           )}
-          {calculated > 0 && calculated !== items.length && (
+          {!focus && calculated > 0 && calculated !== items.length && (
             <label className="os-line">
               <input
                 type="checkbox"
@@ -220,7 +240,7 @@ export function VersionCompare({
               {t('Include calculated results · {{count}}', { count: calculated })}
             </label>
           )}
-          {items.length > 3 && (
+          {!focus && items.length > 3 && (
             <div className="os-search">
               <Search size={14} />
               <input
@@ -253,8 +273,13 @@ export function VersionCompare({
             const display = (s: string) => (c.notes ? s.replace('Notes', t('Speaker notes')) : s);
             const label =
               (c.previousLabel ? display(c.previousLabel) + ' → ' : '') + display(c.label);
+            const title = t(
+              c.kind === 'edited' && /\.xlsx$/i.test(current.name) ? 'Edited cell' : badges[c.kind],
+            );
+            const key = changeKey(current, version, i);
+            const checked = references.has(key);
             return (
-              <article key={i} className="os-block os-diff">
+              <article key={i} className="os-block os-diff" data-chosen={checked}>
                 <div className="os-line">
                   {piece ? (
                     <button className="os-link" onClick={() => locate(piece)}>
@@ -264,13 +289,7 @@ export function VersionCompare({
                   ) : (
                     <strong>{label}</strong>
                   )}
-                  <small>
-                    {t(
-                      c.kind === 'edited' && /\.xlsx$/i.test(current.name)
-                        ? 'Edited cell'
-                        : badges[c.kind],
-                    )}
-                  </small>
+                  <small>{title}</small>
                 </div>
                 <TextDelta change={c} />
                 {c.formatting && (
@@ -293,18 +312,47 @@ export function VersionCompare({
                     <bdi>{c.result ?? '—'}</bdi>
                   </small>
                 )}
-                {piece && canUndo(piece, c) && (
-                  <button
-                    className="os-link"
-                    disabled={disabled}
-                    onClick={() => restore(piece, c.before!)}
-                  >
-                    <Undo2 size={13} />
-                    {t(
-                      c.formatting ? 'Preview undo for text only' : 'Preview undo for this change',
-                    )}
-                  </button>
-                )}
+                <div className="os-line os-change-actions">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      aria-label={t('Add as reference') + ' · ' + label}
+                      onChange={() =>
+                        toggle(
+                          key,
+                          checked
+                            ? undefined
+                            : changeReference(
+                                current,
+                                version,
+                                i,
+                                c,
+                                title + ' · ' + label,
+                                t,
+                                i18n.language,
+                              ),
+                        )
+                      }
+                    />
+                    {t('Add as reference')}
+                  </label>
+                  {piece && canUndo(piece, c) && (
+                    <button
+                      className="os-link"
+                      disabled={disabled}
+                      onClick={() => restore(piece, c.before!)}
+                    >
+                      <Undo2 size={13} />
+                      {t(
+                        c.formatting
+                          ? 'Preview undo for text only'
+                          : 'Preview undo for this change',
+                      )}
+                    </button>
+                  )}
+                </div>
               </article>
             );
           })}

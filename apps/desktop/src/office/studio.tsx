@@ -59,6 +59,7 @@ import {
   wordParagraph,
   select,
   type Editor,
+  type ComparedVersion,
   type Piece,
   type Indexed,
   type Slice,
@@ -223,7 +224,8 @@ export default function Studio({
   const [manual, setManual] = useState(false);
   const [proposal, setProposal] = useState<Proposal>();
   const [undo, setUndo] = useState<Snapshot>();
-  const [comparison, setComparison] = useState<OfficeVersion | 'origin' | 'base'>();
+  const [comparison, setComparison] = useState<ComparedVersion>();
+  const [focusChange, setFocusChange] = useState<string>();
   const [resume, setResume] = useState<OfficeVersion>();
   const reviewing = manual || !!requestId || !!slides || !!proposal;
   useLayoutEffect(() => {
@@ -309,10 +311,13 @@ export default function Studio({
       probeSequence.current++;
     };
   }, [doc?.base, paused]);
-  function go(next: Tab, checks = false) {
+  function go(next: Tab, checks = false, referenceKey?: string) {
     setOpenChecks(checks);
     if (next === 'Versions' || next === 'Navigate') setCompanion(undefined);
-    if (next === 'Versions') void checkDisk();
+    if (next === 'Versions') {
+      setFocusChange(referenceKey);
+      void checkDisk();
+    }
     setTab(next);
     show(true);
     if (next === 'Sources') setOpenedLibrary(true);
@@ -330,8 +335,8 @@ export default function Studio({
   function resetScope() {
     setPendingScope(undefined);
     setScope((list) =>
-      list.some((p) => !p.external || p.feedback)
-        ? list.filter((p) => p.external && !p.feedback)
+      list.some((p) => !p.external || p.feedback || p.comparison)
+        ? list.filter((p) => p.external && !p.feedback && !p.comparison)
         : list,
     );
     setProposal(undefined);
@@ -748,6 +753,13 @@ export default function Studio({
       return;
     }
     if ('external' in piece && piece.external) {
+      if (piece.comparison) {
+        if (dirty || piece.external !== doc?.checksum)
+          return report(new Error('Review scope changed'));
+        setComparison(piece.comparison.version);
+        go('Versions', false, piece.key);
+        return;
+      }
       if (piece.feedback) {
         setJump({
           id: piece.feedbackId,
@@ -1005,6 +1017,7 @@ export default function Studio({
       setIssue(undefined);
       fresh();
       setDoc({ ...doc, ...result });
+      setScope((list) => list.filter((p) => p.comparison?.version !== 'base'));
       setStatus(t('Project file updated'));
     });
   }
@@ -1487,7 +1500,21 @@ export default function Studio({
                     key={typeof comparison === 'string' ? comparison : comparison.id}
                     current={doc}
                     version={comparison}
-                    close={() => setComparison(undefined)}
+                    focusKey={focusChange}
+                    selected={scope}
+                    toggle={(key, reference) => {
+                      if (reference) add([reference]);
+                      else if (scope.some((s) => s.key === key))
+                        setScope((list) => list.filter((s) => s.key !== key));
+                      else
+                        report(
+                          new Error('This change is too large to quote as a single reference.'),
+                        );
+                    }}
+                    close={() => {
+                      setFocusChange(undefined);
+                      setComparison(undefined);
+                    }}
                     fetchPrevious={async () => {
                       if (comparison === 'origin')
                         return invoke<Pick<OfficeFile, 'name' | 'bytes'>>('origin');
@@ -1504,7 +1531,7 @@ export default function Studio({
                         bytes: await invoke<Uint8Array>('history', { version: comparison.id }),
                       };
                     }}
-                    disabled={locked || !!proposal || readOnly || indexing}
+                    disabled={locked || reviewing || !!choice || readOnly || indexing}
                     locate={locate}
                     restore={undoChange}
                   />
@@ -1611,6 +1638,9 @@ export default function Studio({
                         if (window.confirm(t('Delete local versions for this file?')))
                           void run(async () => {
                             await invoke('clear', { head });
+                            setScope((list) =>
+                              list.filter((p) => typeof p.comparison?.version !== 'object'),
+                            );
                             setDoc({ ...doc, versions: [] });
                             setResume(undefined);
                             setUndo(undefined);
