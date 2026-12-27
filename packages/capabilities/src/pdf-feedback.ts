@@ -1,3 +1,4 @@
+import { pdfReadingText } from './pdf-reading';
 import { documentPage, documentLines } from './document-page';
 import type { PDFDocumentProxy } from 'unpdf/pdfjs';
 import type { FeedbackKind, PageRegion } from '../../contracts/src/feedback';
@@ -73,14 +74,14 @@ function nearbyLine(items: TextItems, rect?: number[]) {
   }
   const center = items[nearest];
   if (!center || !('str' in center)) return;
-  const line: string[] = [];
+  const line: TextItems = [];
   for (let i = Math.max(0, nearest - 80); i < Math.min(items.length, nearest + 81); i++) {
     const item = items[i];
     if (!('str' in item) || Math.abs(item.transform[5] - center.transform[5]) > center.height * 0.4)
       continue;
-    line.push(item.str);
+    line.push(item);
   }
-  return line.join('').trim().slice(0, 440);
+  return pdfReadingText(line).trim().slice(0, 440);
 }
 
 function readAnnotations(
@@ -192,11 +193,7 @@ export async function pdfFeedback(bytes: Uint8Array, signal?: AbortSignal) {
         let items: TextItems = [];
         try {
           items = (await page.getTextContent()).items;
-          text = cleanText(
-            items
-              .map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : '') : ''))
-              .join(''),
-          );
+          text = cleanText(pdfReadingText(items));
           if (!text.trim()) (index.data.imagePages ??= []).push(n);
         } catch {
           failed.add(n);
