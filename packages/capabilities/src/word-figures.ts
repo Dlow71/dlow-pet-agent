@@ -63,16 +63,23 @@ function caption(p: Element | undefined) {
     ? text
     : '';
 }
-export function wordFigures(bytes: Uint8Array, at: number | { paragraph: number } = 0, limit = 6) {
-  if (
-    (typeof at === 'number'
-      ? !Number.isSafeInteger(at) || at < 0
-      : !Number.isSafeInteger(at?.paragraph) || at.paragraph < 1) ||
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > 6
-  )
-    throw invalid();
+export function wordFigures(
+  bytes: Uint8Array,
+  at: number | { paragraph: number } | { paragraphs: number[] } = 0,
+  limit = 6,
+) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 6) throw invalid();
+  let requested: Set<number> | undefined;
+  if (typeof at === 'number') {
+    if (!Number.isSafeInteger(at) || at < 0) throw invalid();
+  } else {
+    if (!at || typeof at !== 'object') throw invalid();
+    const values = 'paragraphs' in at ? at.paragraphs : [at.paragraph];
+    if (!Array.isArray(values) || !values.length || values.length > limit) throw invalid();
+    requested = new Set(values);
+    if (requested.size !== values.length) throw invalid();
+    for (const n of requested) if (!Number.isSafeInteger(n) || n < 1) throw invalid();
+  }
   const xml = readWordParts(bytes, new Set([body, relationships]));
   if (!xml[body]) throw invalid();
   const targets = new Map<string, string>();
@@ -96,7 +103,7 @@ export function wordFigures(bytes: Uint8Array, at: number | { paragraph: number 
   const doc = parseWordXml(decoder.decode(xml[body])).documentElement!;
   const paragraphs = Array.from(doc.getElementsByTagNameNS(doc.namespaceURI, 'p'));
   if (paragraphs.length > 50000) throw invalid();
-  const figures: { paragraph: number; caption: string; path: string }[] = [];
+  const figures: { paragraph: number; caption: string; path: string; position: number }[] = [];
   const drawings = new Set<Element>();
   for (const drawing of nodes(doc, 'drawing')) {
     let p = drawing.parentNode as Element | null;
@@ -107,18 +114,25 @@ export function wordFigures(bytes: Uint8Array, at: number | { paragraph: number 
     if (!drawings.has(p)) continue;
     const id = ordinaryPicture(p);
     const path = id && targets.get(id);
-    if (path) figures.push({ paragraph: i + 1, path, caption: caption(paragraphs[i + 1]) });
+    if (path)
+      figures.push({
+        position: figures.length,
+        paragraph: i + 1,
+        path,
+        caption: caption(paragraphs[i + 1]),
+      });
   }
   // Source ordinals and gallery positions differ after filtering. A request
   // for an unsupported drawing must never return the next eligible image.
-  const start =
-    typeof at === 'number' ? at : figures.findIndex((item) => item.paragraph === at.paragraph);
-  const page = start < 0 ? [] : figures.slice(start, start + (typeof at === 'number' ? limit : 1));
+  const page =
+    typeof at === 'number'
+      ? figures.slice(at, at + limit)
+      : figures.filter((item) => requested?.has(item.paragraph));
   const media: Record<string, Uint8Array> = page.length
     ? readWordParts(bytes, new Set(page.map((p) => p.path)))
     : {};
-  const items = page.flatMap(({ paragraph, caption, path }, i) =>
-    media[path] ? [{ position: start + i, paragraph, caption, bytes: media[path] }] : [],
+  const items = page.flatMap(({ paragraph, caption, path, position }) =>
+    media[path] ? [{ position, paragraph, caption, bytes: media[path] }] : [],
   );
   return {
     items,

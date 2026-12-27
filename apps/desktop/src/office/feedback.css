@@ -136,6 +136,111 @@
   border-left: 1px solid var(--border);
   padding-left: 10px;
 }
+.os-thread-nav select {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  padding: 7px 5px;
+}
+.os-reply-pane .os-mark {
+  max-height: clamp(148px, 30vh, 380px);
+  overflow-wrap: anywhere;
+}
+/* Keep the author, location and existing replies reachable even if the
+   quote spans a page. Only the contents of the mark scroll. */
+.os-reply-pane .os-mark > .os-line {
+  flex: none;
+  min-width: 0;
+}
+.os-reply-pane .os-mark strong {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.os-reply-pane .os-mark button {
+  flex: none;
+}
+.os-reply-pane .os-mark .os-toggle-thread {
+  margin-left: auto;
+}
+.os-reply-pane .os-mark :is(.os-comment-body, .os-replies) {
+  min-height: 0;
+  overflow: auto;
+  scroll-padding: 4px;
+}
+.os-reply-pane .os-mark .os-comment-body > p + p {
+  margin-top: 6px;
+}
+.os-reply-pane .os-mark p {
+  max-height: none;
+  overflow: visible;
+}
+.os-reply-text .os-line {
+  justify-content: space-between;
+}
+.os-rail .os-reply-text {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.os-rail .os-reply-name {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: 10px;
+}
+.os-reply-pane .os-reply-text textarea {
+  resize: vertical;
+  min-height: 92px;
+}
+.os-reply-pane .os-reply-name input {
+  padding: 6px 10px;
+}
+.os-reply-pane .os-reply-text textarea[aria-invalid='true'],
+.os-reply-pane .os-reply-name input[aria-invalid='true'] {
+  border-color: var(--danger, #bc543b);
+}
+.os-reply-pane .os-reply-summary button {
+  display: block;
+  margin-block: 6px;
+  width: 100%;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.os-reply-summary strong {
+  margin-inline-end: 8px;
+  color: var(--accent-text);
+}
+.os-reply-pane .os-bottom {
+  gap: 4px;
+}
+.os-reply-pane .os-bottom button {
+  flex-shrink: 1;
+}
+@media (max-height: 640px) {
+  .os-reply-pane.os-pane {
+    gap: 7px;
+  }
+  .os-reply-pane .os-mark {
+    max-height: 146px;
+    padding: 6px 9px;
+    gap: 3px;
+  }
+  .os-reply-pane .os-reply-text textarea[rows='4'] {
+    min-height: 66px;
+    height: 14vh;
+  }
+  .os-reply-pane .os-reply-name input {
+    padding-block: 5px;
+  }
+}
 .os-pdf {
   color: #cc553f;
 }

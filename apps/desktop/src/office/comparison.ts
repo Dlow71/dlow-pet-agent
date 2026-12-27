@@ -1,3 +1,8 @@
+import {
+  feedbackLocation,
+  type DocumentFeedback,
+  type FeedbackEntry,
+} from '../../../../packages/contracts/src/feedback';
 import { wordParagraph, type Piece } from './document';
 import {
   formatKeys,
@@ -12,7 +17,9 @@ export type LayoutDifference = {
   after?: string | number | null;
 };
 
+type Remark = { type: 'Comment' | 'Reply'; author?: string; context?: string };
 export type Change = {
+  remark?: Remark;
   formatting?: LayoutDifference[];
   before?: string;
   after?: string;
@@ -30,9 +37,11 @@ export type Comparison = {
   total: number;
   truncated: boolean;
   layoutUnavailable?: boolean;
+  incompleteComments?: boolean;
 };
 
 type Line = {
+  remark?: Remark;
   layout?: WordLayout;
   label: string;
   text: string;
@@ -68,6 +77,42 @@ function group(pieces: Piece[]) {
   return table;
 }
 
+// A save in another editor can renumber every comment. Compare visible
+// comment texts by author and role, retaining multiplicity without guessing
+// that two notes with the same numeric id refer to the same thing. Changing
+// a note appears as a removal and an addition. Never target body text here.
+function addRemarks(groups: Table, feedback: DocumentFeedback) {
+  const counts = new Map<string, number>();
+  const index = new Map(feedback.entries.map((e) => [e.id, e]));
+  let incomplete = !!feedback.partial;
+  for (const entry of feedback.entries) {
+    if (entry.kind !== 'comment') continue;
+    if (entry.visual || entry.clipped) incomplete = true;
+    if (!entry.body || entry.clipped) continue;
+    const parent = entry.parentId ? index.get(entry.parentId) : undefined;
+    const type = entry.parentId ? 'Reply' : 'Comment';
+    const key = remarkKey(type, entry.author, entry.body);
+    const occurrence = (counts.get(key) ?? 0) + 1;
+    counts.set(key, occurrence);
+    const context = parent?.body ?? entry.quote;
+    groups.set('remark/' + occurrence + '/' + key, [
+      {
+        text: entry.body,
+        label: feedbackLocation(parent ?? entry) || '#' + entry.id.slice(2),
+        remark: {
+          type,
+          author: entry.author,
+          context:
+            context && context.length > 100
+              ? Array.from(context.slice(0, 200)).slice(0, 96).join('') + '…'
+              : context,
+        },
+      },
+    ]);
+  }
+  return incomplete;
+}
+
 async function wordLines(bytes: Uint8Array) {
   const [{ reviewXml }, { inspectWord }, { layoutReader }] = await Promise.all([
     import('./word-review'),
@@ -77,7 +122,7 @@ async function wordLines(bytes: Uint8Array) {
   const xml = reviewXml(bytes, true);
   const groups: Table = new Map();
   let formats: (WordLayout | undefined)[] | undefined;
-  const { stories } = inspectWord(xml, false, (part, paragraphs, lines) => {
+  const { stories, feedback } = inspectWord(xml, false, (part, paragraphs, lines) => {
     if (part !== 'word/document.xml') return;
     try {
       const read = layoutReader(xml.get('word/styles.xml'));
@@ -99,7 +144,7 @@ async function wordLines(bytes: Uint8Array) {
       })),
     );
   }
-  return { groups, available: !!formats };
+  return { groups, available: !!formats, incompleteComments: addRemarks(groups, feedback) };
 }
 function compareLayout(a?: WordLayout, b?: WordLayout) {
   if (!a || !b) return;
@@ -208,6 +253,7 @@ export function compareTables(before: Table, after: Table, word = false): Compar
       const label = (next ?? old)!.label;
       changes.push({
         label,
+        remark: (next ?? old)?.remark,
         key: next?.key,
         bodyIndex: next?.bodyIndex,
         notes: next?.notes || old?.notes,
@@ -243,10 +289,50 @@ export async function compareFiles(
       after = await wordLines(current);
     return {
       ...compareTables(before.groups, after.groups, true),
+      ...(before.incompleteComments || after.incompleteComments
+        ? { incompleteComments: true }
+        : {}),
       ...(!before.available || !after.available ? { layoutUnavailable: true } : {}),
     };
   }
   return compareTables(group(await read(previous)), group(await read(current)));
+}
+
+function remarkKey(type: Remark['type'], author: string | undefined, text: string) {
+  return JSON.stringify([type, author, text]);
+}
+
+// Ids are local to a Word file. Find the current thread by the same tuple
+// used for the comparison, but never choose between identical replies.
+// A location here is for reading only, never a target for paragraph edits.
+export function remarkAnchors(changes: Change[], pieces: Piece[], feedback?: DocumentFeedback) {
+  const anchors = new Map<number, string>();
+  if (!feedback || feedback.partial || !changes.some((c) => c.remark && c.kind === 'added'))
+    return anchors;
+  const entries = new Map(feedback.entries.map((e) => [e.id, e]));
+  if (entries.size !== feedback.entries.length) return anchors;
+  const matches = new Map<string, FeedbackEntry | undefined>();
+  for (const e of feedback.entries) {
+    if (e.kind !== 'comment' || !e.body) continue;
+    const key = remarkKey(e.parentId ? 'Reply' : 'Comment', e.author, e.body);
+    matches.set(key, matches.has(key) || e.clipped || e.visual ? undefined : e);
+  }
+  changes.forEach((change, i) => {
+    if (change.kind !== 'added' || !change.remark || !change.after) return;
+    const e = matches.get(remarkKey(change.remark.type, change.remark.author, change.after));
+    const root = e?.parentId ? entries.get(e.parentId) : e;
+    if (
+      root?.kind === 'comment' &&
+      !root.parentId &&
+      !root.visual &&
+      !root.clipped &&
+      root.word?.part === 'word/document.xml' &&
+      feedbackLocation(root) === change.label &&
+      wordParagraph(pieces, root.word.paragraph)?.text.replaceAll('\ufffc', '').trim()
+    )
+      anchors.set(i, root.id);
+  });
+  return anchors;
 }
 
 // The editor and raw Word reader may disagree about complex field text.

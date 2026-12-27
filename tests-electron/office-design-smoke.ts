@@ -299,40 +299,50 @@ export async function checkThesisNavigation(
   const paragraph =
     '17 时平均每天多出 5.13 次。这个差额采用两个钟点都有记录的日期。只要把两列按日期对齐，就能看到空白出现在八月的哪一天。先在日历上标出这一天，再把前后两个时段的原始记录排在一起。保留全部日期时，缺少一行对月合计的影响与对日均值的影响不同。这里暂时移出这一天，两个时段就有了相同的分母。按这一口径，18 时共计 14,038 次。';
   const changed = paragraph.replace('每天多出', '每月少了').replace('14,038 次', '14,038 人');
-  const bytes = await createOffice({
-    format: 'docx',
-    title,
-    blocks: [
-      { kind: 'cover', text: '论文示例', details: ['For local verification'] },
-      { kind: 'contents', text: 'Contents', pageBreakBefore: true },
-      ...['Observations', 'August records', 'Calendar totals', 'Further questions'].flatMap(
-        (name, n) => [
-          { kind: 'heading' as const, text: name, pageBreakBefore: true },
-          ...Array.from({ length: 7 }, (_, j) => ({
-            kind: 'paragraph' as const,
-            text:
-              n === 0 && j === 0
-                ? paragraph
-                : 'Observation ' +
-                  n +
-                  ' / ' +
-                  j +
-                  ' – Comparing times requires a common set of dates.',
-          })),
-        ],
+  const bytes = await createOffice(
+    {
+      format: 'docx',
+      title,
+      blocks: [
+        { kind: 'cover', text: '论文示例', details: ['For local verification'] },
+        { kind: 'contents', text: 'Contents', pageBreakBefore: true },
+        ...['Observations', 'August records', 'Calendar totals', 'Further questions'].flatMap(
+          (name, n) => [
+            { kind: 'heading' as const, text: name, pageBreakBefore: true },
+            ...Array.from({ length: 7 }, (_, j) => ({
+              kind: 'paragraph' as const,
+              text:
+                n === 0 && j === 0
+                  ? paragraph
+                  : 'Observation ' +
+                    n +
+                    ' / ' +
+                    j +
+                    ' – Comparing times requires a common set of dates.',
+            })),
+          ],
+        ),
+        { kind: 'paragraph', text: 'Table B.1 compares two time slots.' },
+        {
+          kind: 'table',
+          caption: '表 B-1　Evening counts',
+          rows: [
+            ['Hour', 'Trips'],
+            ['17', '14,208'],
+            ['18', '14,038'],
+          ],
+        },
+        { kind: 'image', imageAssetId: 'test', alt: 'image check', caption: 'Figure C-1　August' },
+      ],
+    },
+    async () => ({
+      extension: 'png',
+      bytes: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
       ),
-      { kind: 'paragraph', text: 'Table B.1 compares two time slots.' },
-      {
-        kind: 'table',
-        caption: '表 B-1　Evening counts',
-        rows: [
-          ['Hour', 'Trips'],
-          ['17', '14,208'],
-          ['18', '14,038'],
-        ],
-      },
-    ],
-  });
+    }),
+  );
   const name = 'navigation.docx';
   await ipc('upload_asset', { sessionId, name, dataBase64: Buffer.from(bytes).toString('base64') });
   await page.locator('.file-card').filter({ hasText: name }).locator('button').first().click();
@@ -363,6 +373,17 @@ export async function checkThesisNavigation(
     .locator('.os-reader-body [data-current=true]')
     .filter({ hasText: 'August records' })
     .waitFor({ timeout: 5000 });
+  const slot = page.locator('.os-reading-figure');
+  await slot.scrollIntoViewIfNeeded();
+  const image = slot.locator('img');
+  await image.waitFor({ timeout: 7000 });
+  await image.evaluate((img: HTMLImageElement) => img.decode());
+  assert.equal(await image.getAttribute('alt'), 'Figure C-1 August');
+  assert.equal(await slot.locator('[data-text-index]').count(), 0);
+  await slot.getByRole('button', { name: /放大图片|Enlarge picture/ }).click();
+  assert.equal(await slot.locator('button').getAttribute('aria-expanded'), 'true');
+  await slot.getByRole('button', { name: /缩小图片|Reduce picture/ }).click();
+  await page.locator('.os-reader-body [data-current=true]').scrollIntoViewIfNeeded();
   await page.locator('.os-reader-bar button').first().click();
   await at(4);
   await meter.fill('9999');

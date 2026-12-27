@@ -1,5 +1,6 @@
 import { sessionSources } from './office-sources';
 import { excerptFiles } from './office-excerpts';
+import { replyCount } from '../../../packages/contracts/src/word-replies';
 import { feedbackFile } from '../../../packages/contracts/src/feedback';
 import { imageSize } from 'image-size';
 import {
@@ -326,6 +327,7 @@ export class OfficeDesk {
       attached?: string[];
       language?: 'zh' | 'en';
       pinned?: boolean;
+      replyProgress?: { from: string; to: string }[];
       mark?: string;
       done?: boolean;
     },
@@ -579,9 +581,29 @@ export class OfficeDesk {
           'Invalid version',
         );
         // Keep the original base even if another app has since changed the disk file.
-        this.store.transaction(() =>
-          this.record(location, bytes, base, kind, a.preserveDraft === true),
-        );
+        this.store.transaction(() => {
+          this.record(location, bytes, base, kind, a.preserveDraft === true);
+          if (a.replyProgress !== undefined) {
+            const valid = (s: unknown) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+            assert(
+              kind === 'manual' &&
+                /\.docx$/i.test(name) &&
+                Array.isArray(a.replyProgress) &&
+                a.replyProgress.length <= replyCount &&
+                a.replyProgress.every((p) => valid(p?.from) && valid(p?.to)),
+              'Invalid feedback status',
+            );
+            const setting = 'office-feedback:' + owner + ':' + hash(key);
+            const done = new Set<string>(JSON.parse(this.store.get(setting) ?? '[]'));
+            // Retain old keys for Undo. Only clone existing manual checks,
+            // never mark a thread handled simply because someone replied.
+            const carry = a.replyProgress.filter((p) => done.has(p.from) && !done.has(p.to));
+            if (carry.length) {
+              for (const { to } of carry) done.add(to);
+              this.store.set(setting, JSON.stringify([...done].slice(-4096)));
+            }
+          }
+        });
         return this.versions(location);
       }
       if (a.action === 'replace') {

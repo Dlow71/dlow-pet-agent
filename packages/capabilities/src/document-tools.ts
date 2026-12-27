@@ -1,3 +1,4 @@
+import { replyLength, replyCount, type ReplyRequest } from '../../contracts/src/word-replies';
 import { officeDesigns, slideLayouts } from '../../contracts/src/office-design';
 import { deskFormat, type OfficeLink } from '../../contracts/src/office';
 import { createHash } from 'node:crypto';
@@ -208,10 +209,11 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
       name: 'read_feedback',
       label: 'Read comments and revisions / 读取批注和修订',
       description:
-        'Read Word comments, resolved flags and revisions or PDF annotations. Choose one assetId or project-relative path. Optional literal query matches reviewer, thread text, quote, kind or state. Continue using nextCursor independently of read_file. The total includes replies and tracked changes. Use threadCount, replyCount, resolvedCount and revisionCount to distinguish them. Items contain id, parentId for replies, body (reviewer text), quote (marked passage), nearby (context only) and one-based PDF page or Word paragraph. Visual or partial marks need verification.',
+        'Read Word comments, resolved flags and revisions or PDF annotations. Choose one assetId or project-relative path. Optional literal query matches reviewer, thread text, quote, kind or state. Continue using nextCursor independently of read_file. The total includes replies and tracked changes. Use threadCount, replyCount, resolvedCount and revisionCount to distinguish them. Items contain id, parentId for replies, body (reviewer text), quote (marked passage), nearby (context only) and one-based PDF page or Word paragraph. Visual or partial marks need verification. If reviewId is available, edit_office can attempt replies to open Word comments in a new copy. Do this only when requested.',
       parameters: reader,
       outputSchema: result({
         format: string,
+        reviewId: string,
         version: string,
         total: integer,
         items: { type: 'array', items: { type: 'object' } },
@@ -238,14 +240,33 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
         recalculated: integer,
         chartUpdates: integer,
         chartReview: { type: 'boolean' },
+        repliesAdded: integer,
         originalPreserved: { type: 'boolean' },
       }),
       description:
-        'Choose one assetId or project path (up to 8 MiB). Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. For DOCX layout only, use formatting alone with the target layoutId and up to 500 zero-based body paragraph numbers across groups. Copy only intended properties from a sample format into set. Use one line spacing and one first-line indent unit per group. Skip formatBlocked and mixed properties. Read the result with layout=true. Preserve the original and save a new output copy. Read the file first. Preserve the author’s voice, evidence, caveats, terminology and citations. Revise only what the task needs. Match one unique phrase or set all for a global edit. Use part, zero-based paragraph and optional UTF-16 offset to disambiguate. PPTX speaker notes require an explicit notes part and paragraph. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX cells take one of value, formula (SUM/AVERAGE/MIN/MAX range) or expression (local A1 arithmetic starting with = and supported functions). Formula caches are recalculated locally.',
+        'Choose one assetId or project path (up to 8 MiB). Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. Only when asked to put replies inside a Word copy, use replies alone with reviewId from read_feedback and open root comment IDs. These replies are labelled Waven. Read the output with read_feedback. Never infer approval or claim changes without evidence. For DOCX layout only, use formatting alone with the target layoutId and up to 500 zero-based body paragraph numbers across groups. Copy only intended properties from a sample format into set. Use one line spacing and one first-line indent unit per group. Skip formatBlocked and mixed properties. Read the result with layout=true. Preserve the original and save a new output copy. Read the file first. Preserve the author’s voice, evidence, caveats, terminology and citations. Revise only what the task needs. Match one unique phrase or set all for a global edit. Use part, zero-based paragraph and optional UTF-16 offset to disambiguate. PPTX speaker notes require an explicit notes part and paragraph. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX cells take one of value, formula (SUM/AVERAGE/MIN/MAX range) or expression (local A1 arithmetic starting with = and supported functions). Formula caches are recalculated locally.',
       parameters: object(
         {
           ...location,
           outputName: string,
+          replies: object(
+            {
+              reviewId: string,
+              items: {
+                type: 'array',
+                minItems: 1,
+                maxItems: replyCount,
+                items: object(
+                  {
+                    commentId: string,
+                    text: { type: 'string', minLength: 1, maxLength: replyLength },
+                  },
+                  ['commentId', 'text'],
+                ),
+              },
+            },
+            ['reviewId', 'items'],
+          ),
           formatting: object(
             {
               layoutId: string,
@@ -318,6 +339,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
         const input = args as Source & {
           outputName: string;
           formatting?: FormatRequest;
+          replies?: ReplyRequest;
           replacements?: import('./office').TextReplacement[];
           cells?: import('./office').CellEdit[];
         };
@@ -353,6 +375,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
             artifact,
             changes: edited.changes,
             ...(input.formatting ? { formattedParagraphs: edited.changes } : {}),
+            ...(input.replies ? { repliesAdded: edited.changes } : {}),
             originalPreserved: true,
             recalculated: edited.recalculated,
             chartUpdates: edited.chartUpdates,
@@ -370,7 +393,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
       label: 'Create an Office file',
       outputSchema: artifact,
       description:
-        'Create editable Office files. Use academic for research (default), journal for editorial prose, brief for a bold data briefing. Match the author’s register. Prefer concrete observations and precise limits. Skip stock introductions, inflated claims and repetitive summaries. DOCX accepts paragraphs or blocks (heading with level, subtitle, lead, paragraph, note, plain-text equation with optional number in caption, reference, header-first table, image). For a thesis start with an optional cover (text is a short label above the file title, optional subtitle and details lines). Include contents (text is its label, level is the deepest heading, default 2). Check cached page numbers in Word after layout changes. XLSX accepts header-first rows or named sheets (10000 cells total). Strings are literal. Use {expression:"=C2/B2"} for a locally verified formula (up to 1000). Supply column formats in order, e.g. integer or percent (0.25 displays as 25.00%). PPTX slides need one specific claim or question in the title, optional takeaway, bullets (may be empty) and optional caption for units/source. Avoid restating a title. Put spoken details, qualifications and sources in notes. Default layout adapts to content. Use comparison for two peers, sequence only for 2–4 ordered steps, auto for charts. An opening may include one image. For 2–3 contrasting figures use measures with labels, exact values and optional detail, empty bullets, auto layout, no media. For an editable table use table.rows (header first, 2–8 × 2–6, one short line per cell) with optional highlightRow (1 = first data row), auto layout, empty bullets, no measures or media. Use an inspected PNG/JPEG imageAssetId for a Word figure or instead of a slide chart. Charts use 2–24 short labels and 1–5 named series of matching length. Verify units and values. Use edit_office for existing templates.',
+        'Create editable Office files. Prefer charts to screenshots of data. For Word, choose diagrams whose labels remain legible on dark pages, e.g. an opaque light plot background. Use academic for research (default), journal for editorial prose, brief for a bold data briefing. Match the author’s register. Prefer concrete observations and precise limits. Skip stock introductions, inflated claims and repetitive summaries. DOCX accepts paragraphs or blocks (heading with level, subtitle, lead, paragraph, note, plain-text equation with optional number in caption, reference, header-first table, image). For a thesis start with an optional cover (text is a short label above the file title, optional subtitle and details lines). Include contents (text is its label, level is the deepest heading, default 2). Check cached page numbers in Word after layout changes. XLSX accepts header-first rows or named sheets (10000 cells total). Strings are literal. Use {expression:"=C2/B2"} for a locally verified formula (up to 1000). Supply column formats in order, e.g. integer or percent (0.25 displays as 25.00%). PPTX slides need one specific claim or question in the title, optional takeaway, bullets (may be empty) and optional caption for units/source. Avoid restating a title. Put spoken details, qualifications and sources in notes. Default layout adapts to content. Use comparison for two peers, sequence only for 2–4 ordered steps, auto for charts. An opening may include one image. For 2–3 contrasting figures use measures with labels, exact values and optional detail, empty bullets, auto layout, no media. For an editable table use table.rows (header first, 2–8 × 2–6, one short line per cell) with optional highlightRow (1 = first data row), auto layout, empty bullets, no measures or media. Use an inspected PNG/JPEG imageAssetId for a Word figure or instead of a slide chart. Charts use 2–24 short labels and 1–5 named series of matching length. Verify units and values. Use edit_office for existing templates.',
       parameters: object(
         {
           format: { type: 'string', enum: ['docx', 'xlsx', 'pptx'] },

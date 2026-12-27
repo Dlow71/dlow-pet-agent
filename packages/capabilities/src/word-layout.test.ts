@@ -54,7 +54,21 @@ test('Word copy merges direct values with defaults and paragraph styles without 
   expect(updated.blocks.map((b) => b.text)).toEqual(blocks.map((b) => b.text));
   expect(updated.blocks[2].format).toEqual(sample.format);
   expect(updated.blocks[2].styleId).toBe('Normal');
-  expect(await readFeedback(edited.bytes, 'docx')).toEqual(await readFeedback(bytes, 'docx'));
+  const original = await readFeedback(bytes, 'docx');
+  const formatted = await readFeedback(edited.bytes, 'docx');
+  if (!('reviewId' in original && 'reviewId' in formatted))
+    throw new Error('Missing Word feedback versions');
+  const { reviewId: beforeId, ...beforeFeedback } = original;
+  const { reviewId: afterId, ...afterFeedback } = formatted;
+  expect(beforeId).toMatch(/^comments-/);
+  expect(afterId).toMatch(/^comments-/);
+  expect(afterId).not.toBe(beforeId);
+  expect(afterFeedback).toEqual(beforeFeedback);
+  await expect(
+    editOffice(edited.bytes, {
+      replies: { reviewId: String(beforeId), items: [{ commentId: 'c-7', text: '已核对格式。' }] },
+    }),
+  ).rejects.toThrow('Read the current Word comments again');
   const old = unzipSync(bytes),
     after = unzipSync(edited.bytes);
   for (const key in old) if (key !== body) expect(after[key]).toEqual(old[key]);

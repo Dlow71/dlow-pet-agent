@@ -9,11 +9,39 @@ import {
   type DocumentFeedback,
   type FeedbackEntry,
 } from '../../../../packages/contracts/src/feedback';
-import { wordParagraph, type Piece } from './document';
+import { wordParagraph, type Piece, type Task } from './document';
 
 const body = 'word/document.xml';
 const unsafe = () => new Error('Could not preserve review marks');
 type WordReview = ReturnType<typeof inspectWord>;
+
+export async function saveReplies(data: Uint8Array, replies: NonNullable<Task['replies']>) {
+  const { replyToWord } = await import('../../../../packages/capabilities/src/word-replies');
+  const seen = new Set<string>();
+  let size = 0;
+  if (data.length > 24 * 1024 * 1024) throw unsafe();
+  const files = unzipSync(data, {
+    filter(entry) {
+      if (
+        seen.size >= 2000 ||
+        entry.name.startsWith('/') ||
+        entry.name.includes('\\') ||
+        entry.name.split('/').includes('..') ||
+        entry.name.includes('\0') ||
+        entry.originalSize > 24 * 1024 * 1024 ||
+        seen.has(entry.name) ||
+        (size += entry.originalSize) > 96 * 1024 * 1024
+      )
+        throw unsafe();
+      seen.add(entry.name);
+      return true;
+    },
+  });
+  const changed = replyToWord(new Map(Object.entries(files)), replies.items, replies.author);
+  const out = zipSync(Object.fromEntries(changed), { level: 6 });
+  if (out.length > 24 * 1024 * 1024) throw unsafe();
+  return out;
+}
 
 export function reviewXml(bytes: Uint8Array, includeStyles = false) {
   let size = 0;

@@ -13,6 +13,7 @@ export type Thumbnail = Illustrated & { position: number; paragraph: number };
 export type FigureJob =
   | { kind: 'list' | 'select'; offset: number }
   | { kind: 'file' }
+  | { kind: 'reading'; paragraphs: number[] }
   | { kind: 'paragraph'; paragraph: number };
 export type FigureResult =
   { items: Thumbnail[]; total: number; skipped: boolean } | { image: Illustrated };
@@ -49,7 +50,7 @@ export function rasterInfo(input: Uint8Array) {
   throw rejected();
 }
 
-async function encode(bytes: Uint8Array, alt: string, thumbnail = false): Promise<Illustrated> {
+async function encode(bytes: Uint8Array, alt: string, size = 2048): Promise<Illustrated> {
   const { type } = rasterInfo(bytes);
   const raw = new Blob([new Uint8Array(bytes)], { type: 'image/' + type });
   // Redrawing the selected raster bakes in EXIF orientation, discards
@@ -58,7 +59,7 @@ async function encode(bytes: Uint8Array, alt: string, thumbnail = false): Promis
     throw rejected();
   });
   try {
-    let scale = Math.min(1, (thumbnail ? 360 : 2048) / Math.max(bitmap.width, bitmap.height));
+    let scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
     for (let i = 0; i < 5; i++) {
       const width = Math.max(1, Math.round(bitmap.width * scale)),
         height = Math.max(1, Math.round(bitmap.height * scale));
@@ -86,10 +87,10 @@ export async function slideImages(bytes: Uint8Array, job: FigureJob): Promise<Fi
   if (job.kind === 'file') return { image: await encode(bytes, '') };
   const page = wordFigures(
     bytes,
-    job.kind === 'paragraph' ? job : job.offset,
-    job.kind === 'list' ? 6 : 1,
+    job.kind === 'paragraph' || job.kind === 'reading' ? job : job.offset,
+    job.kind === 'list' ? 6 : job.kind === 'reading' ? 3 : 1,
   );
-  if (job.kind !== 'list') {
+  if (job.kind !== 'list' && job.kind !== 'reading') {
     if (!page.items[0])
       throw new Error(
         'This figure could not be confirmed. Choose a visible PNG or JPEG on the slide.',
@@ -101,7 +102,7 @@ export async function slideImages(bytes: Uint8Array, job: FigureJob): Promise<Fi
   let skipped = page.skipped;
   for (const entry of page.items) {
     try {
-      const thumb = await encode(entry.bytes, entry.caption, true);
+      const thumb = await encode(entry.bytes, entry.caption, job.kind === 'reading' ? 1152 : 360);
       items.push({ ...thumb, position: entry.position, paragraph: entry.paragraph });
     } catch {
       skipped = true;

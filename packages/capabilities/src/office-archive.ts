@@ -1,16 +1,7 @@
 import type { WorksheetIndex, SheetCell } from './worksheet-check';
 import * as yauzl from 'yauzl';
 
-/** A Word file may allow reading but restrict editing. Leave every restriction intact. */
-export function wordWriteRestricted(archive: Map<string, Uint8Array>) {
-  const settings = archive.get('word/settings.xml');
-  return (
-    !!settings &&
-    /<(?:[\w.-]+:)?(?:documentProtection|writeProtection)\b/i.test(
-      Buffer.from(settings).toString('utf8'),
-    )
-  );
-}
+export { wordWriteRestricted } from './word-protection';
 
 export async function readOfficeArchive(
   bytes: Uint8Array,

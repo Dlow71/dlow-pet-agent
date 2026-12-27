@@ -3,11 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Minus, Plus, X, PencilLine, BookOpen } from 'lucide-react';
 import { select, type Piece, type Slice } from './document';
 import { heading } from './research';
+import { pictureParagraph, ReaderPicture, useReaderPictures } from './reader-pictures';
 import { useTextPage } from './text-view';
 import { readerSelection, visibleParagraph } from './reader-selection';
 import './word-reader.css';
 
 type Props = {
+  paper: Uint8Array;
   pieces: Piece[];
   target?: { key: string; changed?: { offset: number; text: string } };
   size: number;
@@ -16,11 +18,24 @@ type Props = {
   add: (passages: Slice[], focus: boolean) => Slice[] | void;
   report: (error: unknown) => void;
   disabled: boolean;
+  following?: boolean;
 };
 
-export function WordReader({ pieces, target, size, setSize, exit, add, report, disabled }: Props) {
+export function WordReader({
+  paper,
+  pieces,
+  target,
+  size,
+  setSize,
+  exit,
+  add,
+  report,
+  disabled,
+  following = false,
+}: Props) {
   const { t } = useTranslation();
   const { area, page, block, pager } = useTextPage(pieces, target);
+  const images = useReaderPictures(paper, page, area);
   const [selected, setSelected] = useState<Slice[]>([]);
   const pendingScroll = useRef<{ node: HTMLElement; offset: number } | undefined>(undefined);
   const chosen = new Set(selected.map((s) => s.key));
@@ -28,13 +43,18 @@ export function WordReader({ pieces, target, size, setSize, exit, add, report, d
 
   useLayoutEffect(() => {
     setSelected([]);
-    area.current?.focus({ preventScroll: true });
-  }, [pieces, page, target]);
+    // A reply follows the mark without stealing the caret from the draft.
+    if (!following) area.current?.focus({ preventScroll: true });
+  }, [pieces, page, target, following]);
   // Highlight without splitting or rewriting the text nodes. This keeps
   // native selection, copy, and UTF-16 offsets stable even without focus.
   useLayoutEffect(() => {
     if (!area.current || !CSS.highlights) return;
-    const name = selected.length ? 'office-reader-selection' : 'office-reader-applied';
+    const name = following
+      ? 'office-reader-quote'
+      : selected.length
+        ? 'office-reader-selection'
+        : 'office-reader-applied';
     const marks = selected.length
       ? selected
       : target?.changed
@@ -61,7 +81,7 @@ export function WordReader({ pieces, target, size, setSize, exit, add, report, d
     return () => {
       if (CSS.highlights.get(name) === highlight) CSS.highlights.delete(name);
     };
-  }, [selected, pieces, target, page]);
+  }, [selected, pieces, target, page, following]);
   // Increasing the font in the middle of a chapter should not throw the
   // reader several paragraphs away from their place.
   useLayoutEffect(() => {
@@ -98,7 +118,7 @@ export function WordReader({ pieces, target, size, setSize, exit, add, report, d
     setSelected([]);
   }
   function capture() {
-    if (!area.current || disabled) return;
+    if (!area.current || disabled || following) return;
     try {
       setSelected(readerSelection(area.current, pieces));
     } catch (error) {
@@ -136,7 +156,7 @@ export function WordReader({ pieces, target, size, setSize, exit, add, report, d
       <div className="os-reader-bar">
         <button type="button" onClick={back}>
           <ArrowLeft size={15} />
-          {t('Back to layout')}
+          {t(following ? 'Show comment in layout' : 'Back to layout')}
         </button>
         <span className="os-space" />
         {iconButton(t('Smaller text'), Minus, () => resize(-2), size <= 15)}
@@ -157,6 +177,17 @@ export function WordReader({ pieces, target, size, setSize, exit, add, report, d
           {pager}
           {pieces.slice(page * block, (page + 1) * block).map((piece, i) => {
             if (!piece.text.trim()) return null;
+            const paragraph = pictureParagraph(piece);
+            if (paragraph)
+              return (
+                <ReaderPicture
+                  key={piece.key}
+                  paragraph={paragraph}
+                  image={images?.get(paragraph)}
+                  label={piece.label}
+                  current={target?.key === piece.key}
+                />
+              );
             const active = chosen.has(piece.key);
             const whole = active && selected.length === 1 && selected[0].text === piece.text;
             const title = t('Select paragraph {{number}}', { number: page * block + i + 1 });
@@ -172,7 +203,7 @@ export function WordReader({ pieces, target, size, setSize, exit, add, report, d
                   aria-label={title}
                   title={title}
                   aria-pressed={whole}
-                  disabled={disabled}
+                  disabled={disabled || following}
                   onPointerUp={(e) => e.stopPropagation()}
                   onClick={() => {
                     clear();
@@ -210,7 +241,13 @@ export function WordReader({ pieces, target, size, setSize, exit, add, report, d
         </div>
       ) : (
         <small className="os-reader-hint">
-          {t('Text only. Select text or tap ¶ to review. Check figures in layout.')}
+          {t(
+            following
+              ? target?.changed
+                ? 'The marked text is highlighted. Scroll to read the surrounding paragraphs.'
+                : 'Showing the marked paragraph. Check the original layout for the exact range.'
+              : 'Select text or tap ¶ to review. Click a picture to enlarge it.',
+          )}
         </small>
       )}
     </section>

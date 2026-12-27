@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, LocateFixed, Undo2, Search, LoaderCircle } from 'lucide-react';
 import type { OfficeFile } from '../../../../packages/contracts/src/office';
-import { targets, type Change, type Comparison } from './comparison';
+import type { DocumentFeedback } from '../../../../packages/contracts/src/feedback';
+import { remarkAnchors, targets, type Change, type Comparison } from './comparison';
 import { plan, select, type ComparedVersion, type Piece, type Slice } from './document';
 import { changeKey, changeReference, visibleDelta, paragraphPreview } from './change-reference';
 import { processFile } from './jobs';
@@ -11,7 +12,10 @@ import { layoutChanges } from './layout-changes';
 import './version-compare.css';
 
 type Props = {
-  current: OfficeFile & { pieces: Piece[]; checksum: string };
+  current: OfficeFile & { pieces: Piece[]; checksum: string; feedback?: DocumentFeedback };
+  previewThread: (id?: string) => void;
+  autoPreview: boolean;
+  thread?: string;
   version: ComparedVersion;
   focusKey?: string;
   selected: Slice[];
@@ -94,6 +98,9 @@ function TextDelta({ change: c }: { change: Change }) {
 export function VersionCompare({
   current,
   version,
+  previewThread,
+  autoPreview,
+  thread,
   focusKey,
   selected,
   toggle,
@@ -139,13 +146,15 @@ export function VersionCompare({
   const items = useMemo(() => {
     if (!changes) return [];
     const index = targets(changes, current.pieces);
+    const anchors = remarkAnchors(changes, current.pieces, current.feedback);
     return changes.map((change, i) => ({
       change,
       piece: index[i],
+      anchor: anchors.get(i),
       i,
       rows: change.formatting ? layoutChanges(change.formatting, t) : undefined,
     }));
-  }, [changes, current.pieces, t]);
+  }, [changes, current.pieces, current.feedback, t]);
   const formatted = items.filter((x) => x.change.kind === 'formatted').length;
   const calculated = items.filter((x) => x.change.kind === 'result').length;
   const visible = useMemo(() => {
@@ -158,6 +167,9 @@ export function VersionCompare({
         (!needle ||
           [
             c.label,
+            c.remark && t(c.remark.type),
+            c.remark?.author,
+            c.remark?.context,
             c.before,
             c.after,
             c.result,
@@ -165,7 +177,15 @@ export function VersionCompare({
             ...(rows?.flatMap((r) => [r.label, r.before, r.after]) ?? []),
           ].some((s) => s?.toLowerCase().includes(needle))),
     );
-  }, [items, query, calculated, showResults, formatted, showFormat, focus, current, version]);
+  }, [items, query, calculated, showResults, formatted, showFormat, focus, current, version, t]);
+  // Auto-follow on first opening a compact reply comparison. Don't yank
+  // the page back after a deliberate jump to the original layout.
+  const opened = useRef<Comparison | undefined>(undefined);
+  useEffect(() => {
+    if (!result || !autoPreview || opened.current === result.diff) return;
+    opened.current = result.diff;
+    if (!thread && visible[0]?.anchor) previewThread(visible[0].anchor);
+  }, [result, autoPreview, visible, thread, previewThread]);
   return (
     <section className="os-comparison">
       <div className="os-line">
@@ -200,13 +220,18 @@ export function VersionCompare({
             {t(
               /\.docx$/i.test(current.name)
                 ? result.diff.layoutUnavailable
-                  ? 'Only accepted text could be compared. Check formatting manually.'
-                  : 'Compares accepted text and common body formatting. A dash means no clear value. Check pagination, mixed formatting and review marks separately.'
+                  ? 'Compare accepted text, comments and replies. Check formatting manually.'
+                  : 'Compares accepted text, common formatting, comments and replies. Check pagination, mixed formatting and review status separately.'
                 : /\.xlsx$/i.test(current.name)
                   ? 'Compares indexed cells, formulas and their results. Look at charts and hidden sheets separately.'
                   : 'Compares indexed slide text and speaker notes. Check layouts, hidden slides and charts separately.',
             )}
           </small>
+          {result.diff.incompleteComments && (
+            <small className="os-warning">
+              {t('Check visual or incomplete comments in both files.')}
+            </small>
+          )}
           {result.diff.truncated && (
             <small className="os-warning">
               {t('Only part of this comparison fits in the preview.')}
@@ -272,10 +297,12 @@ export function VersionCompare({
               {t('{{found}} of {{total}} returned', { found: visible.length, total: items.length })}
             </small>
           )}
-          {visible.slice(0, limit).map(({ change: c, piece, i, rows }) => {
+          {visible.slice(0, limit).map(({ change: c, piece, anchor, i, rows }) => {
             const display = (s: string) => (c.notes ? s.replace('Notes', t('Speaker notes')) : s);
             const label =
-              (c.previousLabel ? display(c.previousLabel) + ' → ' : '') + display(c.label);
+              (c.remark ? t(c.remark.type) + ' · ' : '') +
+              (c.previousLabel ? display(c.previousLabel) + ' → ' : '') +
+              display(c.label);
             const title = t(
               c.kind === 'edited' && /\.xlsx$/i.test(current.name) ? 'Edited cell' : badges[c.kind],
             );
@@ -284,8 +311,25 @@ export function VersionCompare({
             return (
               <article key={i} className="os-block os-diff" data-chosen={checked}>
                 <div className="os-line">
-                  {piece ? (
-                    <button className="os-link" onClick={() => locate(piece)}>
+                  {anchor ? (
+                    <button
+                      className="os-link os-thread-location"
+                      title={t('Show passage')}
+                      aria-current={anchor === thread ? 'location' : undefined}
+                      disabled={disabled}
+                      onClick={() => previewThread(anchor)}
+                    >
+                      <LocateFixed size={13} />
+                      {label}
+                    </button>
+                  ) : piece ? (
+                    <button
+                      className="os-link"
+                      onClick={() => {
+                        previewThread(undefined);
+                        locate(piece);
+                      }}
+                    >
                       <LocateFixed size={13} />
                       {label}
                     </button>
@@ -294,6 +338,13 @@ export function VersionCompare({
                   )}
                   <small>{title}</small>
                 </div>
+                {c.remark && (c.remark.author || c.remark.context) && (
+                  <small className="os-mark-quote">
+                    {c.remark.author && <bdi>{c.remark.author}</bdi>}
+                    {c.remark.author && c.remark.context && ' · '}
+                    {c.remark.context && <bdi>{c.remark.context}</bdi>}
+                  </small>
+                )}
                 <TextDelta change={c} />
                 {c.formatting && (
                   <dl className="os-format-diff">

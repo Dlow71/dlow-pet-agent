@@ -8,6 +8,7 @@ import {
   matchingFigures,
   type PaperObject,
 } from '../apps/desktop/src/office/figure-index';
+import { pictureParagraph } from '../apps/desktop/src/office/reader-pictures';
 import { paperSlide } from '../apps/desktop/src/office/paper-slide';
 import { processFile } from '../apps/desktop/src/office/engine';
 import type { Piece } from '../apps/desktop/src/office/document';
@@ -131,6 +132,19 @@ test('a generated DOCX links actual source paragraphs. Direct export requires th
   expect(original.items[0].caption).toBe('Figure 2 Peak hours');
   expect(wordFigures(bytes, { paragraph: figure.target + 1 }).items).toHaveLength(0);
   expect(() => wordFigures(bytes, { paragraph: 0 })).toThrow();
+  const ordinals = pieces.map(pictureParagraph).filter((n): n is number => n !== undefined);
+  expect(ordinals).toHaveLength(2);
+  expect(ordinals[1]).toBe(figure.target);
+  const reading = wordFigures(bytes, { paragraphs: [figure.target - 1, figure.target] }, 3);
+  expect(reading.items).toEqual(original.items);
+  const both = wordFigures(bytes, { paragraphs: ordinals.toReversed() }, 3);
+  expect(both.items.map((p) => p.paragraph)).toEqual(ordinals);
+  expect(both.items.map((p) => p.position)).toEqual([0, 1]);
+  for (const paragraphs of [[], [0], [-1], [2.5], [1, 2, 3, 4], [2, 2], [NaN]])
+    expect(() => wordFigures(bytes, { paragraphs }, 3)).toThrow();
+  expect(pictureParagraph(line('a\ufffc', 8))).toBeUndefined();
+  expect(pictureParagraph(line('\ufffc', 8, 'header'))).toBeUndefined();
+  expect(pictureParagraph({ ...line('\ufffc', 8), sourceParagraph: null })).toBeUndefined();
   const mismatched: PaperObject = {
     ...table,
     caption: { ...table.caption, text: 'Table 2. Other data' },

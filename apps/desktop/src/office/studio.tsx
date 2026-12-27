@@ -9,6 +9,9 @@ import {
 import { VersionCompare } from './version-compare';
 import { TextView } from './text-view';
 import { WordReader } from './word-reader';
+import { matchFeedback, progressAfterReplies } from './feedback';
+import { ReplyPane, type DraftReplies } from './reply-pane';
+import type { WordReply } from '../../../../packages/contracts/src/word-replies';
 import { FeedbackPanel, type FeedbackJump } from './feedback-panel';
 import type { PageTarget, PdfReference } from './pdf-view';
 import type { FeedbackEntry } from '../../../../packages/contracts/src/feedback';
@@ -254,11 +257,17 @@ export default function Studio({
   const [issue, setIssue] = useState<DiskIssue>();
   const [manual, setManual] = useState(false);
   const [proposal, setProposal] = useState<Proposal>();
-  const [undo, setUndo] = useState<Snapshot>();
+  const [undo, setUndo] = useState<Snapshot & { replyId?: string }>();
   const [comparison, setComparison] = useState<ComparedVersion>();
+  const [comparedThread, setComparedThread] = useState<{ id: string }>();
+  useLayoutEffect(() => {
+    setComparedThread(undefined);
+  }, [doc?.generation, tab, comparison, dirty]);
   const [focusChange, setFocusChange] = useState<string>();
   const [resume, setResume] = useState<OfficeVersion>();
-  const reviewing = manual || !!requestId || !!slides || !!proposal;
+  const [reply, setReply] = useState<DraftReplies>();
+  const pendingReply = !!reply?.pending;
+  const reviewing = manual || !!requestId || !!slides || !!proposal || !!reply;
   useLayoutEffect(() => {
     studio.current?.focus({ preventScroll: true });
   }, []);
@@ -266,17 +275,19 @@ export default function Studio({
     const resize = () => {
       setNarrow(compact.matches);
       // Keep an active editor reachable while switching into split view.
-      const active = reviewing || !!rail.current?.contains(document.activeElement);
+      const active =
+        reviewing || (!!comparison && visible) || !!rail.current?.contains(document.activeElement);
       setDrawer(compact.matches && active);
       if (!compact.matches && active) setDocked(true);
     };
     compact.addEventListener('change', resize);
     return () => compact.removeEventListener('change', resize);
-  }, [compact, reviewing]);
+  }, [compact, reviewing, !!comparison, visible]);
   useLayoutEffect(() => {
     if (scrollpane.current) scrollpane.current.scrollTop = 0;
   }, [
     tab,
+    reply?.id,
     manual,
     !!requestId,
     !!slides,
@@ -313,6 +324,21 @@ export default function Studio({
   const [locating, setLocating] = useState(false);
   const locateSequence = useRef(0);
   const pendingLocation = useRef<{ piece: Piece; comment?: string } | undefined>(undefined);
+  // Keep the indexed passage beside the reply, including at narrow widths.
+  // Use only the original OOXML anchor. Repeated text need not be unique.
+  const inspecting = tab === 'Versions' && comparison && !dirty ? comparedThread : undefined;
+  const anchorId = reply?.id ?? inspecting?.id;
+  const replyPassage = useMemo(() => {
+    if (!anchorId || !doc) return;
+    const entry = doc.feedback?.entries.find((e) => e.id === anchorId);
+    if (!entry) return;
+    const { piece, selection } = matchFeedback(doc.pieces, entry, false);
+    if (!piece || !piece.text.replaceAll('\ufffc', '').trim()) return;
+    return { piece, target: { key: piece.key, comment: entry.id, changed: selection } };
+  }, [anchorId, inspecting, doc?.feedback, doc?.pieces]);
+  const followReply = !!replyPassage && !reply?.layout;
+  const readerVisible = reply ? followReply : followReply || reading;
+  const sideBySide = !companion && format === 'docx' && !showingDeck;
   const shownFeedback = companion?.feedback ?? doc?.feedback;
   const marks = useMemo(
     () => shownFeedback?.entries.filter((e) => !e.parentId).length ?? 0,
@@ -323,13 +349,19 @@ export default function Studio({
     command<T>('office_action', { action, sessionId, source, ...data });
   const priorDraft = useRef('');
   const head = doc?.versions[0]?.id ?? null;
-  const call = <T,>(action: string, bytes: Uint8Array, kind?: string) =>
+  const call = <T,>(
+    action: string,
+    bytes: Uint8Array,
+    kind?: string,
+    replyProgress?: { from: string; to: string }[],
+  ) =>
     invoke<T>(action, {
       bytes,
       kind,
       base: doc!.base,
       head,
       preserveDraft: head === priorDraft.current,
+      replyProgress,
     });
   function report(e: unknown) {
     const message = e instanceof Error ? e.message : String(e);
@@ -547,7 +579,14 @@ export default function Studio({
   }, []);
   useDocumentGuard(
     'office',
-    manual || dirty || noteDirty || (busy && !!doc) || !!requestId || !!proposal || !!slides,
+    manual ||
+      dirty ||
+      noteDirty ||
+      pendingReply ||
+      (busy && !!doc) ||
+      !!requestId ||
+      !!proposal ||
+      !!slides,
   );
 
   async function run(job: (assertFresh: () => void) => Promise<void>, background = false) {
@@ -586,7 +625,8 @@ export default function Studio({
   }
   // Keep the editor mounted on a manual save, so undo, cursor and scroll position survive.
   async function save(auto: boolean, afterSave?: (pieces: Piece[]) => void) {
-    if (paused || !doc || readOnly || manual || proposal || slides || (!dirty && auto)) return;
+    if (paused || !doc || readOnly || manual || proposal || slides || reply || (!dirty && auto))
+      return;
     if (saving.current || request.current) {
       if (auto) schedule();
       return;
@@ -704,7 +744,7 @@ export default function Studio({
     after?.(change.next);
   }
   function add(incoming: Slice[], focus = false, after?: (next: Slice[]) => void) {
-    if (manual || proposal || slides || request.current)
+    if (manual || proposal || slides || reply || request.current)
       return report(new Error('Finish the current review first'));
     let change: ScopeChange;
     try {
@@ -808,7 +848,7 @@ export default function Studio({
       if (active.current && n === locateSequence.current) setLocating(true);
     }, 240);
     try {
-      const picture = doc && !comment ? leadingPicture(doc.pieces, piece) : undefined;
+      const picture = doc ? leadingPicture(doc.pieces, piece) : undefined;
       await editor.current.reveal(piece, comment, picture);
     } catch (e) {
       if (active.current && n === locateSequence.current) report(e);
@@ -1006,6 +1046,76 @@ export default function Studio({
       setSavedDeck({ asset, slides });
     });
   }
+  function showReplyPage() {
+    if (!anchorId || !replyPassage || textMode || fallback) return;
+    const { piece } = replyPassage;
+    if (reply) setReply({ ...reply, layout: true });
+    else {
+      setComparedThread(undefined);
+      setReading(false);
+    }
+    if (editor.current) void reveal(piece, anchorId);
+    else {
+      pendingLocation.current = { piece, comment: anchorId };
+      if (narrow) setDrawer(false);
+    }
+  }
+  function finishReply(items: WordReply[], author: string) {
+    if (
+      !reply ||
+      !doc ||
+      dirty ||
+      paused ||
+      readOnly ||
+      format !== 'docx' ||
+      !items.length ||
+      indexing
+    )
+      return;
+    const active = items.some((item) => item.commentId === reply.id)
+      ? reply.id
+      : items[items.length - 1].commentId;
+    void run(async (fresh) => {
+      const result = await processFile(
+        {
+          name: doc.name,
+          bytes: doc.bytes,
+          replies: { author, items },
+          preferQuickReview: doc.quickReview,
+        },
+        abort.current?.signal,
+      );
+      fresh();
+      const bytes = result.bytes!;
+      const changes = await progressAfterReplies(
+        doc.feedback!,
+        result.feedback!,
+        items.map((item) => item.commentId),
+        doc.base,
+      );
+      fresh();
+      const versions = await call<OfficeVersion[]>('checkpoint', bytes, 'manual', changes);
+      fresh();
+      setUndo({ ...doc, replyId: active });
+      setResume(undefined);
+      setReply(undefined);
+      load({ ...doc, bytes, versions }, result, !!doc.quickReview, versions[0].checksum);
+      const entry = result.feedback?.entries.find((e) => e.id === active);
+      const piece = entry?.word && wordParagraph(result.pieces, entry.word.paragraph);
+      if (reading) setReading(true);
+      if (piece) {
+        if (reading || doc.quickReview) setTextTarget({ key: piece.key, comment: active });
+        else pendingLocation.current = { piece, comment: active };
+      }
+      setStatus(
+        t('Replies added to the working copy · {{count}}. Use Save a copy to share.', {
+          count: items.length,
+        }),
+      );
+      setJump({ id: active, showReplies: true });
+      go('Feedback');
+    });
+  }
   function apply(tracked: boolean) {
     if (!doc || !proposal || dirty || readOnly) return;
     const edits = proposal.answer.changes
@@ -1071,15 +1181,20 @@ export default function Studio({
       fresh();
       const versions = await call<OfficeVersion[]>('checkpoint', bytes, 'restore');
       fresh();
-      setUndo(doc);
+      const replyId = !version ? undo?.replyId : undefined;
+      setUndo(replyId ? { ...doc, replyId } : doc);
       setResume(undefined);
       load({ ...doc, bytes, versions }, indexed, !!doc.quickReview, versions[0].checksum);
       setStatus(t('Restored to working copy'));
-      go('Review');
+      if (replyId && indexed.feedback) {
+        setJump({ id: replyId, showReplies: true });
+        if (reading) setReading(true);
+        go('Feedback');
+      } else go('Review');
     });
   }
   function reopen(recover = false) {
-    if (dirty || manual || proposal || slides) return;
+    if (dirty || manual || proposal || slides || reply) return;
     void run(async (fresh) => {
       const file = await invoke<OfficeFile>(recover ? 'recover' : 'open');
       const result = await processFile(
@@ -1136,14 +1251,14 @@ export default function Studio({
   }
   function dismiss() {
     if (
-      (manual || dirty || noteDirty || proposal || requestId || slides) &&
+      (manual || dirty || noteDirty || pendingReply || proposal || requestId || slides) &&
       !window.confirm(t('Close and discard unsaved edits, notes and pending suggestions?'))
     )
       return;
     cancel();
     close();
   }
-  const locked = paused || busy || autosaving || manual || !!requestId || !!slides;
+  const locked = paused || busy || autosaving || manual || !!requestId || !!slides || !!reply;
   const quietStatus = [t('Selection updated'), t('Draft saved'), t('Version saved')].includes(
     status,
   );
@@ -1273,13 +1388,18 @@ export default function Studio({
             )}
             <button
               ref={toggle}
-              onClick={() => show(!visible)}
+              onClick={() => {
+                if (!visible && reply?.layout) setReply({ ...reply, layout: false });
+                show(!visible);
+              }}
               aria-expanded={visible}
-              title={t('Toggle sidebar')}
-              aria-label={t('Toggle sidebar')}
+              title={t(!visible && reply ? 'Continue reply' : 'Toggle sidebar')}
+              aria-label={t(!visible && reply ? 'Continue reply' : 'Toggle sidebar')}
             >
               <PanelRight size={17} />
-              {narrow && <span>{t(tab)}</span>}
+              {(narrow || (!visible && reply)) && (
+                <span>{t(!visible && reply ? 'Continue reply' : tab)}</span>
+              )}
             </button>
           </>
         )}
@@ -1399,13 +1519,17 @@ export default function Studio({
           </button>
         </div>
       )}
-      <div className="os-layout" inert={paused} data-proof={showingDeck}>
+      <div className="os-layout" inert={paused} data-proof={showingDeck} data-context={sideBySide}>
         <div className="os-desk">
           <div
             className="os-canvas"
-            inert={busy || showingDeck || (reviewing && !textMode && !companion && !reading)}
+            inert={
+              busy ||
+              showingDeck ||
+              (reviewing && !textMode && !companion && !readerVisible && !fallback)
+            }
             onPointerDownCapture={() => {
-              if (narrow && visible) setDrawer(false);
+              if (narrow && visible && !sideBySide) setDrawer(false);
             }}
           >
             {!doc ? (
@@ -1445,26 +1569,29 @@ export default function Studio({
             ) : fallback || doc.reviewOnly || doc.quickReview ? (
               <TextView
                 pieces={doc.pieces}
-                target={textTarget}
+                target={replyPassage?.target ?? textTarget}
                 restricted={doc.reviewOnly}
                 quick={doc.quickReview}
               />
             ) : (
               <>
-                <div className="os-editor-layer" inert={!!companion || reading}>
+                <div className="os-editor-layer" inert={!!companion || readerVisible}>
                   {surface}
                 </div>
-                {reading && (
+                {readerVisible && (
                   <div className="os-reader-layer" inert={!!companion}>
                     <WordReader
+                      key={followReply ? 'mark' : 'read'}
+                      following={followReply}
+                      paper={doc.bytes}
                       size={readingSize}
                       setSize={setReadingSize}
                       pieces={doc.pieces}
-                      target={textTarget}
-                      exit={exitReader}
+                      target={replyPassage?.target ?? textTarget}
+                      exit={followReply ? showReplyPage : exitReader}
                       add={add}
                       report={report}
-                      disabled={locked || !!proposal || !!companion}
+                      disabled={locked || !!proposal || !!companion || followReply}
                     />
                   </div>
                 )}
@@ -1554,7 +1681,12 @@ export default function Studio({
                     (key !== 'Feedback' || doc.feedback) && (key !== 'Versions' || !readOnly),
                 )
                 .map((key) => (
-                  <button key={key} data-on={key === tab} onClick={() => go(key)}>
+                  <button
+                    key={key}
+                    data-on={key === tab}
+                    disabled={!!reply && key !== 'Feedback'}
+                    onClick={() => go(key)}
+                  >
                     {t(key)}
                     {key === 'Review' && scope.length ? ' ' + scope.length : ''}
                   </button>
@@ -1637,9 +1769,46 @@ export default function Studio({
                   />
                 )}
               </div>
+              {reply && doc.feedback && (
+                <ReplyPane
+                  file={doc.feedback}
+                  draft={reply}
+                  visible={visible}
+                  context={
+                    reply.layout && replyPassage
+                      ? () => setReply({ ...reply, layout: false })
+                      : undefined
+                  }
+                  update={setReply}
+                  hasSelection={!!scope.length}
+                  locate={(e) =>
+                    replyPassage && !textMode && !fallback
+                      ? showReplyPage()
+                      : locateFeedback(
+                          e,
+                          e.word ? wordParagraph(doc.pieces, e.word.paragraph) : undefined,
+                        )
+                  }
+                  finish={finishReply}
+                  back={() => {
+                    setReply(undefined);
+                    setJump({ id: reply.id });
+                    go('Feedback');
+                  }}
+                />
+              )}
               {openedFeedback && doc.feedback && (
-                <div hidden={tab !== 'Feedback' || dirty} className="os-pane">
+                <div hidden={tab !== 'Feedback' || dirty || !!reply} className="os-pane">
                   <FeedbackPanel
+                    reply={
+                      choice || readOnly || format !== 'docx' || !!companion
+                        ? undefined
+                        : (e) => {
+                            if (locked || reviewing || dirty || indexing) return;
+                            setError('');
+                            setReply({ id: e.id, pending: false });
+                          }
+                    }
                     state={state}
                     sessionId={sessionId}
                     workspaceId={workspace?.id}
@@ -1651,7 +1820,7 @@ export default function Studio({
                       reviewOnly: doc.reviewOnly,
                     }}
                     pieces={doc.pieces}
-                    active={tab === 'Feedback' && visible && !dirty && !paused}
+                    active={!reply && tab === 'Feedback' && visible && !dirty && !paused}
                     disabled={locked || !!proposal || dirty}
                     jump={jump}
                     enterEditor={doc.quickReview && doc.indexed ? enterEditor : undefined}
@@ -1689,6 +1858,9 @@ export default function Studio({
                     current={doc}
                     version={comparison}
                     focusKey={focusChange}
+                    previewThread={(id) => setComparedThread(id ? { id } : undefined)}
+                    autoPreview={narrow && visible && !busy}
+                    thread={inspecting?.id}
                     selected={scope}
                     toggle={(key, reference) => {
                       if (reference) add([reference]);

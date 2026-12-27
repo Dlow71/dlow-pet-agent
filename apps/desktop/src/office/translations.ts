@@ -1,4 +1,47 @@
 export const officeChinese: Record<string, string> = {
+  'Drag to pan, click to reduce': '拖动查看细节，单击缩小',
+  'Back to comment': '返回批注',
+  'Show replies': '查看回复',
+  'Enlarge picture': '放大图片',
+  'Reduce picture': '缩小图片',
+  'Document picture': '文档插图',
+  'Loading picture…': '正在读取插图…',
+  'Check this object in the original layout.': '此处内容请在原页查看。',
+  'Show passage': '看上下文',
+  'Show comment in layout': '查看批注原页',
+  'Continue reply': '继续回复',
+  'The marked text is highlighted. Scroll to read the surrounding paragraphs.':
+    '已高亮标注文字，可滚动查看前后文。',
+  'Showing the marked paragraph. Check the original layout for the exact range.':
+    '已定位到批注所在段落，具体范围请看原页。',
+  'Cancel replies': '取消回复',
+  'Write reply': '写回复',
+  'Reply to Word comments': '回复 Word 批注',
+  'Open comment': '选择批注',
+  'Previous comment': '上一条批注',
+  'Next comment': '下一条批注',
+  'Your reply': '我的回复',
+  'What changed and where? If you kept the text, explain why.':
+    '写清改了哪里、怎样核对。保留原文也可以说明原因。',
+  'Write up to 20 replies at a time.': '一次最多写入 20 条，请先保存这一批。',
+  'Name shown on all replies': '这批回复的署名',
+  'Enter a name of up to {{limit}} characters.': '请输入不超过 {{limit}} 个字符的署名。',
+  'This reply is already in the thread.': '这条回复已经写在对应批注中。',
+  'Shorten the reply or remove unsupported characters.': '请缩短回复或移除不支持的字符。',
+  'Check reply': '核对回复',
+  'Check all replies': '核对全部回复',
+  'Replies include the name and time. Nothing is sent and no comment is marked resolved.':
+    '署名和时间会写入批注。不会发送文件或将意见标为已解决。',
+  'Writing replies clears the current review selection.': '写入后需重新选择本轮审阅片段。',
+  'Keep writing': '继续写',
+  'Discard replies': '放弃回复',
+  'Back to comments': '返回批注',
+  'Add to working copy': '写入工作副本',
+  'Replies added to the working copy · {{count}}. Use Save a copy to share.':
+    '已在工作副本中写入 {{count}} 条回复。可用「另存副本」导出。',
+  'Check the name, reply text and comment selection.': '请核对署名、回复内容和所选批注。',
+  'Could not safely attach this reply. Keep it in a separate response document.':
+    '无法确认批注与原文的位置关系，请将回复另存为修改说明。',
   'Figures and tables': '图表关联',
   'Match mentions to numbered captions below figures or above tables. Reviews include caption text only.':
     '按编号关联正文、图下题注和表上题注。与正文一起审阅时，只引用题注文字。',
@@ -497,8 +540,8 @@ export const officeChinese: Record<string, string> = {
   'Larger text': '增大阅读字号',
   'Smaller text': '减小阅读字号',
   'Select paragraph {{number}}': '选取第 {{number}} 段',
-  'Text only. Select text or tap ¶ to review. Check figures in layout.':
-    '纯文字阅读。划选文字或点 ¶ 选整段，图表请回到原版式核对。',
+  'Select text or tap ¶ to review. Click a picture to enlarge it.':
+    '划选文字或点 ¶ 选整段，点击图片可放大。',
   'Select text or a paragraph number in reading view.':
     '在正文中划选文字或点段号，然后选择修改或参考。',
   'Unsaved changes': '未保存',
@@ -525,10 +568,12 @@ export const officeChinese: Record<string, string> = {
   'Differences · {{count}}': '共 {{count}} 处差异',
   'Include calculated results · {{count}}': '显示联动变化的计算结果 · {{count}}',
   'Search changes': '搜索改动',
-  'Only accepted text could be compared. Check formatting manually.':
-    '只能对比接受修订后的文字，请手动核对格式。',
-  'Compares accepted text and common body formatting. A dash means no clear value. Check pagination, mixed formatting and review marks separately.':
-    '逐段对比接受修订后的文字和常用正文格式。横线表示没有明确值。请另行检查分页、混排和批注。',
+  'Compare accepted text, comments and replies. Check formatting manually.':
+    '对比接受修订后的文字、批注和回复。请另行检查格式。',
+  'Compares accepted text, common formatting, comments and replies. Check pagination, mixed formatting and review status separately.':
+    '对比接受修订后的文字、常用格式、批注和回复。请另行检查分页、混排和审阅状态。',
+  'Check visual or incomplete comments in both files.':
+    '包含图形或未完整读取的批注，请对照两个文件核查。',
   'Format change': '格式调整',
   'Collapse paragraph': '收起原段',
   'Include format-only changes · {{count}}': '显示仅调整格式的段落 · {{count}}',

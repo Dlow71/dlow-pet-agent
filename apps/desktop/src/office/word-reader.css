@@ -205,3 +205,125 @@
     gap: 4px;
   }
 }
+
+::highlight(office-reader-quote) {
+  background-color: #ffe49b;
+  color: #4b2b09;
+}
+@media (min-width: 640px) and (max-width: 899px) {
+  .os-layout[data-context='true'] .os-rail {
+    position: relative;
+    width: clamp(296px, 42vw, 345px);
+    box-shadow: none;
+  }
+}
+@media (max-width: 639px) {
+  .os-layout[data-context='true'] .os-rail {
+    width: 100%;
+  }
+}
+
+.os-reader .os-reader-body [data-text-index] {
+  text-wrap: pretty;
+}
+/* Reserve the same space while decoding in the worker, so a late image
+   does not displace the sentence currently under review. */
+.os-reading-figure {
+  display: grid;
+  grid-template-columns: clamp(36px, 8cqw, 54px) minmax(0, 1fr);
+  gap: 8px;
+  margin: 0 0 0.55em;
+}
+.os-reader .os-reading-figure small {
+  font-size: 11px;
+  line-height: 27px;
+}
+.os-reading-image {
+  position: relative;
+  height: clamp(112px, min(42cqw, 38vh), 368px);
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+}
+.os-reading-image span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  height: 100%;
+  color: var(--text-muted);
+}
+.os-reading-image button {
+  padding: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: white;
+  cursor: zoom-in;
+}
+.os-reading-figure > label {
+  align-self: start;
+  display: grid;
+  justify-items: start;
+}
+.os-reading-figure > label:has(svg) {
+  cursor: pointer;
+}
+.os-reading-figure > label svg {
+  color: var(--text-muted);
+  padding: 6px;
+  border-radius: 6px;
+  box-sizing: content-box;
+}
+.os-reading-figure > label:hover svg {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.os-reading-image img {
+  display: block;
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.os-reading-image[data-enlarged='true'] {
+  height: min(62vh, 700px);
+  scroll-padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.os-reading-image[data-enlarged='true'] button {
+  width: max-content;
+  height: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  cursor: zoom-out;
+  touch-action: none;
+}
+.os-reading-image[data-enlarged='true'] img {
+  width: auto;
+  height: auto;
+  min-width: 100%;
+}
+.os-reading-image[data-enlarged='true'] button:active {
+  cursor: grabbing;
+}
+.os-reading-image:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@container (max-width: 460px) {
+  .os-reading-figure {
+    gap: 4px;
+  }
+}
+
+.os-reader [data-current='true'] [data-text-index] {
+  text-wrap: balance;
+}
+.os-rail .os-diff .os-thread-location[aria-current='location'] {
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

@@ -396,6 +396,40 @@ function verifyParts(source: Uint8Array, output: Uint8Array, scoped: boolean, pi
 
 export async function processFile(task: Task, onWordLayout?: () => void): Promise<Indexed> {
   const format = officeFormat(task.name);
+  if (task.replies) {
+    if (
+      format !== 'docx' ||
+      task.reviewOnly ||
+      task.edits ||
+      task.previous ||
+      task.tracked ||
+      task.compareWith ||
+      task.feedbackOnly
+    )
+      throw verification();
+    const { saveReplies } = await import('./word-review');
+    const bytes = await saveReplies(task.bytes, task.replies);
+    const reopened = await word({
+      name: task.name,
+      bytes,
+      preferQuickReview: task.preferQuickReview,
+    });
+    const notes = reopened.feedback;
+    if (
+      !notes ||
+      notes.partial ||
+      !task.replies.items.every(({ commentId, text }) =>
+        notes.entries.some(
+          (entry) =>
+            entry.parentId === commentId &&
+            entry.author === task.replies!.author.trim() &&
+            entry.body === text.replace(/\r\n?/g, '\n').trim(),
+        ),
+      )
+    )
+      throw verification();
+    return { ...reopened, bytes };
+  }
   if (task.tables) {
     if (format !== 'docx' || task.reviewOnly) throw verification();
     const { wordTables } = await import('../../../../packages/capabilities/src/word-tables');

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { replyTarget } from '../../../../packages/contracts/src/word-replies';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
@@ -44,7 +45,13 @@ import { sourceId, sourceInfo } from './source-list';
 import { useSourceCatalog } from './use-sources';
 
 const pageLength = 16;
-export type FeedbackJump = { id?: string; external?: string; origin?: Source; pdfPage?: number };
+export type FeedbackJump = {
+  showReplies?: boolean;
+  id?: string;
+  external?: string;
+  origin?: Source;
+  pdfPage?: number;
+};
 type ReviewFile = Source & {
   base: string;
   reviewOnly?: boolean;
@@ -66,6 +73,7 @@ type Props = {
   preview: (file?: PdfReference, target?: { id?: string; pdf?: FeedbackEntry['pdf'] }) => void;
   locate: (entry: FeedbackEntry, piece?: Piece) => void;
   add: (items: Slice[], focus?: boolean) => void;
+  reply?: (entry: FeedbackEntry) => void;
   report: (e: unknown) => void;
 };
 
@@ -90,6 +98,7 @@ export function FeedbackPanel({
   enterEditor,
   indexing,
   add,
+  reply,
   report,
 }: Props) {
   const { t } = useTranslation();
@@ -262,7 +271,15 @@ export function FeedbackPanel({
       const target = Array.from(
         list.current?.querySelectorAll<HTMLElement>('[data-entry]') ?? [],
       ).find((node) => node.dataset.entry === focused);
-      target?.scrollIntoView({ block: 'nearest' });
+      const responses =
+        jump?.showReplies && jump.id === focused
+          ? target?.querySelector<HTMLDetailsElement>('details.os-replies')
+          : undefined;
+      if (responses) {
+        responses.open = true;
+        responses.lastElementChild?.scrollIntoView({ block: 'nearest' });
+        responses.querySelector('summary')?.focus({ preventScroll: true });
+      } else target?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
   }, [focused, active, jump, page]);
@@ -752,6 +769,18 @@ export function FeedbackPanel({
                     >
                       {t(selection ? 'Review with text' : 'Add as reference')}
                     </button>
+                    {reply &&
+                      !external &&
+                      !current.reviewOnly &&
+                      !feedback.partial &&
+                      replyTarget(e) && (
+                        <button
+                          disabled={disabled || busy || indexing || pending}
+                          onClick={() => reply(e)}
+                        >
+                          {t('Write reply')}
+                        </button>
+                      )}
                     {enterEditor && !external && piece && !selection && (
                       <button onClick={() => enterEditor(e)} disabled={busy || disabled}>
                         {t('Edit here')}

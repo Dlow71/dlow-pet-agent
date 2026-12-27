@@ -17,7 +17,7 @@ import {
 } from 'playwright-core';
 import { checkFeedback } from './feedback-smoke';
 import { selectVoice, checkDesign, checkThesisNavigation } from './office-design-smoke';
-import { checkOfficeWindow } from './window-size';
+import { checkOfficeWindow, checkSlideWindow } from './window-size';
 import { createOffice, readOffice, readOfficeArchive } from '../packages/capabilities/src/office';
 import { clearedSmokeEnvironment } from './smoke-updates';
 
@@ -208,6 +208,10 @@ try {
             series: [{ name: 'Visits', values: [150, 200] }],
           },
         },
+        ...Array.from({ length: 11 }, (_, i) => ({
+          title: 'Appendix ' + (i + 1),
+          bullets: ['Supplementary material'],
+        })),
       ],
     },
   ];
@@ -276,6 +280,7 @@ try {
     await card.locator('button').first().click();
     await page.locator('.os-canvas canvas').first().waitFor({ state: 'attached' });
     if (file.format === 'docx' && desktopApp) await checkOfficeWindow(desktopApp, page);
+    if (file.format === 'pptx' && desktopApp) await checkSlideWindow(desktopApp, page);
     const toggle = page.locator('.os-top [aria-expanded]');
     if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
     const nav = page.locator('.os-rail nav button');
@@ -614,7 +619,7 @@ try {
     );
   }
   await checkThesisNavigation(page, sessionId, ipc);
-  const pdf = await checkFeedback(page, sessionId, ipc, requests);
+  const pdf = await checkFeedback(page, sessionId, ipc, requests, desktopApp);
   exchange = {
     completion: 'End of feedback chat protocol test.',
     actions: [{ name: 'read_feedback', args: { assetId: pdf.id } }],

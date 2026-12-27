@@ -1,5 +1,7 @@
 import {
   feedbackLocation,
+  feedbackThreads,
+  type DocumentFeedback,
   isRevision,
   type FeedbackEntry,
   type FeedbackKind,
@@ -163,6 +165,32 @@ export async function feedbackFingerprint({ entry, replies }: FeedbackThread, ba
     new TextEncoder().encode(JSON.stringify(identity)),
   );
   return Array.from(new Uint8Array(bytes), (v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+// Preserve a manually checked item only for replies we just authored in
+// this working copy. A new reply from a reviewer must still reopen it.
+export async function progressAfterReplies(
+  before: DocumentFeedback,
+  after: DocumentFeedback,
+  ids: string[],
+  base: string,
+) {
+  const index = (file: DocumentFeedback) =>
+    new Map(feedbackThreads(file.entries).map((row) => [row.entry.id, row]));
+  const old = index(before),
+    current = index(after);
+  return Promise.all(
+    ids.map(async (id) => {
+      const from = old.get(id),
+        to = current.get(id);
+      if (!from || !to || to.replies.length !== from.replies.length + 1)
+        throw new Error('Could not preserve review marks');
+      return {
+        from: await feedbackFingerprint(from, base),
+        to: await feedbackFingerprint(to, base),
+      };
+    }),
+  );
 }
 
 export function feedbackText(thread: FeedbackThread, t: Translator) {

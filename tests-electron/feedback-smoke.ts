@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright-core';
+import { join } from 'node:path';
+import type { Page, ElectronApplication } from 'playwright-core';
 import { readFeedback } from '../packages/capabilities/src/office';
 import {
   marked,
@@ -16,6 +17,7 @@ export async function checkFeedback(
   sessionId: string,
   ipc: (name: string, args?: Record<string, unknown>) => Promise<any>,
   requests: string[],
+  app?: ElectronApplication,
 ) {
   const original = await reviewedWord();
   const upload = (name: string, bytes: Uint8Array) =>
@@ -52,6 +54,7 @@ export async function checkFeedback(
     await pane.getByRole('button', { name: /连同原句审阅|Review with text/ }).count(),
     0,
   );
+  assert.equal(await pane.getByRole('button', { name: /写回复|Write reply/ }).count(), 0);
   await close();
   await open(paper.name);
   await page.locator('.os-word canvas').first().waitFor({ state: 'attached' });
@@ -142,6 +145,7 @@ export async function checkFeedback(
   assert.equal(notes.items[0].quote, replacement);
   assert.equal(notes.items[1].parentId, notes.items[0].id);
   assert.equal(notes.items.filter((e) => e.author === 'Reviewer B').length, 2);
+  assert.equal(await pane.getByRole('button', { name: /写回复|Write reply/ }).count(), 1);
   await close();
   await open(paper.name);
   await page.waitForFunction(() => document.querySelector('[data-entry="c-7"] input:checked'));
@@ -201,6 +205,200 @@ export async function checkFeedback(
   await close();
   console.log(
     'Verified Word review threads, original revisions, exact reattachment, progress and comparison with a marked PDF.',
+  );
+  // Use a separate attachment so we can check both the working version and
+  // the untouched original. The same scenario runs against the packaged app.
+  const exercise = await upload('response-practice.docx', await reviewedWord('cross'));
+  const replyRequests = requests.length;
+  await open(exercise.name);
+  const answer = mark.getByRole('button', { name: /写回复|Write reply/ });
+  await answer.waitFor();
+  assert.equal(
+    await pane
+      .locator('[data-entry="c-9"]')
+      .getByRole('button', { name: /写回复|Write reply/ })
+      .count(),
+    0,
+  );
+  await mark.locator('input').check();
+  await mark.locator('input:checked:enabled').waitFor();
+  await answer.click();
+  const editor = pane.locator('.os-reply-text textarea');
+  const author = pane.locator('.os-reply-name input');
+  const write = pane.locator('.os-bottom button.os-primary');
+  await editor.waitFor();
+  assert(await write.isDisabled());
+  await author.fill('Student');
+  await editor.fill(replyText);
+  await pane.getByRole('alert').waitFor();
+  assert(await write.isDisabled());
+  await editor.fill('自定义回复。');
+  await pane.getByRole('button', { name: /^(取消回复|Cancel replies)$/ }).click();
+  await pane.getByRole('button', { name: /放弃回复|Discard replies/ }).click();
+  await answer.click();
+  assert.equal(await editor.inputValue(), '');
+  await author.fill('示范作者');
+  const first = '见第 2 段。表 1 是到访人次。\n没有把重复到访当作新增读者。';
+  const second = '附录 B 中列出了两个时段的入馆记录。';
+  await editor.fill(first);
+  const toggleThread = pane.locator('.os-toggle-thread');
+  await toggleThread.click();
+  await pane.locator('.os-mark .os-replies').filter({ hasText: replyText }).waitFor();
+  assert.equal(await editor.inputValue(), first);
+  await pane.getByRole('button', { name: /下一条批注|Next comment/ }).click();
+  assert((await pane.locator('.os-mark').innerText()).includes('Compare both paragraphs'));
+  const context = page.locator('.os-reader');
+  const activeParagraph = context.locator('[data-current=true]');
+  await activeParagraph.filter({ hasText: 'A first' }).waitFor();
+  assert(await editor.evaluate((e) => e === document.activeElement));
+  // A cross-paragraph mark has no exact single-paragraph highlight.
+  assert(!(await context.evaluate(() => CSS.highlights.has('office-reader-quote'))));
+  await editor.fill(second);
+  await author.fill('');
+  assert(await write.isDisabled());
+  await author.fill('示范作者');
+  await pane.getByRole('button', { name: /上一条批注|Previous comment/ }).click();
+  assert.equal(await editor.inputValue(), first);
+  assert.equal(await toggleThread.getAttribute('aria-expanded'), 'false');
+  assert((await write.innerText()).includes('2'));
+  const quoted = () =>
+    context.evaluate(() =>
+      Array.from(CSS.highlights.get('office-reader-quote') ?? [], (range) => range.toString()),
+    );
+  assert.deepEqual(await quoted(), [marked]);
+  const win = await app?.browserWindow(page);
+  const originalSize = await win?.evaluate((w) => w.getContentSize());
+  const resize = async (x: number, y: number) => {
+    if (!win) return;
+    const size = await win.evaluate(
+      (w, [a, b]) => {
+        w.setContentSize(a, b, false);
+        return w.getContentSize();
+      },
+      [x, y],
+    );
+    await page.waitForFunction(([a, b]) => innerWidth === a && innerHeight === b, size);
+  };
+  const proof = async (label: string) => {
+    const path = process.env.WAVEN_OFFICE_PROOF_DIR;
+    if (path) await page.screenshot({ scale: 'css', path: join(path, 'reply-' + label + '.png') });
+  };
+  if (originalSize) {
+    for (const [w, h] of [
+      [760, 520],
+      [918, 590],
+      [1280, 780],
+    ]) {
+      await resize(w, h);
+      await write.waitFor();
+      assert.equal(await editor.inputValue(), first);
+      assert(await pane.evaluate((p) => p.scrollWidth <= p.clientWidth + 1));
+      await proof(String(w));
+      const reading = await context.boundingBox();
+      const beside = await pane.boundingBox();
+      assert(reading && beside && reading.x + reading.width <= beside.x + 1);
+      assert.deepEqual(await quoted(), [marked]);
+      if (w === 760) {
+        const passage = context.locator('.os-reading');
+        assert(await passage.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+        await passage.click({ position: { x: 3, y: 6 } });
+        assert(await editor.isVisible(), 'Reading the surrounding text dismissed the reply');
+        await context.getByRole('button', { name: /查看批注原页|Show comment in layout/ }).click();
+        await editor.waitFor({ state: 'hidden' });
+        await page.locator('.os-word canvas').first().waitFor();
+        await page.getByRole('button', { name: /继续回复|Continue reply/ }).click();
+        await editor.waitFor();
+        assert.equal(await editor.inputValue(), first);
+        assert(await editor.evaluate((e) => e === document.activeElement));
+        assert.deepEqual(await quoted(), [marked]);
+      }
+      const box = await author.boundingBox(),
+        footer = await write.boundingBox();
+      assert(
+        box && footer && box.y >= 0 && box.y + box.height <= footer.y,
+        'A sticky action hides the reply author',
+      );
+      const shortComment = pane.locator('.os-mark p').first();
+      assert(
+        await shortComment.evaluate((p) => {
+          const b = p.getBoundingClientRect();
+          const card = p.closest('.os-mark')!.getBoundingClientRect();
+          return (
+            b.height >= parseFloat(getComputedStyle(p).lineHeight) - 1 &&
+            p.scrollHeight <= p.clientHeight + 1 &&
+            b.y >= card.y &&
+            b.bottom <= card.bottom
+          );
+        }),
+        'The first line of a short comment is clipped',
+      );
+    }
+    await resize(originalSize[0], originalSize[1]);
+  }
+  await pane.locator('.os-reply-summary summary').click();
+  assert.equal(await pane.locator('.os-reply-summary button').count(), 2);
+  await pane.locator('.os-reply-summary button').last().click();
+  assert.equal(await editor.inputValue(), second);
+  await write.click();
+  await page
+    .locator('.os-message')
+    .filter({ hasText: /已在工作副本中写入|Replies added to the working copy/ })
+    .waitFor();
+  await pane.locator('[data-entry="c-10"] .os-replies[open]').filter({ hasText: second }).waitFor();
+  await mark.locator('input:checked:enabled').waitFor();
+  assert(!(await pane.locator('[data-entry="c-10"] input').isChecked()));
+  await page.locator('.os-word canvas').first().waitFor({ state: 'attached' });
+  await proof('written');
+  await nav.filter({ hasText: /版本|Versions/ }).click();
+  await pane.getByRole('button', { name: /与初始文件对比|Compare with initial file/ }).click();
+  const diffs = pane.locator('.os-diff');
+  await diffs.nth(1).waitFor();
+  assert.equal(await diffs.count(), 2);
+  assert((await diffs.first().locator('ins').textContent()) === first);
+  assert((await diffs.last().innerText()).includes(second));
+  assert.equal(await diffs.locator('button:not(.os-thread-location)').count(), 0);
+  await diffs.first().locator('.os-thread-location').click();
+  await activeParagraph.filter({ hasText: marked }).waitFor();
+  assert.deepEqual(await quoted(), [marked]);
+  await diffs.last().locator('.os-thread-location').click();
+  await activeParagraph.filter({ hasText: 'A first' }).waitFor();
+  assert.equal(await diffs.last().locator('[aria-current=location]').count(), 1);
+  assert.deepEqual(await quoted(), []);
+  await proof('compare');
+  const receipt = await ipc('office_action', {
+    action: 'open',
+    sessionId,
+    source: { assetId: exercise.id },
+  });
+  const checked = await ipc('office_action', {
+    action: 'history',
+    sessionId,
+    source: { assetId: exercise.id },
+    version: receipt.versions[0].id,
+  });
+  assert.equal(
+    (await readFeedback(new Uint8Array(Object.values(receipt.bytes) as number[]), 'docx'))
+      .replyCount,
+    1,
+  );
+  assert.equal(
+    (await readFeedback(new Uint8Array(Object.values(checked) as number[]), 'docx')).replyCount,
+    3,
+  );
+  await page
+    .locator('.os-message')
+    .getByRole('button', { name: /撤回修改|Undo revision/ })
+    .click();
+  await page
+    .locator('.os-message')
+    .filter({ hasText: /已恢复到工作副本|Restored to working copy/ })
+    .waitFor();
+  await mark.locator('input:checked:enabled').waitFor();
+  assert.equal(await pane.locator('[data-entry="c-10"] .os-replies').count(), 0);
+  assert.equal(requests.length, replyRequests);
+  await close();
+  console.log(
+    'Verified local Word replies, discard, duplicate guard, progress, comparison, version history and Undo.',
   );
   const before = requests.length;
   const sources = await upload('numbered-sources.docx', await reviewedWord('sources'));

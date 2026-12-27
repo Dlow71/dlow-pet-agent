@@ -350,3 +350,33 @@ test('Pi can apply selected template properties to a versioned body paragraph an
   await expect(call('edit_office', { path, outputName, formatting })).rejects.toThrow('version');
   expect(saved.size).toBe(1);
 });
+
+test('Pi can reply in a new DOCX only after reading the current review and always attributes its text to Waven', async () => {
+  const { base, call, saved, clear } = await localProject();
+  const path = 'review.docx',
+    original = await reviewedWord('cross');
+  await writeFile(join(base, path), original);
+  const notes = await call('read_feedback', { path, query: '人次' });
+  const same = await call('read_feedback', { path });
+  expect(notes.reviewId).toBe(same.reviewId);
+  expect(notes.reviewId).toMatch(/^comments-[a-f0-9]{24}$/);
+  expect(notes.reviewId).not.toBe(notes.version);
+  const replies = {
+    reviewId: notes.reviewId,
+    items: [{ commentId: notes.items[0].id, text: '第二段重核。' }],
+  };
+  const args = { path, outputName: 'with-replies.docx', replies };
+  const result = await call('edit_office', args);
+  expect(result).toMatchObject({ repliesAdded: 1, changes: 1, originalPreserved: true });
+  expect(result.artifact.name).toBe(args.outputName);
+  const again = await call('read_feedback', { assetId: result.artifact.id, query: '第二段重核' });
+  expect(again.reviewId).not.toBe(notes.reviewId);
+  expect(again.items.map((e: any) => e.body)).toEqual([noteText, replyText, replies.items[0].text]);
+  expect(again.items[2]).toMatchObject({ parentId: notes.items[0].id, author: 'Waven' });
+  expect(again.items[0].resolved).toBeFalsy();
+  expect(await readFile(join(base, path))).toEqual(Buffer.from(original));
+  await writeFile(join(base, path), await reviewedWord());
+  clear();
+  await expect(call('edit_office', args)).rejects.toThrow('again');
+  expect(saved.size).toBe(1);
+});

@@ -4,6 +4,7 @@ import type { SheetContent, SheetValue } from './workbook-builder';
 import type { WordBlock } from './word-builder';
 import type { PictureSource } from './office-images';
 import { createHash } from 'node:crypto';
+import { replyTarget, type ReplyRequest } from '../../contracts/src/word-replies';
 import type { DocumentFeedback } from '../../contracts/src/feedback';
 import { pdfFeedback, pdfTextPage } from './pdf-feedback';
 import { inspectWord } from './word-feedback';
@@ -37,12 +38,14 @@ interface OfficeIndex {
   blocks: DocumentBlock[];
 }
 export type ReviewCache = {
-  last?: { key: string; feedback: DocumentFeedback; pages?: string[] };
+  last?: { key: string; feedback: DocumentFeedback; pages?: string[]; reviewOnly?: boolean };
   body?: { key: string; data: OfficeIndex };
   versions?: Map<string, string>;
 };
-function reviewKey(bytes: Uint8Array, format: string, project: boolean) {
-  return [format, project, createHash('sha256').update(bytes).digest('hex')].join('/');
+const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const reviewId = (hash: string) => 'comments-' + hash.slice(0, 24);
+function reviewKey(hash: string, format: string, project: boolean) {
+  return [format, project, hash].join('/');
 }
 
 async function pdfIndex(
@@ -52,7 +55,7 @@ async function pdfIndex(
   cache?: ReviewCache,
 ) {
   signal?.throwIfAborted();
-  const key = cache ? reviewKey(bytes, 'pdf', project) : '';
+  const key = cache ? reviewKey(digest(bytes), 'pdf', project) : '';
   if (cache?.last?.key === key && cache.last.pages)
     return { pages: cache.last.pages, feedback: cache.last.feedback };
   const data = await pdfFeedback(bytes, signal);
@@ -89,8 +92,19 @@ export async function readFeedback(
 ) {
   signal?.throwIfAborted();
   if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error('Invalid feedback cursor');
-  const key = cache ? reviewKey(bytes, extension, project) : '';
-  if (cache?.last?.key === key) return feedbackPage(cache.last.feedback, cursor, false, query);
+  const hash = cache || extension === 'docx' ? digest(bytes) : '';
+  const key = reviewKey(hash, extension, project);
+  const page = (data: DocumentFeedback, reviewOnly?: boolean) => ({
+    ...feedbackPage(data, cursor, false, query),
+    ...(extension === 'docx' &&
+    !reviewOnly &&
+    bytes.length <= MAX_FILE &&
+    !data.partial &&
+    data.entries.some(replyTarget)
+      ? { reviewId: reviewId(hash) }
+      : {}),
+  });
+  if (cache?.last?.key === key) return page(cache.last.feedback, cache.last.reviewOnly);
   if (extension === 'pdf')
     return feedbackPage(
       (await pdfIndex(bytes, project, signal, cache)).feedback,
@@ -102,8 +116,9 @@ export async function readFeedback(
   const parts = await readOfficeArchive(bytes, project);
   signal?.throwIfAborted();
   const { feedback } = inspectWord(parts, true);
-  if (cache) cache.last = { key, feedback };
-  return feedbackPage(feedback, cursor, false, query);
+  const reviewOnly = wordWriteRestricted(parts);
+  if (cache) cache.last = { key, feedback, reviewOnly };
+  return page(feedback, reviewOnly);
 }
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -134,9 +149,10 @@ export async function readOffice(
   documentCursor(cursor);
   const { project = false, query, signal } = options;
   signal?.throwIfAborted();
+  const hash = cache || options.layout ? digest(bytes) : '';
   const key = cache
     ? reviewKey(
-        bytes,
+        hash,
         (options.recalculate ? 'computed' : options.includeNotes ? 'office-notes' : 'office') +
           (options.layout ? '-layout' : ''),
         project,
@@ -165,7 +181,11 @@ export async function readOffice(
     // Retain at most one text index, with no package bytes or media.
     if (cache) {
       if (data.feedback)
-        cache.last = { key: reviewKey(bytes, 'docx', project), feedback: data.feedback };
+        cache.last = {
+          key: reviewKey(hash, 'docx', project),
+          feedback: data.feedback,
+          reviewOnly: data.reviewOnly,
+        };
       let size = 0;
       cache.body = data.blocks.some((b) => (size += JSON.stringify(b).length) > 2_000_000)
         ? undefined
@@ -185,7 +205,7 @@ export async function readOffice(
     ...(options.outline ? { outline: true, sourceBlocks: blocks.length } : {}),
     ...(options.layout
       ? {
-          layoutId: createHash('sha256').update(bytes).digest('hex').slice(0, 24),
+          layoutId: hash.slice(0, 24),
           layout: data.layout,
         }
       : {}),
@@ -283,7 +303,12 @@ function guardReviewedRange(paragraph: XmlElement, start: number, end: number) {
 /** Preserve all untouched package parts; replacements retain the surrounding run formatting. */
 export async function editOffice(
   bytes: Uint8Array,
-  input: { replacements?: TextReplacement[]; cells?: CellEdit[]; formatting?: FormatRequest },
+  input: {
+    replacements?: TextReplacement[];
+    cells?: CellEdit[];
+    formatting?: FormatRequest;
+    replies?: ReplyRequest;
+  },
 ): Promise<{
   bytes: Uint8Array;
   changes: number;
@@ -292,7 +317,7 @@ export async function editOffice(
   chartUpdates?: number;
   chartReview?: boolean;
 }> {
-  const parts = await readOfficeArchive(bytes);
+  let parts = await readOfficeArchive(bytes);
   const type = typeOf(parts);
   if ([...parts.keys()].some((path) => /(^|\/)(activeX|_xmlsignatures)\//i.test(path)))
     throw new Error('Active or signed Office files can only be reviewed');
@@ -302,7 +327,21 @@ export async function editOffice(
     chartReview = false;
   if (type === 'docx' && wordWriteRestricted(parts))
     throw new Error('This Word document is restricted to read-only review');
-  if (input.formatting !== undefined) {
+  if (input.replies !== undefined) {
+    if (
+      type !== 'docx' ||
+      !input.replies ||
+      input.formatting !== undefined ||
+      input.replacements !== undefined ||
+      input.cells !== undefined
+    )
+      throw new Error('Use replies alone on a DOCX file');
+    if (input.replies.reviewId !== reviewId(digest(bytes)))
+      throw new Error('Read the current Word comments again before replying');
+    const { replyToWord } = await import('./word-replies');
+    parts = replyToWord(parts, input.replies.items, 'Waven');
+    changes = input.replies.items.length;
+  } else if (input.formatting !== undefined) {
     if (
       type !== 'docx' ||
       !input.formatting ||

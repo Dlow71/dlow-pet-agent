@@ -24,7 +24,7 @@ export type FigureLink = {
 // A caption or its immediately following explanation often fits together
 // with the picture. Only join neighboring source paragraphs, never a distant
 // mention or a different image with the same label.
-export function leadingPicture(pieces: Piece[], target: Piece) {
+export function leadingPictureSource(pieces: Piece[], target: Piece) {
   const n = target.sourceParagraph;
   if (!n || target.contents || target.at.kind !== 'docx' || target.at.story !== 'body') return;
   const prev = wordParagraph(pieces, n - 1);
@@ -49,7 +49,11 @@ export function leadingPicture(pieces: Piece[], target: Piece) {
     !picture.contents &&
     picture.text.trim() === '\ufffc'
   )
-    return picture.at.paragraph;
+    return picture;
+}
+export function leadingPicture(pieces: Piece[], target: Piece) {
+  const picture = leadingPictureSource(pieces, target);
+  return picture?.at.kind === 'docx' ? picture.at.paragraph : undefined;
 }
 
 function adjacentObject(pieces: Piece[], i: number, mark: ObjectNumber): PaperObject | undefined {

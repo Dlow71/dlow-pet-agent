@@ -86,6 +86,10 @@ export type Task = {
   name: string;
   bytes: Uint8Array;
   edits?: Patch[];
+  replies?: {
+    author: string;
+    items: import('../../../../packages/contracts/src/word-replies').WordReply[];
+  };
   tracked?: boolean;
   previous?: Uint8Array;
   compareWith?: Uint8Array;
