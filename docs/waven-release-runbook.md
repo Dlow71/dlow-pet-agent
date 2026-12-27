@@ -265,36 +265,54 @@ echo "$RELEASE_ID"
 
 CNB 的附件上传是三步：申请预签名地址 → PUT 文件 → 确认。
 
-对 `zip` 和 `dmg` 各执行一次：
+<a id="cnb-route"></a>
+
+#### 先用正式小附件试传
+
+1. 先挑本次确实需要发布的附件，例如 Windows Setup 或两份大小接近的 blockmap。按下方流程逐个上传并确认。分别记录 HTTP 状态、字节数、耗时和平均上传速度。小文件受握手耗时影响大，结果接近时保留稳定线路。
+2. 本机初次试传用 `curl -q -4 --noproxy '*'`。仅对该请求绕过代理，适用于跳转或预签名返回的存储域名。只写 `-4` 会继续使用 `https_proxy` 和 `all_proxy`。代理对照组去掉 `--noproxy '*'`，使用当前已有代理。不要为了发布修改系统代理或 GitHub 下载配置。
+3. 直连持续明显更快就用它传后续大包。已启动的 PUT 无法原地换线路。切换前先看已传进度，只有从头重传更快才中断。先核对同一草稿下已确认的文件名、大小和 SHA-256，跳过一致的附件，再为缺失项申请新地址。不要同时往同名附件发两次 PUT。
+4. 0.7.0 发版时，临时 Python 脚本只传了 `-4`，三个大包都连到本机代理 127.0.0.1:7897。在同一旧版安装包上交替测下载，直连约 108–149 KB/s，代理约 81–135 KB/s。下载受当时上行占用、CDN 和网络波动影响，不能据此推算 PUT 吞吐量。下次以当场试传为准。
+
+下例的 `curl` 将预签名地址从标准输入读入。不要打印预签名地址、令牌和完整响应，也不要开启 shell 跟踪。
+
+以下以 ZIP 为例。每次将 FILE 设为计划发布的附件名。
 
 ```bash
 FILE="Waven-${VERSION}-mac-arm64.zip"
 SIZE="$(stat -f%z "$FILE")"
 
-RESP="$(curl -sS -X POST \
+set -eo pipefail
+cnb_api() {
+  printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -q -fsS --proto '=https' -H @- "$@"
+}
+RESP="$(cnb_api -X POST \
   "https://api.cnb.cool/dlowapi/waven/-/releases/${RELEASE_ID}/asset-upload-url" \
   -H 'Accept: application/vnd.cnb.api+json' \
-  -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d "{\"asset_name\":\"$FILE\",\"overwrite\":true,\"size\":$SIZE,\"ttl\":0}")"
+  -d "{\"asset_name\":\"$FILE\",\"overwrite\":false,\"size\":$SIZE,\"ttl\":0}")"
 
-UPLOAD="$(echo "$RESP" | jq -r .upload_url)"
-VERIFY="$(echo "$RESP" | jq -r .verify_url)"
+UPLOAD="$(echo "$RESP" | jq -er .upload_url)"
+VERIFY="$(echo "$RESP" | jq -er .verify_url)"
 
-# 这个网络环境下 IPv4 直连比代理/IPv6 快，且不受本地代理限速
-curl -4 --noproxy '*' -X PUT \
-  -H 'Content-Type: application/octet-stream' \
-  -T "$FILE" "$UPLOAD" \
-  -w '\nPUT HTTP %{http_code} time %{time_total}s\n'
+# 仅该次上传绕过代理。-q 应是 curl 的首个参数。
+printf 'url = %s\n' "$(printf '%s' "$UPLOAD" | jq -Rs .)" |
+  curl -q -4 --noproxy '*' --proto '=https' --fail --silent --show-error -K - \
+    -H 'Content-Type: application/octet-stream' \
+    -T "$FILE" -o /dev/null \
+    -w 'PUT HTTP %{http_code} bytes=%{size_upload} time=%{time_total}s B/s=%{speed_upload}\n' || exit 1
 
-curl -4 --noproxy '*' -X POST \
+case "$VERIFY" in
+  "https://api.cnb.cool/dlowapi/waven/-/releases/${RELEASE_ID}/asset-upload-confirmation/"*) ;;
+  *) exit 1 ;;
+esac
+cnb_api -4 --noproxy '*' -X POST \
   -H 'Accept: application/vnd.cnb.api+json' \
-  -H "Authorization: Bearer $TOKEN" \
-  "$VERIFY" \
+  -o /dev/null "$VERIFY" \
   -w '\nVERIFY HTTP %{http_code}\n'
 ```
 
-`overwrite:true` 用于重试；正常第一次上传可以用 `false`。如果上传中断，重新申请一次地址并用 `overwrite:true`。
+正常上传和缺失附件重试均使用 `overwrite:false`。遇到同名文件先核对摘要，避免覆盖。
 
 上传后检查附件列表：
 

@@ -158,6 +158,7 @@ WAVEN_BUILD_ROOT=/Volumes/Mac/WavenBuild bun run desktop:preview
 - 推送到 `main` 和提交 PR 时，[桌面自动检查](https://github.com/Dlow71/dlow-pet-agent/actions/workflows/macos-verify.yml) 只运行 macOS 任务。Windows 安装、升级和聊天记录保留由独立的 Windows 测试机验证。
 - 在 [Package Windows desktop](https://github.com/Dlow71/dlow-pet-agent/actions/workflows/windows-package.yml) 中选择 **Run workflow**，默认从所选分支构建 Windows x64 正式包。推送到 `codex/release-build/**` 也会生成正式包。下载 `waven-offline-win-x64` 可取得未签名的安装包和对应的 `.blockmap`。
 - 若只需要隔离预览包，手动运行时勾选 **Build a preview instead of the release installer**，下载 `electron-preview-windows-x64`。两种产物均保留 14 天。打包流程不会运行 Windows 自动测试，也不会自动上传到 CNB。
+- **CNB 发版先测上传速度**。先用本次要发的小附件走 IPv4 直连，再决定大包走哪条线路。预签名 PUT 使用 `curl -q -4 --noproxy '*'`，只作用于当前请求。单用 `-4` 仍会继承代理。见[测速、切换与断点说明](docs/waven-release-runbook.md#cnb-route)。
 - 源码仓库保留安装器源码和构建脚本。正式离线包、ZIP 和对应的 `.blockmap` 作为 [CNB Release](https://cnb.cool/dlowapi/waven/-/releases) 附件分发。验证公开下载及摘要后再更新服务器上的 `electron.yml`（Windows）或 `electron-mac.yml`（macOS）。推送源码不会更新线上安装包或清单。
 - [在线安装器](docs/waven-browser-pilot.md#生成在线安装器) 是可选的小型下载程序。用 `bun run setup:build <最终离线包> <HTTPS版本目录>` 生成到打包目录下的 `setup`（未配置时用 `.local/setup/`），单独分发。它固定下载地址、字节数及 SHA-256。完整包有任何变化都要重新生成安装器。保留完整离线包作为备用下载和更新载荷。
 
