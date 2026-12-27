@@ -1,10 +1,20 @@
+import { useWording, WordingNote, WordingText } from './wording';
 import { CitationLink } from './citation-link';
 import { SubmissionCheck } from './submission-check';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LocateFixed, Search, BookOpen, PencilLine, Plus } from 'lucide-react';
-import { select, type Piece, type Slice } from './document';
-import { heading, inspectThesis, matchQuery, section, citationNumbers } from './research';
+import { select, wordParagraph, type Piece, type Slice } from './document';
+import type { WritingHint } from '../../../../packages/contracts/src/writing';
+import {
+  heading,
+  inspectThesis,
+  matchQuery,
+  navigationSearch,
+  section,
+  citationNumbers,
+  type Finding,
+} from './research';
 import type { DeskFormat } from '../../../../packages/contracts/src/office';
 
 type NavigatorProps = {
@@ -38,8 +48,14 @@ export function Navigator({
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(45);
   const data = useMemo(() => inspectThesis(word ? pieces : []), [pieces, word]);
+  const indices = useMemo(
+    () => (word ? new Map(pieces.map((p, i) => [p, i])) : undefined),
+    [pieces, word],
+  );
   const match = useMemo(() => matchQuery(query), [query]);
   const citations = mode === 'Citations';
+  const wording = mode === 'Wording';
+  const scan = useWording(pieces, wording);
   const needle = citationNumbers(query.trim());
   const links = useMemo(
     () =>
@@ -55,8 +71,9 @@ export function Navigator({
         : [],
     [data, match, query, citations, needle],
   );
-  const items = useMemo(() => {
+  const candidates = useMemo<(Finding & { highlight?: WritingHint })[]>(() => {
     if (mode === 'Citations') return [];
+    if (wording) return scan.items;
     const pages = new Set<number>();
     function firstOnPage(piece: Piece) {
       const { at } = piece;
@@ -64,22 +81,23 @@ export function Navigator({
       pages.add(at.page);
       return true;
     }
-    const found =
-      mode === 'Checks'
-        ? data.findings
-        : pieces
-            .filter(
-              (p) =>
-                p.text.trim() &&
-                ((mode === 'All' && p.at.kind !== 'speakerNote') ||
-                  (mode === 'Speaker notes' && p.at.kind === 'speakerNote') ||
-                  (mode === 'Outline' && heading(p)) ||
-                  (mode === 'Formulas' && p.at.kind === 'xlsx' && p.at.formula) ||
-                  (mode === 'Slide titles' && firstOnPage(p))),
-            )
-            .map((piece) => ({ piece, message: '', detail: '' }));
-    return found.filter(({ piece }) => match(piece));
-  }, [mode, query, pieces, data]);
+    return mode === 'Checks'
+      ? data.findings
+      : pieces
+          .filter(
+            (p) =>
+              p.text.trim() &&
+              (p.at.kind !== 'docx' || !!p.text.replaceAll('\ufffc', '').trim()) &&
+              ((mode === 'All' && p.at.kind !== 'speakerNote') ||
+                (mode === 'Speaker notes' && p.at.kind === 'speakerNote') ||
+                (mode === 'Outline' && heading(p)) ||
+                (mode === 'Formulas' && p.at.kind === 'xlsx' && p.at.formula) ||
+                (mode === 'Slide titles' && firstOnPage(p))),
+          )
+          .map((piece) => ({ piece, message: '', detail: '' }));
+  }, [mode, pieces, data, wording, scan.items]);
+  const search = useMemo(() => navigationSearch(candidates), [candidates]);
+  const items = useMemo(() => search(query), [search, query]);
   return (
     <>
       <div className="os-search">
@@ -98,11 +116,11 @@ export function Navigator({
         {[
           'All',
           ...(word
-            ? ['Outline', 'Citations', 'Checks']
+            ? ['Outline', 'Citations', 'Checks', 'Wording']
             : format === 'xlsx'
               ? ['Formulas']
               : format === 'pptx'
-                ? ['Slide titles', ...(hasNotes ? ['Speaker notes'] : [])]
+                ? ['Slide titles', ...(hasNotes ? ['Speaker notes'] : []), 'Wording']
                 : []),
         ].map((x) => (
           <button
@@ -152,6 +170,11 @@ export function Navigator({
       {mode === 'Checks' && !query.trim() && (
         <SubmissionCheck file={file} pieces={pieces} locate={locate} feedback={feedback} />
       )}
+      {mode === 'Outline' && items.length > 0 && (
+        <small>
+          {t('Section text includes subsections. Select headings and table cells separately.')}
+        </small>
+      )}
       {mode === 'Checks' && (
         <div className="os-info">
           {t(
@@ -162,6 +185,7 @@ export function Navigator({
           {t('Numbered entries')}
         </div>
       )}
+      {wording && <WordingNote pending={scan.pending} skipped={scan.skipped} />}
       {mode === 'Speaker notes' && (
         <small>
           {t(
@@ -169,24 +193,32 @@ export function Navigator({
           )}
         </small>
       )}
-      {(format === 'pdf' || !!query.trim()) && !items.length && (
+      {!scan.pending && (format === 'pdf' || !!query.trim()) && !items.length && (
         <p className="os-info">{t(pieces.length ? 'No matches' : 'No readable text')}</p>
       )}
-      {items.length > 1 && items.length <= 24 && query.trim() && (
-        <button
-          className="os-link"
-          onClick={() =>
-            add(
-              items.map(({ piece }) => select(piece)),
-              true,
-            )
-          }
-        >
-          <Plus size={13} />
-          {t('Add all matches')}
-        </button>
-      )}
-      {items.slice(0, limit).map(({ piece, message, detail }, i) => {
+      {items.length > 1 &&
+        items.length <= 24 &&
+        query.trim() &&
+        !items.some(({ piece }) => piece.contents) && (
+          <button
+            className="os-link"
+            onClick={() =>
+              add(
+                items.map(({ piece }) => select(piece)),
+                true,
+              )
+            }
+          >
+            <Plus size={13} />
+            {t('Add all matches')}
+          </button>
+        )}
+      {items.slice(0, limit).map((item, i) => {
+        const { piece, message, detail } = item;
+        const prose = heading(piece) ? section(pieces, piece, indices?.get(piece)) : undefined;
+        const target = piece.contents?.target
+          ? wordParagraph(pieces, piece.contents.target)
+          : undefined;
         const chosen = selected.some((p) => !p.external && p.key === piece.key);
         return (
           <article className="os-block" key={piece.key + i} data-chosen={chosen}>
@@ -197,39 +229,49 @@ export function Navigator({
                   ? piece.label.replace('Notes', t('Speaker notes'))
                   : piece.label}
               </button>
+              {piece.contents && <small>{t('Automatic contents')}</small>}
               {message && (
                 <strong className="os-warning">
                   {t(message)} {detail}
                 </strong>
               )}
             </div>
-            <p>{piece.text}</p>
+            <p>
+              <WordingText text={piece.text} hint={item.highlight} />
+            </p>
             {piece.display && (
               <small>
                 {t('Displayed value')} · {piece.display}
               </small>
             )}
             <div className="os-line">
-              {!piece.readOnly && (
+              {target && (
+                <button className="os-link" onClick={() => locate(target)}>
+                  {t('Go to heading')} · {target.label}
+                </button>
+              )}
+              {!piece.readOnly && !piece.contents && (
                 <button onClick={() => add([select(piece)], true)}>
                   <PencilLine size={13} />
                   {t('Revise')}
                 </button>
               )}
-              <button onClick={() => add([{ ...select(piece), editable: false }])}>
-                <BookOpen size={13} />
-                {t('Reference')}
-              </button>
-              {heading(piece) && (
+              {!piece.contents && (
+                <button onClick={() => add([{ ...select(piece), editable: false }])}>
+                  <BookOpen size={13} />
+                  {t('Reference')}
+                </button>
+              )}
+              {!!prose?.length && (
                 <button
                   onClick={() =>
                     add(
-                      section(pieces, piece).map((p) => select(p)),
+                      prose.map((p) => select(p)),
                       true,
                     )
                   }
                 >
-                  {t('Section text')}
+                  {t('Section text')} · {prose.length}
                 </button>
               )}
               {chosen && <small>✓</small>}
@@ -237,7 +279,7 @@ export function Navigator({
           </article>
         );
       })}
-      {mode !== 'Checks' && !query.trim() && !items.length && !links.length && (
+      {!scan.pending && mode !== 'Checks' && !query.trim() && !items.length && !links.length && (
         <p className="os-info">{t('No matches in this view')}</p>
       )}
       {(items.length > limit || links.length > limit) && (

@@ -138,7 +138,7 @@ test('editable charts agree with embedded Excel values, survive slide title edit
   await expect(verifyPresentation(zipSync(Object.fromEntries(parts)), pages)).rejects.toThrow(
     'verification',
   );
-  const plot = 'ppt/charts/chart1.xml';
+  const plot = data[0].part as string;
   parts.set(
     plot,
     Buffer.from(

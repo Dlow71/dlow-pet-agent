@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BookOpenText, MoveHorizontal } from 'lucide-react';
 import { visibleParagraph } from './reader-selection';
+import { WordPageNumber } from './word-page-number';
 import { select, type EditorProps } from './document';
 
 // The pinned SDK keeps a spare worker for a minute by default. Release
@@ -105,8 +106,17 @@ export default function WordView({
     <div
       ref={frame}
       className="os-word"
-      onPointerDownCapture={gesture}
-      onKeyDownCapture={gesture}
+      onPointerDownCapture={() => {
+        navigation.current++;
+        gesture();
+      }}
+      onWheelCapture={() => {
+        navigation.current++;
+      }}
+      onKeyDownCapture={() => {
+        navigation.current++;
+        gesture();
+      }}
       onClickCapture={(event) => {
         gesture();
         const mark =
@@ -131,6 +141,7 @@ export default function WordView({
         showOutline={outline ? undefined : false}
         renderTitleBarRight={() => (
           <div className="os-word-modes">
+            {editor && <WordPageNumber editor={editor} frame={frame} />}
             {readText && (
               <button
                 className="os-read-text"
@@ -143,8 +154,14 @@ export default function WordView({
                   const area = frame.current?.querySelector<HTMLElement>(
                     '.docx-editor__scroll-container',
                   );
-                  const line = visibleParagraph(area ?? null, '[data-para-id]');
-                  readText(line?.dataset.paraId);
+                  // The canvas mirror's paragraph containers start at the
+                  // page origin and have no height. Only their runs expose
+                  // the position of the ink, including in multi-page tables.
+                  const selector = '[data-para-id],.layout-paragraph[data-block-id]';
+                  const run = visibleParagraph(area ?? null, ':is(' + selector + ') .layout-run');
+                  const paragraph =
+                    run?.closest<HTMLElement>(selector) ?? visibleParagraph(area ?? null, selector);
+                  readText(paragraph?.dataset.paraId ?? paragraph?.dataset.blockId);
                 }}
               >
                 <BookOpenText size={16} />
@@ -250,8 +267,12 @@ export default function WordView({
                   '.docx-editor__scroll-container',
                 );
                 if (!viewport) continue;
+                // Synthetic paragraph IDs in files without w14:paraId are
+                // published on the page mirror as data-block-id. They are
+                // story-qualified, including in cells and content controls.
+                const key = CSS.escape(at.paragraph);
                 const root = viewport.querySelector<HTMLElement>(
-                  '[data-para-id="' + CSS.escape(at.paragraph) + '"]',
+                  `[data-para-id="${key}"],.layout-paragraph[data-block-id="${key}"]`,
                 );
                 const mark = id
                   ? root?.querySelector<HTMLElement>(

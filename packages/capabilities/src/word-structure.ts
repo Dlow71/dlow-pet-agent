@@ -175,6 +175,15 @@ export function wordIndex(
         ...(text ? { text } : {}),
         ...(noteKind ? { kind: noteKind, noteId } : style(p)),
         ...cell,
+        ...(lines[paragraph].contents
+          ? {
+              kind: 'contents',
+              readOnly: true,
+              ...(lines[paragraph].contents?.target
+                ? { targetParagraph: lines[paragraph].contents!.target! - 1 }
+                : {}),
+            }
+          : {}),
         ...(main ? reader(p, fields!.has(p)).info : {}),
         ...(figures.length ? { figures } : {}),
         ...(refs.length ? { references: refs } : {}),

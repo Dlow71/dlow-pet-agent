@@ -1,7 +1,7 @@
 import { XlsxEditor, defineXlsxPlugin, type XlsxPluginContext } from '@betteroffice/xlsx-react';
 import chinese from '@betteroffice/xlsx-i18n/zh-CN';
 import { useMemo, useRef } from 'react';
-import { cellName, coordinate, select, type EditorProps } from './document';
+import { cellName, coordinate, selectSheetCells, type EditorProps } from './document';
 
 export default function SheetView({ bytes, zh, ready, change, save, fail }: EditorProps) {
   const ref = useRef<XlsxPluginContext<null> | null>(null);
@@ -58,7 +58,7 @@ export default function SheetView({ bytes, zh, ready, change, save, fail }: Edit
                           Math.min(anchor.col, focus.col) + x,
                         ),
                     );
-                return index.filter((p) => keys.has(p.key) && p.text.trim()).map((p) => select(p));
+                return selectSheetCells(index, keys);
               },
               async reveal({ at }) {
                 if (at.kind !== 'xlsx' || !ref.current) throw new Error('Cannot locate selection');

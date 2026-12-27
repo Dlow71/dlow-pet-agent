@@ -77,6 +77,8 @@ export interface Passage {
 }
 export interface OfficeRequest {
   defense?: boolean;
+  /** One-based position of the excerpt used only for voice and register. */
+  styleSample?: number;
   format: DeskFormat;
   instruction: string;
   language: 'zh' | 'en';
@@ -150,8 +152,26 @@ export function reviewPassages(
 export function reviewRequest(value: OfficeRequest): OfficeRequest {
   check(value && ['zh', 'en'].includes(value.language) && short(value.instruction, 4000));
   const passages = reviewPassages(value);
+  const sample = value.styleSample;
+  if (sample !== undefined) {
+    check(
+      Number.isInteger(sample) &&
+        !value.defense &&
+        (value.format === 'docx' || value.format === 'pptx'),
+    );
+    const p = passages[sample - 1];
+    check(
+      p &&
+        !p.editable &&
+        !p.image &&
+        !p.display &&
+        !p.draft &&
+        passages.some((item) => item.editable),
+    );
+  }
   const request = {
     ...(value.defense === true ? { defense: true } : {}),
+    ...(sample !== undefined ? { styleSample: sample } : {}),
     format: value.format,
     instruction: value.instruction,
     language: value.language,
@@ -192,7 +212,7 @@ function sources(input: OfficeRequest, ids: number[] = []) {
   check(
     Array.isArray(ids) &&
       ids.length <= input.passages.length &&
-      ids.every((i) => Number.isInteger(i) && !!input.passages[i - 1]),
+      ids.every((i) => Number.isInteger(i) && i !== input.styleSample && !!input.passages[i - 1]),
   );
   return [...new Set(ids)];
 }
@@ -201,6 +221,7 @@ export function reviewChange(input: OfficeRequest, c: OfficeChange): OfficeChang
   const p = input.passages[c.id - 1];
   check(
     p?.editable &&
+      c.id !== input.styleSample &&
       c.before === p.text &&
       short(c.after, 12000) &&
       c.before !== c.after &&

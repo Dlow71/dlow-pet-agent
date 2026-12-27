@@ -27,7 +27,7 @@ export function ScopeChoice({
                 <div key={i}>
                   <small>
                     {t(i ? 'New selection' : 'Current selection')} ·{' '}
-                    {t(item.editable ? 'Editable' : 'Reference')}
+                    {t(item.styleOnly ? 'Voice sample' : item.editable ? 'Editable' : 'Reference')}
                   </small>
                   <p>
                     {before}

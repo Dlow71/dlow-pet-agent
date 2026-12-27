@@ -1,5 +1,6 @@
 import { zipSync } from 'fflate';
-import { createOffice, readOfficeArchive } from '../src/office';
+import { Document, Packer, Paragraph, HeadingLevel } from 'docx';
+import { readOfficeArchive } from '../src/office';
 
 const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const w14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
@@ -28,8 +29,16 @@ export async function reviewedWord(
     | 'sameRange'
     | 'dense' = 'normal',
 ) {
+  // Fixed Word defaults: changing Waven's new-document typography must not
+  // change the meaning of these hand-authored runs and mixed-format tests.
   const parts = await readOfficeArchive(
-    await createOffice({ format: 'docx', title: 'Study draft' }),
+    await Packer.toBuffer(
+      new Document({
+        sections: [
+          { children: [new Paragraph({ text: 'Study draft', heading: HeadingLevel.TITLE })] },
+        ],
+      }),
+    ),
   );
   const append = (name: string, tag: string, text: string) => {
     const xml = Buffer.from(parts.get(name)!).toString();

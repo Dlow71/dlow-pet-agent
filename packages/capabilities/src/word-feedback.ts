@@ -1,5 +1,6 @@
 import { DOMParser, XMLSerializer, type Document, type Element } from '@xmldom/xmldom';
 import type { FeedbackEntry, FeedbackKind, WordAnchor } from '../../contracts/src/feedback';
+import { contentsReader, type ContentsEntry } from './word-contents';
 import { FeedbackIndex } from './feedback';
 
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -35,7 +36,8 @@ function textToken(node: Element, deleted = false) {
     case 't':
       return node.textContent ?? '';
     case 'tab':
-      return '\t';
+      // A tab stop in paragraph properties is layout, not a character.
+      return (node.parentNode as Element)?.localName === 'tabs' ? '' : '\t';
     case 'br':
     case 'cr':
       return '\n';
@@ -70,6 +72,7 @@ export interface WordLine {
   /** Positions in the accepted story including preceding comment reference atoms. */
   refs: number[];
   revised: boolean;
+  contents?: ContentsEntry;
 }
 
 const revisions = new Map<string, FeedbackKind>([
@@ -108,6 +111,9 @@ function readStory(
   const paragraphs = descendants(parseWordXml(xml), 'p');
   if (paragraphs.length > 50000) throw invalid();
   const lines: WordLine[] = [];
+  const contents = /<(?:[\w.-]+:)?(?:instrText|fldSimple)\b/.test(xml)
+    ? contentsReader()
+    : undefined;
   for (const [i, p] of paragraphs.entries()) {
     const line: WordLine = { text: '', refs: [], revised: false };
     lines.push(line);
@@ -134,6 +140,7 @@ function readStory(
       }
       const tag = e.localName!;
       if (e !== p && tag === 'p') return;
+      contents?.visit(e, i);
       const kind = revisions.get(tag);
       if (kind) {
         line.revised = true;
@@ -185,6 +192,7 @@ function readStory(
     walk(p, 0);
     flush();
   }
+  contents?.finish(lines);
   onStory?.(part, paragraphs, lines);
   return lines;
 }
@@ -272,7 +280,7 @@ export function inspectWord(
     if (
       onlyFeedback &&
       !main &&
-      !/<(?:[\w.-]+:)?(?:commentRangeStart|commentReference|ins|del|moveFrom|moveTo|[pr]PrChange|sectPrChange|highlight)\b/.test(
+      !/<(?:[\w.-]+:)?(?:commentRangeStart|commentReference|ins|del|moveFrom|moveTo|[pr]PrChange|sectPrChange|highlight|instrText|fldSimple)\b/.test(
         xml,
       )
     )

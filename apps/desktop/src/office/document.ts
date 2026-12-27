@@ -1,3 +1,5 @@
+import { changedUnit } from '../../../../packages/contracts/src/measurements';
+import { checkClaim, wordingAdded } from '../../../../packages/contracts/src/writing';
 import { validateCell } from '../../../../packages/contracts/src/workbook';
 export { validateCell, coordinate, cellName } from '../../../../packages/contracts/src/workbook';
 import type { DocumentFeedback } from '../../../../packages/contracts/src/feedback';
@@ -27,6 +29,8 @@ export interface Piece {
   at: Address;
   /** One-based source w:p ordinal. Null when the editor has no unique XML anchor. */
   sourceParagraph?: number | null;
+  /** Generated Word TOC. The optional jump is a source ordinal, never an array index. */
+  contents?: { target?: number };
   key: string;
   label: string;
   text: string;
@@ -64,6 +68,10 @@ export interface Slice extends Passage {
   offset: number;
   /** An external source has no address in the working document. */
   external?: string;
+  /** Used for a single review scope. Never included as evidence or a chat attachment. */
+  styleOnly?: true;
+  /** A gap, including a hidden or blank outer edge, would shrink the Excel selection. */
+  incompleteRange?: true;
   /** A change in a pair of verified local versions. Never part of an edit. */
   comparison?: { version: ComparedVersion; index: number };
   feedback?: boolean;
@@ -83,11 +91,15 @@ export type Task = {
   compareWith?: Uint8Array;
   feedbackOnly?: boolean;
   submission?: boolean;
+  tables?: boolean;
+  figures?: import('./slide-images').FigureJob;
   reviewOnly?: boolean;
   preferQuickReview?: boolean;
 };
 export type Indexed = {
   submission?: import('./submission').Submission;
+  tables?: import('../../../../packages/capabilities/src/word-tables').WordTables;
+  figures?: import('./slide-images').FigureResult;
   comparison?: import('./comparison').Comparison;
   quickReview?: boolean;
   pieces: Piece[];
@@ -112,8 +124,9 @@ export type EditorProps = {
 
 function canEdit(piece: Piece, offset: number, length: number) {
   return (
-    !piece.readOnly ||
-    !!piece.commentRanges?.some((r) => r.offset === offset && r.length === length)
+    !piece.contents &&
+    (!piece.readOnly ||
+      !!piece.commentRanges?.some((r) => r.offset === offset && r.length === length))
   );
 }
 
@@ -130,6 +143,14 @@ export function select(piece: Piece, offset = 0, length = piece.text.length): Sl
   };
 }
 
+export function selectSheetCells(pieces: Piece[], keys: ReadonlySet<string>): Slice[] {
+  const cells = pieces.filter((p) => keys.has(p.key) && p.text.trim()).map((p) => select(p));
+  if (cells.length !== keys.size) {
+    for (const cell of cells) cell.incompleteRange = true;
+  }
+  return cells;
+}
+
 export function plan(pieces: Piece[], edits: Patch[]) {
   const replacements = new Map<string, string>();
   const lookup = new Map(pieces.map((p) => [p.key, p]));
@@ -142,6 +163,7 @@ export function plan(pieces: Piece[], edits: Patch[]) {
       !part ||
       !canEdit(part, s.offset, s.text.length) ||
       !s.editable ||
+      s.styleOnly ||
       s.external ||
       replacements.has(s.key) ||
       !Number.isInteger(s.offset) ||
@@ -183,8 +205,12 @@ export function plan(pieces: Piece[], edits: Patch[]) {
 }
 
 export function warnings(format: DeskFormat, before: string, after: string) {
-  const changed = (re: RegExp) =>
-    JSON.stringify(before.match(re)) !== JSON.stringify(after.match(re));
+  const fullWidth = /[０-９＋－．，％]/gu;
+  const fold = (value: string) =>
+    value.replace(fullWidth, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  const prev = fold(before),
+    next = fold(after);
+  const changed = (re: RegExp) => JSON.stringify(prev.match(re)) !== JSON.stringify(next.match(re));
   const result: string[] = [];
   if (
     changed(
@@ -193,6 +219,11 @@ export function warnings(format: DeskFormat, before: string, after: string) {
   )
     result.push('Check changed numbers');
   if (changed(/[\[［][\d,，、–\-\s]+[\]］]/g)) result.push('Check changed citations');
+  if (format === 'docx' || format === 'pptx') {
+    if (changedUnit(before, after)) result.push('Check the units or time basis');
+    if (checkClaim(before, after)) result.push('Check the strength or direction of the claim');
+    if (wordingAdded(before, after)) result.push('Review the added stock phrasing');
+  }
   if (format === 'pptx' && after.length > before.length) result.push('Check text box fit');
   if (format === 'xlsx' && after.startsWith('=')) result.push('Check formula');
   return result;

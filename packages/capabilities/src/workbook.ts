@@ -343,6 +343,13 @@ export async function recalculateWorkbook(bytes: Uint8Array) {
   }
 }
 
+/** Calculate once across all new tabs. A missing or unsupported result must
+ * abort creation just as it does for an edit to an existing workbook. */
+export async function cacheNewFormulas(parts: Map<string, Uint8Array>, expected: number) {
+  const count = await refreshResults(parts, workbookSheets(parts), new Map());
+  if (count !== expected) throw cannotCompute();
+}
+
 /** Keep the original package and styles. Import only the verified cached
  * values for formula cells. No chart, drawing or unknown part is regenerated. */
 async function refreshResults(

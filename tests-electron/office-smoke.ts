@@ -16,6 +16,7 @@ import {
   type Page,
 } from 'playwright-core';
 import { checkFeedback } from './feedback-smoke';
+import { selectVoice, checkDesign, checkThesisNavigation } from './office-design-smoke';
 import { checkOfficeWindow } from './window-size';
 import { createOffice, readOffice, readOfficeArchive } from '../packages/capabilities/src/office';
 import { clearedSmokeEnvironment } from './smoke-updates';
@@ -537,6 +538,7 @@ try {
       .getByRole('button', { name: /^(Revise|修改)$/ })
       .click();
     if (file.format === 'docx') {
+      await selectVoice(page);
       await pane.locator('textarea').fill('Polish title');
       await pane.getByRole('button', { name: /^(Get suggestions|获取建议)$/ }).click();
       await pane.locator('ins').filter({ hasText: 'Suggested title' }).waitFor();
@@ -550,6 +552,12 @@ try {
       await pane.getByRole('button', { name: /^(Request another pass|再改一版)$/ }).click();
       await pane.locator('ins').filter({ hasText: 'Second suggestion' }).waitFor();
       assert.ok(requests[1].includes('My revision'));
+      for (const req of requests.slice(0, 2)) {
+        const content = JSON.parse(req).messages.at(-1).content;
+        const review = JSON.parse(typeof content === 'string' ? content : content[0].text);
+        assert.equal(review.styleSample, 2);
+        assert.equal(review.passages[1].editable, false);
+      }
       assert.ok(!requests[1].includes('[[Study]]'));
       await pane.getByRole('button', { name: /^(Previous review|回到上一版)$/ }).click();
       await pane.locator('ins').filter({ hasText: 'My revision' }).waitFor();
@@ -560,6 +568,7 @@ try {
         source: { assetId: file.id },
       });
       assert.equal(unchanged.versions.length, 0);
+      await checkDesign(page, desktopApp);
       console.log(
         'Verified loopback streaming, custom wording, refinement, previous review and discard.',
       );
@@ -601,6 +610,7 @@ try {
       'Verified ' + file.format + ' canvas, revision, saved version and unchanged attachment.',
     );
   }
+  await checkThesisNavigation(page, sessionId, ipc);
   const pdf = await checkFeedback(page, sessionId, ipc, requests);
   exchange = {
     completion: 'End of feedback chat protocol test.',

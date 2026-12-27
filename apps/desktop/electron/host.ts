@@ -1,5 +1,9 @@
 import { reviewImage } from './office-excerpts';
 import { OfficeDesk } from './office';
+import { defensePlan } from '../../../packages/contracts/src/defense';
+import { defenseTables } from '../../../packages/contracts/src/slide-table';
+import { defensePictures } from '../../../packages/contracts/src/defense-pictures';
+import { officeDesign } from '../../../packages/contracts/src/office-design';
 import { reviewRequest } from '../../../packages/contracts/src/office';
 import { ModelProxy, runtimeModelInput } from './model-proxy';
 import { resolveModelRules } from '../../../packages/contracts/src/model-rules';
@@ -794,7 +798,10 @@ export class Host extends EventEmitter {
           this.store.requireSession(session);
           const zh = this.settings.get().language === 'zh';
           const result = await this.runtime.request('office_defense', {
-            slides: args.slides,
+            slides: defensePlan(args.slides, Array.isArray(args.labels) ? args.labels.length : 0),
+            design: officeDesign(args.design),
+            tables: defenseTables(args.tables, Array.isArray(args.slides) ? args.slides.length : 0),
+            pictures: defensePictures(args.pictures, Array.isArray(args.slides) ? args.slides.length : 0),
             labels: args.labels,
             zh,
           });
@@ -802,7 +809,7 @@ export class Host extends EventEmitter {
           assert(session === this.store.get('activeSessionId'), 'Conversation changed');
           const asset = this.vault.create(
             session,
-            (zh ? '毕业答辩' : 'Thesis defense') + '.pptx',
+            this.vault.nextPresentationName(session, zh ? '毕业答辩' : 'Thesis defense'),
             'artifact',
             decode(result),
           );

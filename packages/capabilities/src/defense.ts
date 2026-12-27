@@ -1,7 +1,18 @@
-import { defensePlan, type DefenseSlide } from '../../contracts/src/defense';
-import { slideFont, verifyPresentation } from './presentation-builder';
+import { defenseCopy, defensePlan, type DefenseSlide } from '../../contracts/src/defense';
+import { chartFromRows } from '../../contracts/src/slide-chart';
+import { defenseTables, type PlacedTable } from '../../contracts/src/slide-table';
+import { defensePictures, type PlacedPicture } from '../../contracts/src/defense-pictures';
+import type { OfficeDesign } from '../../contracts/src/office-design';
+import { createPresentation } from './presentation-builder';
 
-export async function createDefense(slides: DefenseSlide[], labels: string[], zh: boolean) {
+export async function createDefense(
+  slides: DefenseSlide[],
+  labels: string[],
+  zh: boolean,
+  design?: OfficeDesign,
+  attachments?: PlacedPicture[],
+  data?: PlacedTable[],
+) {
   if (
     !Array.isArray(labels) ||
     labels.length > 80 ||
@@ -11,122 +22,49 @@ export async function createDefense(slides: DefenseSlide[], labels: string[], zh
   )
     throw new Error('Invalid slide outline');
   const plan = defensePlan(slides, labels.length);
-  const { default: PptxGenJS } = await import('pptxgenjs');
-  const deck = new PptxGenJS();
-  deck.layout = 'LAYOUT_WIDE';
-  deck.author = 'Waven';
-  deck.title = plan[0].title;
-  const fontFace = slideFont(
-    zh || plan.some((p) => /[一-鿿]/u.test(p.title + p.takeaway + p.points.join(''))),
+  const pictures = new Map(
+    defensePictures(attachments, plan.length).map((pic) => [String(pic.index), pic]),
   );
-  deck.theme = { headFontFace: fontFace, bodyFontFace: fontFace };
-  const expected = plan.map((page) => ({
-    title: page.title,
-    takeaway: page.takeaway,
-    bullets: page.points,
-    notes: [
-      page.notes,
-      '',
-      zh ? '对应资料' : 'Sources',
-      ...page.sources.map((n) => '[' + n + '] ' + labels[n - 1]),
-    ].join('\n'),
-  }));
-  const num = (n: number) => String(n).padStart(2, '0');
-  const units = (s: string) =>
-    Array.from(s).reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 1 : 0.56), 0);
-  const heading = zh ? '毕业答辩' : 'THESIS DEFENSE';
-  for (const [i, page] of plan.entries()) {
-    const slide = deck.addSlide();
-    const dark = i === 0;
-    const ink = dark ? 'F1FAFF' : '12344C',
-      accent = dark ? '72E8D7' : '087572',
-      muted = dark ? 'B3D7E4' : '527186';
-    slide.background = { color: dark ? '082C40' : 'F8FAFC' };
-    const text = (
-      s: string,
-      x: number,
-      y: number,
-      w: number,
-      h: number,
-      size: number,
-      color: string,
-      bold = false,
-    ) => {
-      slide.addText(s, {
-        x,
-        y,
-        w,
-        h,
-        fontFace,
-        lang: zh ? 'zh-CN' : 'en-US',
-        fontSize: size,
-        bold,
-        color,
-        margin: 0,
-        fit: 'shrink',
-        valign: 'middle',
-        paraSpaceAfter: 0,
-      });
+  const tables = new Map(defenseTables(data, plan.length).map((t) => [t.index, t]));
+  const pages = plan.map((page, i) => {
+    const table = tables.get(i);
+    const picture = pictures.get(String(i));
+    if (table && (picture || page.points.length || (page.layout && page.layout !== 'auto')))
+      throw new Error('Invalid slide tables');
+    const chart = table?.chart ? chartFromRows(table.rows, table.chart).chart : undefined;
+    if (table?.chart && !chart) throw new Error('Invalid slide tables');
+    return {
+      chart,
+      table: chart ? undefined : table,
+      ...(picture ? { imageAssetId: String(i), alt: picture.alt } : {}),
+      ...defenseCopy(page, zh),
+      notes: [
+        ...(page.notes ? [page.notes, ''] : []),
+        zh ? '对应资料' : 'Sources',
+        ...page.sources.map((n) => '[' + n + '] ' + labels[n - 1]),
+        ...(picture?.source ? [(zh ? '插图来源　' : 'Figure source · ') + picture.source] : []),
+        ...(table
+          ? [
+              (chart
+                ? zh
+                  ? '图表数据　'
+                  : 'Chart data · '
+                : zh
+                  ? '表格来源　'
+                  : 'Table source · ') + table.source,
+            ]
+          : []),
+      ].join('\n'),
     };
-    text(heading, 0.86, 0.39, 6, 0.4, 13, accent, true);
-    text(num(i + 1) + '   /   ' + num(plan.length), 11.42, 0.39, 1.3, 0.4, 13, muted);
-    slide.addShape(deck.ShapeType.line, {
-      x: 0.86,
-      y: 0.99,
-      w: 11.61,
-      h: 0,
-      line: { color: accent, width: 1.35 },
-    });
-    const titleSize = units(page.title) > 43 ? 25 : units(page.title) > 26 ? 30 : 34;
-    text(page.title, 0.84, 1.2, 11.62, 1.2, titleSize, ink, true);
-    if (i % 3 === 1) {
-      // Two columns for comparison and method slides.
-      text(page.takeaway, 0.88, 2.54, 4.85, 3.7, units(page.takeaway) > 72 ? 18 : 22, accent, true);
-      slide.addShape(deck.ShapeType.line, {
-        x: 6.03,
-        y: 2.74,
-        w: 0,
-        h: 3.36,
-        line: { color: 'C0D7DF', width: 1 },
-      });
-      page.points.forEach((s, j) => {
-        const h = 3.8 / page.points.length,
-          y = 2.48 + j * h;
-        text(num(j + 1), 6.42, y, 0.48, h, 13, accent, true);
-        text(s, 7.02, y, 5.38, h, units(s) > 46 ? 14 : 17, ink);
-      });
-    } else {
-      text(
-        page.takeaway,
-        0.87,
-        2.56,
-        11.47,
-        1.08,
-        units(page.takeaway) > 69 ? 17 : 21,
-        accent,
-        true,
-      );
-      page.points.forEach((s, j) => {
-        const h = 2.88 / page.points.length,
-          y = 3.74 + j * h;
-        text(num(j + 1), 0.88, y, 0.65, h, 14, accent, true);
-        text(s, 1.62, y, 10.77, h, units(s) > 53 ? 16 : 19, ink);
-      });
-    }
-    text(
-      (zh ? '资料索引  ' : 'SOURCE INDEX  ') + page.sources.map((n) => '[' + n + ']').join('  '),
-      0.87,
-      6.9,
-      11.5,
-      0.28,
-      11,
-      muted,
-    );
-    slide.addNotes(expected[i].notes);
-  }
-  const bytes = new Uint8Array(
-    (await deck.write({ outputType: 'arraybuffer', compression: true })) as ArrayBuffer,
+  });
+  return createPresentation(
+    plan[0].title,
+    pages,
+    async (id) => {
+      const image = pictures.get(id);
+      if (!image) throw new Error('Invalid slide pictures');
+      return { extension: image.type, bytes: Buffer.from(image.data, 'base64') };
+    },
+    design,
   );
-  await verifyPresentation(bytes, expected);
-  return bytes;
 }

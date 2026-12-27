@@ -1,5 +1,6 @@
 import type { WorksheetIndex } from './worksheet-check';
 import type { PageContent } from './presentation-builder';
+import type { SheetContent, SheetValue } from './workbook-builder';
 import type { WordBlock } from './word-builder';
 import type { PictureSource } from './office-images';
 import { createHash } from 'node:crypto';
@@ -10,6 +11,7 @@ import type { FormatRequest } from './word-format-options';
 import { wordIndex } from './word-structure';
 import { feedbackPage, feedbackPreview } from './feedback';
 import { documentPage, documentCursor, type DocumentBlock } from './document-page';
+import { officeDesign, type OfficeDesign } from '../../contracts/src/office-design';
 import { readOfficeArchive, wordWriteRestricted } from './office-archive';
 import { zipSync } from 'fflate';
 import { DRAWING, presentationParts, presentationText, speakerParagraph } from './presentation-xml';
@@ -311,7 +313,8 @@ export async function editOffice(
     const { formatWord } = await import('./word-format');
     changes = formatWord(parts, bytes, input.formatting);
   } else if (type === 'docx' || type === 'pptx') {
-    const original = type === 'docx' ? inspectWord(parts, true).feedback : undefined;
+    const review = type === 'docx' ? inspectWord(parts, true) : undefined;
+    const original = review?.feedback;
     if (original?.partial) throw new Error('Could not preserve review marks');
     const replacements = input.replacements ?? [];
     if (replacements.length < 1 || replacements.length > 40)
@@ -369,6 +372,16 @@ export async function editOffice(
           if (replacement.paragraph !== undefined && replacement.paragraph !== paragraphIndex)
             continue;
           if (notes.has(path) && !speakerParagraph(paragraph)) continue;
+          // The same heading occurs in the generated TOC and in the body.
+          // Editing a cache does not change the chapter and a field refresh
+          // would overwrite the edit. Unqualified replacements target prose.
+          if (review?.stories.get(path)?.[paragraphIndex]?.contents) {
+            if (replacement.paragraph !== undefined && replacement.part === path)
+              throw new Error(
+                'This is a generated contents entry. Edit the linked heading and refresh the table of contents.',
+              );
+            continue;
+          }
           const nodes = inlineTextNodes(paragraph, namespace);
           const text = nodes.map((node) => node.textContent ?? '').join('');
           const matches: number[] = [];
@@ -468,76 +481,43 @@ export async function createOffice(
   input: {
     format: OfficeType;
     title: string;
+    design?: OfficeDesign;
     paragraphs?: string[];
     blocks?: WordBlock[];
-    rows?: (string | number | boolean)[][];
+    rows?: SheetValue[][];
+    sheets?: SheetContent[];
     sheetName?: string;
     slides?: PageContent[];
   },
   readPicture?: PictureSource,
 ): Promise<Uint8Array> {
-  if (!input.title || input.title.length > 300)
+  const design = officeDesign(input.design);
+  if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 300)
     throw new Error('Provide a title of 1–300 characters');
+  if (input.sheets !== undefined && input.format !== 'xlsx')
+    throw new Error('Worksheets require XLSX');
   if (input.blocks !== undefined && (input.format !== 'docx' || input.paragraphs !== undefined))
     throw new Error('Choose either blocks or paragraphs for a Word document');
   if (input.format === 'docx') {
-    if (input.blocks) {
-      const { createWord } = await import('./word-builder');
-      return createWord(input.title, input.blocks, readPicture);
-    }
-    const paragraphs = input.paragraphs ?? [];
-    if (paragraphs.length > 200 || paragraphs.some((text) => text.length > 10000))
-      throw new Error('Use at most 200 paragraphs, 10000 characters each');
-    const { Document, Paragraph, Packer, HeadingLevel } = await import('docx');
-    return Packer.toBuffer(
-      new Document({
-        sections: [
-          {
-            children: [
-              new Paragraph({ text: input.title, heading: HeadingLevel.TITLE }),
-              ...paragraphs.map((text) => new Paragraph({ text, spacing: { after: 160 } })),
-            ],
-          },
-        ],
-      }),
+    const { createWord } = await import('./word-builder');
+    if (input.blocks !== undefined && !Array.isArray(input.blocks))
+      throw new Error('Invalid Word blocks');
+    return createWord(
+      input.title,
+      input.blocks ?? { paragraphs: input.paragraphs ?? [] },
+      readPicture,
+      design,
     );
   }
   if (input.format === 'xlsx') {
-    const rows = input.rows ?? [];
-    if (
-      rows.length > 1000 ||
-      rows.some((row) => row.length > 100) ||
-      rows.reduce((n, row) => n + row.length, 0) > 10000
-    )
-      throw new Error('Use at most 10000 cells, 1000 rows and 100 columns');
-    if (
-      rows.some((row) =>
-        row.some((value) =>
-          typeof value === 'string'
-            ? value.length > 10000
-            : typeof value === 'number'
-              ? !Number.isFinite(value)
-              : typeof value !== 'boolean',
-        ),
-      )
-    )
-      throw new Error('Unsupported cell value');
-    const { default: ExcelJS } = await import('exceljs');
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'DLOWAPI';
-    const sheet = workbook.addWorksheet(input.sheetName || 'Sheet1');
-    sheet.addRows(rows);
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    sheet.getRow(1).font = { bold: true, color: { argb: 'FF33422C' } };
-    sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEDD' } };
-    sheet.columns.forEach((column) => {
-      column.width = 22;
-    });
-    return new Uint8Array(await workbook.xlsx.writeBuffer());
+    const { createSpreadsheet } = await import('./workbook-builder');
+    const output = await createSpreadsheet(input, design);
+    if (output.length > MAX_FILE) throw new Error('The output exceeds the 8 MiB file limit');
+    return output;
   }
   if (input.format === 'pptx') {
     const { createPresentation } = await import('./presentation-builder');
-    return createPresentation(input.title, input.slides ?? [], readPicture);
+    return createPresentation(input.title, input.slides ?? [], readPicture, design);
   }
   throw new Error('Supported formats are docx, xlsx and pptx');
 }

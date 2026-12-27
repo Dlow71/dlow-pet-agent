@@ -1,4 +1,193 @@
 export const officeChinese: Record<string, string> = {
+  'Change {{n}} of {{count}}': '改动 {{n}} / {{count}}',
+  'Next edit': '下一处改动',
+  'Previous edit': '上一处改动',
+  'Enlarge preview': '放大预览',
+  'Sources are added automatically. Write what you want to say.':
+    '来源会自动写入备注。这里可以记下你想讲的话。',
+  'Use single-line chart cells of up to 80 characters.':
+    '图表中的单元格需为单行，每格不超过 80 个字符。',
+  'Column heading': '列标题',
+  'Choose cells': '选择行列',
+  'Show slide': '查看本页',
+  'Check the column headings and row numbers to include them.':
+    '勾选要放上幻灯片的列标题和数据行号。',
+  'Choose a chart to compare up to 24 rows.': '切换到图表可以比较最多 24 行。',
+  'The range includes blank or hidden cells. Select only visible, filled cells or paste values.':
+    '选区有空白或隐藏单元格。请选取可见且有值的连续区域，也可以复制需要的单元格再粘贴。',
+  'Check slide': '核对本页',
+  'Empty cell': '空值',
+  'Return to slide editor': '返回本页编辑',
+  'Review selected cells': '核对所选单元格',
+  'Select a rectangle with headers on one sheet. Use 2–24 columns and up to 80 populated cells.':
+    '请在一张工作表中选择含表头和数据的连续区域，2 至 24 列、最多 80 个非空单元格。',
+  'Range to slide': '选区做 PPT',
+  'From selected cells': '从所选单元格导入',
+  'Make one slide from {{range}}': '用 {{range}} 制作一页',
+  'Use the first row as headers. The slide uses displayed values, including rounding. Formulas stay in Excel.':
+    '首行作为表头，按单元格显示值制表，包括已四舍五入的数字。公式保留在 Excel 里。',
+  Table: '表格',
+  'Column chart': '柱形图',
+  'Bar chart': '条形图',
+  'Line chart': '折线图',
+  'Show as': '展示方式',
+  'Choose 2–24 data rows and 2–6 columns for a chart.':
+    '选 2 至 24 行数据、2 至 6 列。首列作为类别。',
+  'Categories · {{name}}': '类别 · {{name}}',
+  'Use the same unit for all other columns. A comma groups thousands.':
+    '其余列使用相同单位，逗号按千位分隔符处理。',
+  'All data rows': '全选数据行',
+  'Clear rows': '清空行选择',
+  'Clear columns': '清空列选择',
+  'Check this value': '请核对该值',
+  'Remove chart': '移除图表',
+  'A value is missing or is not a plain number. Check the marked cell or use a table.':
+    '数值有空缺或格式不适合绘图，请核对标记处或改用表格。',
+  'Choose either percentages or plain numbers for one chart.':
+    '同一张图请统一使用百分比或普通数值。',
+  'Use distinct, short category labels and column headings.':
+    '请使用简短且不重复的类别名和列标题。',
+  'Footnote and units': '页脚说明与单位',
+  'Year, sample, units or a short source': '年份、样本、单位或简短出处',
+  'Shorten the footnote on this slide.': '请缩短本页的页脚说明。',
+  'Slide table': '本页表格',
+  '{{rows}} rows × {{cols}} columns': '{{rows}} 行 × {{cols}} 列',
+  'Add a table or chart': '插入表格或图表',
+  'Move supporting points to notes before adding a table.': '先把要点移入讲稿，为表格留出空间。',
+  'Choose 1–7 data rows and 2–6 columns.': '选 1 至 7 行数据、2 至 6 列，表头自动保留。',
+  'The table is too wide. Select fewer columns or shorter cells.':
+    '表格放不下。请少选几列，或选用文字较短的单元格。',
+  'Create an editable table or chart with Auto layout. The selected cells go into PowerPoint and the source into speaker notes.':
+    '自动排版并生成可编辑的表格或图表。所选数据会嵌入 PPT，来源写入讲稿。',
+  'Reading tables…': '正在读取表格…',
+  'Tables in this Word file': '从论文选表',
+  'Paste cells': '粘贴单元格',
+  'No simple tables found. Copy a range including the header, then paste the cells here.':
+    '未找到能直接导入的表格。可以复制含表头的区域，再粘贴到这里。',
+  'Some tables were skipped. For merged cells, formulas or complex formatting, paste the displayed values.':
+    '部分表格未列出。遇到合并单元格、公式或复杂排版，可核对后粘贴显示值。',
+  'Cannot read the document tables': '无法读取文档表格，可改用粘贴单元格。',
+  'Paste a range from Excel, including the header row.':
+    '从 Excel 复制一块区域，连同表头粘贴到这里。',
+  'Use pasted cells': '使用粘贴的单元格',
+  'Paste a header and 1–100 rows of single-line cells in 2–24 tab-separated columns.':
+    '需包含表头和 1 至 100 行数据，每行 2 至 24 列。列间用制表符分隔，单元格内不能换行。',
+  'Table source': '表格来源',
+  'Workbook, sheet and range': '工作簿名、工作表名和区域',
+  'Select rows and columns': '选择要展示的行和列',
+  'Data row {{n}}': '数据行 {{n}}',
+  'Column {{n}} · {{name}}': '第 {{n}} 列 · {{name}}',
+  'Selected {{rows}} of {{allRows}} rows and {{cols}} of {{allCols}} columns':
+    '已选 {{rows}} / {{allRows}} 行 · {{cols}} / {{allCols}} 列',
+  'Emphasize a row': '突出显示一行',
+  'No emphasis': '不突出显示',
+  'Remove table': '移除表格',
+  'Invalid slide tables': '请检查答辩表格的行列和来源。',
+  'Go to page (1–{{count}}), then press Enter': '输入页码（1–{{count}}）后按回车跳转',
+  'Adding a picture switches this slide to Auto layout.': '添加插图后，本页会切换为自动排版。',
+  'Slide picture': '本页插图',
+  'Add a picture': '添加插图',
+  'From this Word file': '从论文选图',
+  'Choose image': '选择图片',
+  'Remove picture': '移除插图',
+  'Alternative text': '图片替代文字',
+  'Preparing picture…': '正在处理插图…',
+  'This deck is at its picture limit. Use a smaller image or remove another one.':
+    '插图总量已达上限，请换用小图或移除其他页的图片。',
+  'Cannot read the document figures': '无法读取文档插图',
+  'Choose a PNG or JPEG up to 12 MiB and 40 megapixels.':
+    '请选择不超过 12 MiB、4000 万像素的 PNG 或 JPEG 图片。',
+  'Paste or drop a PNG or JPEG here. Pictures stay local and are included in the exported slides.':
+    '可在此粘贴或拖入 PNG、JPEG。图片仅在本机处理，导出时会嵌入答辩稿。',
+  'No suitable inline pictures on this page.': '这里没有可直接使用的行内图片。',
+  'Some pictures were skipped. Paste a screenshot to keep cropping and overlays.':
+    '已跳过部分图片。如需保留裁剪和叠加标注，请粘贴截图。',
+  Previous: '上一页',
+  Next: '下一页',
+  'Invalid slide pictures': '请重新选择幻灯片插图',
+  'Section text includes subsections. Select headings and table cells separately.':
+    '本节正文包含下级小节。标题和表格单元格可单独选择。',
+  'Check this contents entry against its heading':
+    '目录与标题可能不一致，请在 Word 或 WPS 中更新目录',
+  'Automatic contents': '自动目录',
+  'Go to heading': '定位正文标题',
+  'Back to selections': '返回选段',
+  Academic: '学术',
+  Journal: '书刊',
+  Briefing: '简报',
+  'Auto layout': '自动排版',
+  Opening: '开场页',
+  Statement: '主张与依据',
+  'Compare two points': '两项对照',
+  'Ordered steps': '按步骤排列',
+  'Slide preview': '预览幻灯片',
+  'Previous slide': '上一张',
+  'Next slide': '下一张',
+  'Edit slide': '编辑本页',
+  'Layout preview. Installed fonts can affect line breaks.':
+    '此处预览版式。不同设备的字体可能影响换行。',
+  'Presentation style': '整套风格',
+  'Slide removed': '已移除这一页',
+  'Undo removal': '撤回移除',
+  'Defense instructions': '答辩要求',
+  'Local drafting uses the first 12 excerpts. Details remain in the notes. Add a title if the first sentence is too long.':
+    '本机按前 12 条摘录起稿，细节保留在备注中。首句太长时请另拟页标题。',
+  'Only 12 of {{count}} excerpts will be used locally.':
+    '本机起稿会使用 {{count}} 条摘录中的前 12 条。',
+  'Current slide': '当前页',
+  'Remove slide': '移除此页',
+  'Slide layout': '本页版式',
+  'View source': '查看原稿',
+  'A specific question or claim': '一个具体的问题或发现',
+  Optional: '选填',
+  'Leave blank if the title says it all': '标题已说明观点时可留空',
+  'Move points to notes': '把要点移入备注',
+  'Restore points': '还原要点',
+  'Continue notes on a new slide': '把后半段备注拆到新页',
+  'Choose sources': '选择来源',
+  'Add slide': '在后面加一页',
+  'Review slide {{n}}': '检查第 {{n}} 页',
+  'Give this slide a title of up to 58 characters.': '请给本页拟一个不超过 58 字的标题。',
+  'Keep the takeaway within 104 characters.': '核心观点请控制在 104 字以内。',
+  'Use up to three points of 80 characters each. Move detail into notes.':
+    '最多三条要点，每条不超过 80 字。可以把细节移入备注。',
+  'Choose one to eight sources.': '请选择 1 至 8 条来源。',
+  'Remove the unsupported character or tab.': '请移除不支持的字符或制表符。',
+  'Comparison needs two supporting points.': '对照版式需要两条要点。',
+  'Sequence needs two or three steps.': '步骤版式需要两到三条要点。',
+  'The text does not fit. Try Auto, split the slide or move details into notes.':
+    '本页放不下这些文字。可选自动排版、拆页或把细节移入备注。',
+  'Shorten the speaker notes to 1,200 characters or split the slide.':
+    '讲稿每页最多 1,200 字。可以精简或拆页。',
+  Wording: '措辞检查',
+  'Voice and wording': '文风与措辞',
+  'Voice sample': '文风样本',
+  'Clear sample': '取消样本',
+  'Sample {{id}}': '第 {{id}} 段作样本',
+  '{{count}} prompts': '{{count}} 条提示',
+  'Keep the voice of each excerpt': '沿用各段原有文风',
+  'Sent with the review for tone only. Excluded from edits, sources, chat and slides.':
+    '样本随审改请求发送，仅供参考语气。它不会被修改、列为证据或带到对话和答辩中。',
+  'Add a paragraph you wrote as a reference to guide tone and sentence rhythm.':
+    '可把自己写过的一段文字作为参考加入，用来把握语气和句子节奏。',
+  'Local reading prompts only. They do not determine authorship or change your text.':
+    '这些提示由本地规则生成，供你斟酌。不会判断作者身份或自动改动原文。',
+  'Reading the wording locally…': '正在本地检查措辞…',
+  'Skipped {{count}} passages longer than 12,000 characters.':
+    '已跳过 {{count}} 段超过 12,000 个字符的长文。',
+  'Could you open with the specific change or question?': '能否从具体变化或问题写起？',
+  'Try reading the sentence without this introduction.': '试着省去这句引入，读一遍是否更顺？',
+  'Which result supports this assessment, and for whom?': '这项判断依据哪条结果，对谁有用？',
+  'Several sentences open the same way. Is the repetition deliberate?':
+    '几句话开头相同。这里需要排比或强调吗？',
+  'Could the reader pause between the observation and its explanation?':
+    '句子较长。能否把观察和解释分成两句？',
+  'Check the units or time basis': '请核对计量单位和统计周期',
+  'Check the strength or direction of the claim': '请核对结论的强弱、方向和适用范围',
+  'Review the added stock phrasing': '新加的套语是否有必要？',
+  'Keep my voice': '保留我的语气',
+  'Edit lightly in my voice. Keep characteristic wording, technical terms, concrete details, quotations, figures, units, limitations and citations. Cut generic openings, inflated claims and repeated conclusions only where needed. Change no facts. Explain each edit and leave good sentences alone.':
+    '沿用我的语气，尽量少改。保留有个人特点的说法、术语、具体细节、引文、数字、单位、研究局限和引用标记。只在必要时删减空泛的铺垫、夸大的评价和重复的结论。事实不变，逐条解释改动，原本通顺的句子请保留。',
   'Continue in chat': '带到对话',
   'Save excerpts and any crops as local attachments. Your question goes into the draft for you to send.':
     '摘录和截图会保存为本地附件，下方问题会带入草稿，由你确认发送。',
@@ -591,7 +780,8 @@ export const officeChinese: Record<string, string> = {
   'Speaker notes': '演讲者备注',
   'Discard this outline?': '放弃当前答辩提纲？',
   'Create editable PPTX': '生成可编辑 PPTX',
-  'Presentation saved to this conversation': '答辩 PPT 已保存到当前会话的附件与产物。',
+  'Presentation saved · {{file}}': '答辩 PPT 已保存 · {{file}}',
+  'Keep editing draft': '继续调整草稿',
   'Open presentation': '打开演示文稿',
   'Invalid slide outline':
     '请检查提纲内容是否完整、字数是否超限、每页是否有有效来源。资料不足时，可再添加选段。',

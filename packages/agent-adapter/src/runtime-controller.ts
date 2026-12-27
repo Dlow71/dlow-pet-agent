@@ -1,3 +1,4 @@
+import { officeDesign } from '../../contracts/src/office-design';
 import { selectedFileContext } from '../../contracts/src/message-files';
 import { capabilityLoader } from './capability-loader';
 import { reviewOffice, cancelOfficeReview } from './office-review';
@@ -1088,6 +1089,9 @@ input.on('line', async (line) => {
           params.slides as import('../../contracts/src/defense').DefenseSlide[],
           params.labels as string[],
           params.zh === true,
+          officeDesign(params.design),
+          params.pictures as import('../../contracts/src/defense-pictures').PlacedPicture[] | undefined,
+          params.tables as import('../../contracts/src/slide-table').PlacedTable[] | undefined,
         );
         result = Buffer.from(bytes).toString('base64');
         break;

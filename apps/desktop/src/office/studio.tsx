@@ -1,5 +1,11 @@
 import { ScopeChoice } from './scope-choice';
-import { prepareScope, type ScopeChange } from './review-scope';
+import {
+  evidenceOnly,
+  markSample,
+  prepareScope,
+  writingScope,
+  type ScopeChange,
+} from './review-scope';
 import { VersionCompare } from './version-compare';
 import { TextView } from './text-view';
 import { WordReader } from './word-reader';
@@ -8,7 +14,12 @@ import type { PageTarget, PdfReference } from './pdf-view';
 import type { FeedbackEntry } from '../../../../packages/contracts/src/feedback';
 import { DefensePanel } from './defense-panel';
 import { useDocumentGuard } from '../components/use-document-guard';
-import { defensePlan, type DefenseSlide } from '../../../../packages/contracts/src/defense';
+import { placedTable, wordSource, selectedRange } from './slide-tables';
+import { rangeSlide, initialView, cleanSlide, inspectSlide, type DeckView } from './defense-draft';
+import { SlideStage } from './slide-proof';
+import './defense.css';
+import type { DraftSlide } from './defense-draft';
+import { defensePlan } from '../../../../packages/contracts/src/defense';
 import {
   Component,
   Suspense,
@@ -214,12 +225,30 @@ export default function Studio({
   const [available, setAvailable] = useState(false);
   const [fallback, setFallback] = useState(false);
   const [scope, setScope] = useState<Slice[]>([]);
+  const evidence = useMemo(() => evidenceOnly(scope), [scope]);
   const [pendingScope, setPendingScope] = useState<
     ScopeChange & { after?: (next: Slice[]) => void }
   >();
   const choice = pendingScope?.base === scope ? pendingScope : undefined;
-  const [slides, setSlides] = useState<DefenseSlide[]>();
-  const [deckId, setDeckId] = useState('');
+  const [slides, setSlides] = useState<DraftSlide[]>();
+  const [deck, setDeck] = useState<DeckView>(initialView);
+  const pageIndex = Math.max(0, Math.min(deck.index, (slides?.length ?? 0) - 1));
+  const proofs = useMemo(
+    () => slides?.map((s, index) => inspectSlide(s, deck.design, index, slides.length, zh)) ?? [],
+    [slides, deck.design, zh],
+  );
+  const showingDeck = !!slides?.length && deck.preview && tab === 'Review';
+  function viewPage(state: Partial<DeckView>) {
+    setDeck((old) => ({ ...old, ...state }));
+    if (state.preview && narrow) show(false);
+  }
+  const [savedDeck, setSavedDeck] = useState<{
+    asset: Pick<Asset, 'id' | 'name'>;
+    slides: DraftSlide[];
+  }>();
+  // The draft carries source indices into this exact selection. Never
+  // reconnect them to a new selection, or keep an unused picture cache.
+  useEffect(() => setSavedDeck(undefined), [scope, doc?.generation]);
   const [issue, setIssue] = useState<DiskIssue>();
   const [manual, setManual] = useState(false);
   const [proposal, setProposal] = useState<Proposal>();
@@ -244,7 +273,18 @@ export default function Studio({
   }, [compact, reviewing]);
   useLayoutEffect(() => {
     if (scrollpane.current) scrollpane.current.scrollTop = 0;
-  }, [tab, manual, !!requestId, !!slides, !!proposal, doc?.generation, comparison, choice]);
+  }, [
+    tab,
+    manual,
+    !!requestId,
+    !!slides,
+    !!slides?.length,
+    pageIndex,
+    !!proposal,
+    doc?.generation,
+    comparison,
+    choice,
+  ]);
   const active = useRef(true);
   const editor = useRef<Editor | undefined>(undefined);
   const generation = useRef(0);
@@ -255,6 +295,15 @@ export default function Studio({
   const saveRef = useRef<(auto: boolean) => void>(() => {});
   const abort = useRef<AbortController | null>(null);
   const format = deskFormat(doc?.name ?? '') ?? 'docx';
+  const sheetRange = useMemo(
+    () =>
+      slides && doc && !doc.reviewOnly && format === 'xlsx'
+        ? selectedRange(doc.name, evidence, doc.pieces)
+        : undefined,
+    [!!slides, doc, evidence, format],
+  );
+  const deckSources =
+    deck.groupRange && slides?.length && sheetRange ? [sheetRange.source] : evidence;
   const pdf = format === 'pdf';
   const readOnly = pdf || !!doc?.reviewOnly;
   const textMode = readOnly || !!doc?.quickReview;
@@ -335,8 +384,8 @@ export default function Studio({
   function resetScope() {
     setPendingScope(undefined);
     setScope((list) =>
-      list.some((p) => !p.external || p.feedback || p.comparison)
-        ? list.filter((p) => p.external && !p.feedback && !p.comparison)
+      list.some((p) => !p.external || p.feedback || p.comparison || p.styleOnly)
+        ? list.filter((p) => p.external && !p.feedback && !p.comparison && !p.styleOnly)
         : list,
     );
     setProposal(undefined);
@@ -696,17 +745,36 @@ export default function Studio({
       });
     });
   }
-  async function capture(editable: boolean) {
+  async function capture(editable: boolean, asSlide = false) {
     if (!doc || !editor.current) return report(new Error('Editor unavailable'));
     if (dirty) return report(new Error('Save changes before selecting'));
     try {
       const stamp = editing.current;
       const selection = await editor.current.capture(doc.pieces);
       if (stamp !== editing.current) throw new Error('Review scope changed');
-      add(
-        selection.map((s) => ({ ...s, editable: editable && s.editable })),
-        true,
-      );
+      const selected = selection.map((s) => ({ ...s, editable: editable && s.editable }));
+      if (asSlide) {
+        const range =
+          !scope.length &&
+          format === 'xlsx' &&
+          !doc.reviewOnly &&
+          selectedRange(doc.name, selected, doc.pieces);
+        if (selected.some((s) => s.incompleteRange))
+          throw new Error(
+            'The range includes blank or hidden cells. Select only visible, filled cells or paste values.',
+          );
+        if (!range)
+          throw new Error(
+            'Select a rectangle with headers on one sheet. Use 2–24 columns and up to 80 populated cells.',
+          );
+        add(selected, true, () => {
+          setSavedDeck(undefined);
+          setDeck({ ...initialView, groupRange: true });
+          setSlides([rangeSlide(range)]);
+        });
+        return;
+      }
+      add(selected, true);
     } catch (e) {
       report(e);
     }
@@ -805,13 +873,13 @@ export default function Studio({
     } else if (piece) void locate(piece, e.pdf ? undefined : e.id);
   }
   function takeToChat(instruction: string) {
-    if (!doc || dirty || reviewing || paused || !scope.length) return;
+    if (!doc || dirty || reviewing || paused || !evidence.length) return;
     if (noteDirty) return report(new Error('Save the project note before going to chat.'));
     void run(async (fresh) => {
       const assets = await invoke<Asset[]>('excerpt', {
         workspaceId: workspace?.id,
         attached,
-        passages: reviewPassages({ format, passages: scope }),
+        passages: reviewPassages({ format, passages: evidence }),
         language: zh ? 'zh' : 'en',
       });
       fresh();
@@ -830,12 +898,9 @@ export default function Studio({
     try {
       const input = reviewRequest({
         instruction,
-        passages: defense
-          ? scope.map((p) => ({ ...p, editable: false }))
-          : scope.map((p, i) => ({
-              ...p,
-              draft: proposal?.answer.changes.find((change) => change.id === i + 1)?.after,
-            })),
+        ...(defense
+          ? { passages: evidence.map((p) => ({ ...p, editable: false })) }
+          : writingScope(scope, proposal?.answer.changes)),
         format,
         language: zh ? 'zh' : 'en',
         defense,
@@ -856,7 +921,7 @@ export default function Studio({
       const result = await invoke<OfficeAnswer>('review', { id, input });
       if (request.current !== id || !active.current) return;
       if (defense) {
-        setSlides(defensePlan(result, scope.length));
+        setSlides(defensePlan(result, evidence.length));
         go('Review');
         return;
       }
@@ -882,15 +947,41 @@ export default function Studio({
     }
   }
   function createSlides() {
-    if (!slides || !doc) return;
-    void run(async () => {
-      const plan = defensePlan(slides, scope.length);
-      const labels = scope.map((s) =>
+    if (!slides || !doc || proofs.some((p) => p.problem)) return;
+    const design = deck.design;
+    void run(async (fresh) => {
+      const plan = defensePlan(
+        slides.map((s) => cleanSlide(s, zh)),
+        deckSources.length,
+      );
+      const labels = deckSources.map((s) =>
         s.external ? s.label : doc.name.slice(-150) + ' · ' + s.label,
       );
-      const asset = await invoke<{ id: string }>('defense', { slides: plan, labels });
+      const pictures = slides.flatMap(({ picture }, index) =>
+        picture
+          ? [
+              {
+                index,
+                alt: picture.alt,
+                data: picture.data,
+                type: picture.type,
+                source: picture.origin ? wordSource(doc.name, picture.origin) : undefined,
+              },
+            ]
+          : [],
+      );
+      const asset = await invoke<Pick<Asset, 'id' | 'name'>>('defense', {
+        slides: plan,
+        labels,
+        design,
+        pictures,
+        tables: slides.flatMap(({ table }, index) =>
+          table ? [placedTable(table, index, zh)] : [],
+        ),
+      });
+      fresh();
       setSlides(undefined);
-      setDeckId(asset.id);
+      setSavedDeck({ asset, slides });
     });
   }
   function apply(tracked: boolean) {
@@ -1070,19 +1161,21 @@ export default function Studio({
           {companion?.name || doc?.name || t('Office editor')}
         </b>
         <small role="status" data-dirty={dirty} title={dirty ? t('Unsaved changes') : undefined}>
-          {locating
-            ? t('Locating passage…')
-            : doc?.quickReview && !companion
-              ? t('Feedback preview')
-              : readOnly || companion
-                ? t('Read only')
-                : dirty
-                  ? t('Unsaved changes')
-                  : quietStatus
-                    ? status
-                    : t('Working copy')}
+          {showingDeck
+            ? t('Slide preview')
+            : locating
+              ? t('Locating passage…')
+              : doc?.quickReview && !companion
+                ? t('Feedback preview')
+                : readOnly || companion
+                  ? t('Read only')
+                  : dirty
+                    ? t('Unsaved changes')
+                    : quietStatus
+                      ? status
+                      : t('Working copy')}
         </small>
-        {(busy || autosaving || indexing || locating) && (
+        {(busy || autosaving || indexing || (locating && !showingDeck)) && (
           <LoaderCircle size={15} className="spin" />
         )}
         <span className="os-space" />
@@ -1218,17 +1311,29 @@ export default function Studio({
           )}
         </div>
       )}
-      {!paused && deckId && (
+      {!paused && savedDeck && (
         <div className="os-message">
           <Presentation size={15} />
-          <span>{t('Presentation saved to this conversation')}</span>
+          <span role="status">
+            {t('Presentation saved · {{file}}', { file: savedDeck.asset.name })}
+          </span>
+          <button
+            disabled={locked || dirty || !!proposal}
+            onClick={() => {
+              setSlides(savedDeck.slides);
+              setSavedDeck(undefined);
+              go('Review');
+            }}
+          >
+            {t('Keep editing draft')}
+          </button>
           <button
             disabled={locked || dirty || noteDirty || !!proposal}
-            onClick={() => openDeck(deckId)}
+            onClick={() => openDeck(savedDeck.asset.id)}
           >
             {t('Open presentation')}
           </button>
-          <button onClick={() => setDeckId('')} aria-label={t('Dismiss')}>
+          <button onClick={() => setSavedDeck(undefined)} aria-label={t('Dismiss')}>
             <X size={14} />
           </button>
         </div>
@@ -1272,101 +1377,149 @@ export default function Studio({
           </button>
         </div>
       )}
-      <div className="os-layout" inert={paused}>
-        <div
-          className="os-canvas"
-          inert={busy || (reviewing && !textMode && !companion && !reading)}
-          onPointerDownCapture={() => {
-            if (narrow && visible) setDrawer(false);
-          }}
-        >
-          {!doc ? (
-            <div className="os-loading">
-              {busy ? (
-                t('Reading file…')
-              ) : (
-                <div className="os-retry">
-                  <p>{t('Unable to open this file')}</p>
-                  <button onClick={() => reopen()}>{t('Retry')}</button>
-                  {'path' in source && (
-                    <button onClick={() => reopen(true)}>{t('Try last saved version')}</button>
-                  )}
-                </div>
-              )}
-            </div>
-          ) : pdf && doc.feedback && !fallback ? (
-            <CanvasBoundary fail={() => setFallback(true)}>
-              <Suspense fallback={<LoaderCircle className="spin" />}>
-                <PdfView
-                  name={doc.name}
-                  base={doc.base}
-                  bytes={doc.bytes}
-                  feedback={doc.feedback}
-                  pieces={doc.pieces}
-                  target={pageTarget}
-                  showFeedback={(e) => {
-                    setPageTarget({ ...e.pdf!, id: e.id });
-                    showFeedback(e.id);
-                  }}
-                  add={add}
-                  report={report}
-                  disabled={locked || !!proposal}
-                />
-              </Suspense>
-            </CanvasBoundary>
-          ) : fallback || doc.reviewOnly || doc.quickReview ? (
-            <TextView
-              pieces={doc.pieces}
-              target={textTarget}
-              restricted={doc.reviewOnly}
-              quick={doc.quickReview}
-            />
-          ) : (
-            <>
-              <div className="os-editor-layer" inert={!!companion || reading}>
-                {surface}
+      <div className="os-layout" inert={paused} data-proof={showingDeck}>
+        <div className="os-desk">
+          <div
+            className="os-canvas"
+            inert={busy || showingDeck || (reviewing && !textMode && !companion && !reading)}
+            onPointerDownCapture={() => {
+              if (narrow && visible) setDrawer(false);
+            }}
+          >
+            {!doc ? (
+              <div className="os-loading">
+                {busy ? (
+                  t('Reading file…')
+                ) : (
+                  <div className="os-retry">
+                    <p>{t('Unable to open this file')}</p>
+                    <button onClick={() => reopen()}>{t('Retry')}</button>
+                    {'path' in source && (
+                      <button onClick={() => reopen(true)}>{t('Try last saved version')}</button>
+                    )}
+                  </div>
+                )}
               </div>
-              {reading && (
-                <div className="os-reader-layer" inert={!!companion}>
-                  <WordReader
-                    size={readingSize}
-                    setSize={setReadingSize}
-                    pieces={doc.pieces}
-                    target={textTarget}
-                    exit={exitReader}
-                    add={add}
-                    report={report}
-                    disabled={locked || !!proposal || !!companion}
-                  />
-                </div>
-              )}
-            </>
-          )}
-          {companion && (
-            <div className="os-pdf-overlay">
-              <CanvasBoundary
-                key={companion.base}
-                fail={() => {
-                  previewPdf();
-                  report(new Error('Invalid PDF'));
-                }}
-              >
+            ) : pdf && doc.feedback && !fallback ? (
+              <CanvasBoundary fail={() => setFallback(true)}>
                 <Suspense fallback={<LoaderCircle className="spin" />}>
                   <PdfView
-                    {...companion}
+                    name={doc.name}
+                    base={doc.base}
+                    bytes={doc.bytes}
+                    feedback={doc.feedback}
+                    pieces={doc.pieces}
                     target={pageTarget}
                     showFeedback={(e) => {
                       setPageTarget({ ...e.pdf!, id: e.id });
-                      setJump({ id: e.id, external: companion.base });
-                      go('Feedback');
+                      showFeedback(e.id);
                     }}
-                    back={() => previewPdf()}
                     add={add}
                     report={report}
                     disabled={locked || !!proposal}
                   />
                 </Suspense>
               </CanvasBoundary>
+            ) : fallback || doc.reviewOnly || doc.quickReview ? (
+              <TextView
+                pieces={doc.pieces}
+                target={textTarget}
+                restricted={doc.reviewOnly}
+                quick={doc.quickReview}
+              />
+            ) : (
+              <>
+                <div className="os-editor-layer" inert={!!companion || reading}>
+                  {surface}
+                </div>
+                {reading && (
+                  <div className="os-reader-layer" inert={!!companion}>
+                    <WordReader
+                      size={readingSize}
+                      setSize={setReadingSize}
+                      pieces={doc.pieces}
+                      target={textTarget}
+                      exit={exitReader}
+                      add={add}
+                      report={report}
+                      disabled={locked || !!proposal || !!companion}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+            {companion && (
+              <div className="os-pdf-overlay">
+                <CanvasBoundary
+                  key={companion.base}
+                  fail={() => {
+                    previewPdf();
+                    report(new Error('Invalid PDF'));
+                  }}
+                >
+                  <Suspense fallback={<LoaderCircle className="spin" />}>
+                    <PdfView
+                      {...companion}
+                      target={pageTarget}
+                      showFeedback={(e) => {
+                        setPageTarget({ ...e.pdf!, id: e.id });
+                        setJump({ id: e.id, external: companion.base });
+                        go('Feedback');
+                      }}
+                      back={() => previewPdf()}
+                      add={add}
+                      report={report}
+                      disabled={locked || !!proposal}
+                    />
+                  </Suspense>
+                </CanvasBoundary>
+              </div>
+            )}
+          </div>
+          {showingDeck && slides && (
+            <div className="os-stage-wrap" inert={busy}>
+              <SlideStage
+                page={slides[pageIndex]}
+                index={pageIndex}
+                total={slides.length}
+                proof={proofs[pageIndex]}
+                move={(index) => viewPage({ index })}
+                updateTable={(table) =>
+                  setSlides((draft) =>
+                    draft?.map((slide, n) =>
+                      n === pageIndex && slide.table?.data === table.data
+                        ? { ...slide, table }
+                        : slide,
+                    ),
+                  )
+                }
+                edit={() => {
+                  show(true);
+                  requestAnimationFrame(() => {
+                    const table =
+                      rail.current?.querySelector<HTMLDetailsElement>('.os-table-choice');
+                    if (
+                      table &&
+                      slides[pageIndex].table &&
+                      !proofs[pageIndex].plan &&
+                      slides[pageIndex].title.trim()
+                    ) {
+                      table.open = true;
+                      const cell =
+                        table.querySelector<HTMLElement>('[data-problem="true"]') ??
+                        table.querySelector<HTMLElement>('.os-grid-scroll');
+                      if (cell) {
+                        cell.focus({ preventScroll: true });
+                        cell.scrollIntoView({ block: 'center', inline: 'center' });
+                        return;
+                      }
+                    }
+                    rail.current
+                      ?.querySelector<HTMLTextAreaElement>('.os-slide-edit textarea')
+                      ?.focus();
+                  });
+                }}
+              />
             </div>
           )}
         </div>
@@ -1400,9 +1553,16 @@ export default function Studio({
                   <DefensePanel
                     connect={connect}
                     slides={slides}
-                    scope={scope}
+                    documentName={doc.name}
+                    paper={format === 'docx' && !doc.reviewOnly ? doc.bytes : undefined}
+                    scope={deckSources}
+                    range={sheetRange}
                     model={state.settings.provider.model}
                     update={setSlides}
+                    narrow={narrow}
+                    proofs={proofs}
+                    view={deck}
+                    viewPage={viewPage}
                     pending={!!requestId}
                     ask={(text) => ask(text, true)}
                     cancel={cancel}
@@ -1432,7 +1592,12 @@ export default function Studio({
                     previews={previews}
                     key={doc.generation}
                     setManual={setManual}
-                    defense={() => setSlides([])}
+                    sample={(id) => setScope((items) => markSample(items, id))}
+                    defense={() => {
+                      setSavedDeck(undefined);
+                      setDeck(initialView);
+                      setSlides([]);
+                    }}
                     takeToChat={takeToChat}
                     format={format}
                     scope={scope}

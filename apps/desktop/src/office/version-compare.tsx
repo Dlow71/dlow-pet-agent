@@ -6,6 +6,7 @@ import { targets, type Change, type Comparison } from './comparison';
 import { plan, select, type ComparedVersion, type Piece, type Slice } from './document';
 import { changeKey, changeReference, visibleDelta, paragraphPreview } from './change-reference';
 import { processFile } from './jobs';
+import { RevisionPair } from './revision-pair';
 import { layoutChanges } from './layout-changes';
 import './version-compare.css';
 
@@ -69,6 +70,8 @@ function TextDelta({ change: c }: { change: Change }) {
       </>
     );
   const { start, removed, inserted, end, folded } = visibleDelta(c.before, c.after);
+  if (removed.length + inserted.length > 160)
+    return <RevisionPair before={c.before} after={c.after} />;
   return (
     <>
       <div className="os-change-text">

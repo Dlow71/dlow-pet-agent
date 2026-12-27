@@ -113,8 +113,10 @@ export function ReviewSelections({
                   {i + 1} · {p.label}
                 </strong>
               )}
-              <small>{t(p.editable ? 'Editable' : 'Reference')}</small>
-              {p.editable && (
+              <small>
+                {t(p.styleOnly ? 'Voice sample' : p.editable ? 'Editable' : 'Reference')}
+              </small>
+              {p.editable && !p.styleOnly && (
                 <button
                   aria-label={t('Manual revision')}
                   title={t('Manual revision')}

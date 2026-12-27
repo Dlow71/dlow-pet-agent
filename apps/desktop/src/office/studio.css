@@ -72,7 +72,7 @@
 .os-xlsx {
   color: #24855c;
 }
-.office-studio :is(.os-top, .os-rail, .os-message) button {
+.office-studio :is(.os-top, .os-rail, .os-message, .os-stage) button {
   -webkit-app-region: no-drag;
   display: inline-flex;
   align-items: center;
@@ -92,10 +92,10 @@
   background: transparent;
   font-size: 13px;
 }
-.office-studio :is(.os-top, .os-rail, .os-message) button:disabled {
+.office-studio :is(.os-top, .os-rail, .os-message, .os-stage) button:disabled {
   opacity: 0.47;
 }
-.office-studio :is(.os-top, .os-rail, .os-message) button:not(:disabled):hover,
+.office-studio :is(.os-top, .os-rail, .os-message, .os-stage) button:not(:disabled):hover,
 .office-studio .os-rail button[data-on='true'] {
   background: var(--bg-hover);
   color: var(--accent-text);
@@ -491,6 +491,68 @@
   color: var(--success);
   text-decoration: none;
 }
+.os-revision-pair {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.os-revision-pair del {
+  --revision-color: var(--danger);
+  --revision-bg: var(--danger-bg);
+}
+.os-revision-pair ins {
+  --revision-color: var(--success);
+  --revision-bg: var(--success-bg);
+}
+.os-diff .os-revision-pair :is(del, ins) {
+  display: block;
+  position: relative;
+  text-decoration: none;
+  background: color-mix(in srgb, var(--revision-bg) 40%, var(--bg));
+  color: var(--text);
+  border-inline-start: 2px solid color-mix(in srgb, var(--revision-color) 50%, var(--bg));
+  max-height: clamp(108px, 24vh, 190px);
+  overflow-wrap: anywhere;
+  white-space: break-spaces;
+  padding: 6px 9px;
+}
+.os-revision-pair [data-change] {
+  color: var(--revision-color);
+  background: color-mix(in srgb, var(--revision-color) 11%, var(--revision-bg));
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  border-radius: 2px;
+  padding-block: 1px;
+  font-weight: 550;
+}
+.os-revision-pair del [data-change] {
+  text-decoration: line-through;
+}
+.os-revision-pair ins [data-change] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.os-revision-pair [data-active='true'] {
+  outline: 1px solid var(--revision-color);
+}
+.os-revision-pair [data-gap='true'] {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  vertical-align: middle;
+  background: var(--revision-color);
+}
+.os-revision-nav span {
+  margin-inline-end: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.office-studio .os-revision-nav button {
+  padding: 4px 6px;
+  min-height: 26px;
+}
 .os-diff label {
   font-size: 13px;
   font-weight: 600;
@@ -611,4 +673,47 @@
   padding: 8px 13px;
   margin: 10px 4px;
   border-radius: 8px;
+}
+
+.os-select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 8px;
+  font: inherit;
+}
+.os-voice {
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.os-voice-body,
+.os-voice-body ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  margin-block: 9px 2px;
+}
+.os-voice-body ol {
+  padding-inline-start: 21px;
+  margin: 0;
+}
+.os-rail .os-voice-body label {
+  display: block;
+  min-width: 0;
+  cursor: default;
+}
+.os-voice .os-select {
+  margin-top: 4px;
+}
+.os-voice mark,
+.os-block p mark {
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }

@@ -23,8 +23,21 @@ export function prepareScope(base: Slice[], additions: Slice[]): ScopeChange {
   const conflicts: Conflict[] = [];
   for (const incoming of batch.values()) {
     const previous = updated.get(incoming.key);
-    if (previous && !incoming.external && !same(previous, incoming))
+    // Re-adding the same reference must not silently make a sample into a
+    // source. A new editable range needs the same explicit choice as a
+    // conflicting selection, even if the old sample used to be editable.
+    if (previous?.styleOnly) {
+      if (
+        !incoming.editable &&
+        previous.text === incoming.text &&
+        previous.offset === incoming.offset &&
+        sampleCandidate(incoming)
+      )
+        continue;
       conflicts.push({ previous, incoming });
+    } else if (previous && !incoming.external && !same(previous, incoming)) {
+      conflicts.push({ previous, incoming });
+    }
     updated.set(incoming.key, incoming);
   }
   const next = [...updated.values()];
@@ -46,5 +59,42 @@ export function scopeContext(text: string, selection: Slice) {
   return {
     before: (before.length > 12 ? '…' : '') + before.slice(-12).join(''),
     after: after.slice(0, 12).join('') + (after.length > 12 ? '…' : ''),
+  };
+}
+
+// The marker follows the excerpt itself, not its current position in a list.
+// The original editing permission is restored if the user clears the sample.
+export function sampleCandidate(p: Slice) {
+  return (
+    !p.image &&
+    !p.display &&
+    !p.feedback &&
+    !p.reviewAnchor &&
+    !p.feedbackId &&
+    !p.comparison &&
+    !!p.text.trim()
+  );
+}
+export function markSample(scope: Slice[], ordinal: number) {
+  if (ordinal && (!scope[ordinal - 1] || !sampleCandidate(scope[ordinal - 1]))) return scope;
+  return scope.map((p, i): Slice => {
+    if (i + 1 === ordinal) return { ...p, styleOnly: true };
+    if (!p.styleOnly) return p;
+    const { styleOnly, ...plain } = p;
+    return plain;
+  });
+}
+export function evidenceOnly(scope: Slice[]) {
+  return scope.some((p) => p.styleOnly) ? scope.filter((p) => !p.styleOnly) : scope;
+}
+export function writingScope(scope: Slice[], changes?: { id: number; after: string }[]) {
+  const styleSample = scope.findIndex((p) => p.styleOnly) + 1;
+  return {
+    ...(styleSample ? { styleSample } : {}),
+    passages: scope.map((p, i) => ({
+      ...p,
+      editable: !p.styleOnly && p.editable,
+      draft: p.styleOnly ? undefined : changes?.find((change) => change.id === i + 1)?.after,
+    })),
   };
 }

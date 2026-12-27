@@ -74,6 +74,7 @@ export function allowCommentEdits(review: WordReview, pieces: Piece[]) {
       p.at.kind !== 'docx' ||
       p.at.story !== 'body' ||
       line.revised ||
+      line.contents ||
       !line.refs.length ||
       line.refs.length !== p.text.split('\ufffc').length - 1 ||
       !line.refs.every((pos) => p.text[pos] === '\ufffc') ||

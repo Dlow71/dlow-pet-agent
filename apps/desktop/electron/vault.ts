@@ -28,6 +28,20 @@ export class Vault {
       .all(`SELECT ${columns} FROM assets ORDER BY created_at DESC LIMIT 200`)
       .map(metadata);
   }
+  // Vault IDs already keep the bytes separate. Number repeated exports so
+  // a person can also distinguish them by the name shown in this conversation.
+  nextPresentationName(session: string, stem: string): string {
+    const existing = new Set(
+      this.store
+        .all("SELECT name FROM assets WHERE session_id=? AND extension='pptx'", session)
+        .map((row) => String(row.name).normalize('NFC').toLowerCase()),
+    );
+    let name = stem + '.pptx';
+    for (let n = 2; existing.has(name.normalize('NFC').toLowerCase()); n++) {
+      name = stem + ' (' + n + ').pptx';
+    }
+    return name;
+  }
   create(
     session: string,
     name: string,

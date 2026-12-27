@@ -33,6 +33,7 @@ async function word(
       sourceParagraph: i + 1,
       label: '¶ ' + (i + 1),
       text: line.text,
+      ...(line.contents ? { contents: line.contents } : {}),
       readOnly: true,
     }));
     return { pieces, feedback, ...(quickReview ? { quickReview: true } : {}) };
@@ -57,6 +58,7 @@ async function word(
       order.set(session.story + '/' + session.paraId, n);
     }
     const pieces: Piece[] = [];
+    const sourceLines = review.stories.get('word/document.xml');
     for (const section of result.stories) {
       if (!section.ok) throw incomplete();
       for (const p of section.paragraphs) {
@@ -69,6 +71,7 @@ async function word(
         const key = p.story + '/' + p.paraId;
         const n = order.get(key);
         const sourceParagraph = n && !ambiguous.has(n) ? n : null;
+        const contents = n ? sourceLines?.[n - 1]?.contents : undefined;
         if (sourceParagraph && sourceParagraph !== pieces.length + 1 && p.story === 'body')
           interleaved.add(key);
         pieces.push({
@@ -77,7 +80,8 @@ async function word(
           sourceParagraph,
           label: sourceParagraph ? '¶ ' + sourceParagraph : '¶ —',
           text: p.text,
-          readOnly: !!p.atoms.length || !p.text.trim(),
+          ...(contents ? { contents } : {}),
+          readOnly: !!contents || !!p.atoms.length || !p.text.trim(),
         });
       }
     }
@@ -250,7 +254,12 @@ async function workbook({ bytes, edits }: Task): Promise<Indexed> {
   await initWasm();
   const book = openWorkbook(bytes);
   try {
-    const result = book.exportStructured({ maxCells: 50000 });
+    const result = book.exportStructured({
+      maxCells: 50000,
+      includeHiddenSheets: false,
+      includeHiddenRows: false,
+      includeHiddenColumns: false,
+    });
     if (!result.ok || result.content.truncated) throw incomplete();
     const pieces: Piece[] = [];
     for (const sheet of result.content.sheets)
@@ -387,6 +396,16 @@ function verifyParts(source: Uint8Array, output: Uint8Array, scoped: boolean, pi
 
 export async function processFile(task: Task, onWordLayout?: () => void): Promise<Indexed> {
   const format = officeFormat(task.name);
+  if (task.tables) {
+    if (format !== 'docx' || task.reviewOnly) throw verification();
+    const { wordTables } = await import('../../../../packages/capabilities/src/word-tables');
+    return { pieces: [], tables: wordTables(task.bytes) };
+  }
+  if (task.figures) {
+    if (task.figures.kind !== 'file' && format !== 'docx') throw verification();
+    const { slideImages } = await import('./slide-images');
+    return { pieces: [], figures: await slideImages(task.bytes, task.figures) };
+  }
   if (task.submission) {
     if (format !== 'docx') throw new Error('File verification failed');
     const { checkSubmission } = await import('./submission');

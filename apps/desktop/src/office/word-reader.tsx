@@ -70,7 +70,19 @@ export function WordReader({ pieces, target, size, setSize, exit, add, report, d
       area.current.scrollTop += pin.node.getBoundingClientRect().top - pin.offset;
     pendingScroll.current = undefined;
   }, [size]);
-  const current = () => visibleParagraph(area.current, '[data-text-index]');
+  function current() {
+    const view = area.current;
+    // useTextPage centers the requested passage. The first visible line
+    // may still belong to the previous chapter. Keep the requested anchor
+    // while it remains on screen and follow the reader after they scroll.
+    const anchor = view?.querySelector<HTMLElement>('[data-current=true] [data-text-index]');
+    if (view && anchor) {
+      const box = view.getBoundingClientRect(),
+        rect = anchor.getBoundingClientRect();
+      if (rect.top < box.bottom && rect.bottom > box.top) return anchor;
+    }
+    return visibleParagraph(view, '[data-text-index]');
+  }
   function resize(change: number) {
     const node = current();
     if (node) pendingScroll.current = { node, offset: node.getBoundingClientRect().top };

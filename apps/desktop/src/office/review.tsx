@@ -18,6 +18,8 @@ import type {
   DeskFormat,
   OfficeChange,
 } from '../../../../packages/contracts/src/office';
+import { RevisionPair } from './revision-pair';
+import { VoicePanel, voicePrompt } from './wording';
 import { warnings, type Slice } from './document';
 
 export type Proposal = {
@@ -42,11 +44,12 @@ type Props = {
   available: boolean;
   reviewOnly?: boolean;
   reading?: boolean;
-  capture: (editable: boolean) => void;
+  capture: (editable: boolean, asSlide?: boolean) => void;
   browse: () => void;
   remove: (i: number) => void;
   locate: (s: Slice) => void;
   setManual: (active: boolean) => void;
+  sample: (id: number) => void;
   defense: () => void;
   takeToChat: (instruction: string) => void;
   ask: (text: string) => void;
@@ -132,6 +135,7 @@ export function Review({
   reviewOnly,
   reading,
   propose,
+  sample,
   defense,
   takeToChat,
   ask,
@@ -149,7 +153,14 @@ export function Review({
   const promptField = useRef<HTMLTextAreaElement>(null);
   const pagination = useSelectionPage(scope.length);
   const [editing, edit] = useState<{ index: number; value: string }>();
-  const count = scope.filter((p) => p.editable).length;
+  const count = scope.filter((p) => p.editable && !p.styleOnly).length;
+  const writing = format === 'docx' || format === 'pptx';
+  const voice = scope.findIndex((p) => p.styleOnly) + 1;
+  function natural() {
+    setPrompt(t(voicePrompt));
+    promptField.current?.focus({ preventScroll: true });
+    promptField.current?.scrollIntoView({ block: 'center' });
+  }
   const hasFeedback = scope.some((p) => p.feedback);
   const hasChanges = scope.some((p) => p.comparison);
   const images = scope.some((p) => p.image);
@@ -181,8 +192,7 @@ export function Review({
         {previews.map((c) => (
           <article key={c.id} className="os-block os-diff">
             <strong>{scope[c.id - 1].label}</strong>
-            <del>{c.before}</del>
-            <ins>{c.after}</ins>
+            <RevisionPair before={c.before} after={c.after} />
             <p>{c.reason}</p>
           </article>
         ))}
@@ -222,7 +232,7 @@ export function Review({
                 />
                 {scope[c.id - 1].label}
               </label>
-              <del>{c.before}</del>
+              <RevisionPair before={c.before} after={c.after} editing={rewrite?.id === c.id} />
               {rewrite?.id === c.id ? (
                 <>
                   <textarea
@@ -263,19 +273,16 @@ export function Review({
                   </div>
                 </>
               ) : (
-                <>
-                  <ins>{c.after}</ins>
-                  <button
-                    className="os-link"
-                    disabled={!!rewrite}
-                    onClick={() => setRewrite({ id: c.id, text: c.after })}
-                  >
-                    <PencilLine size={13} />
-                    {t('Edit suggestion')}
-                  </button>
-                </>
+                <button
+                  className="os-link"
+                  disabled={!!rewrite}
+                  onClick={() => setRewrite({ id: c.id, text: c.after })}
+                >
+                  <PencilLine size={13} />
+                  {t('Edit suggestion')}
+                </button>
               )}
-              {proposal.customized?.includes(c.id) && (
+              {c.reason && proposal.customized?.includes(c.id) && (
                 <small>
                   {t('Edited by you. The explanation refers to the earlier suggestion.')}
                 </small>
@@ -293,6 +300,11 @@ export function Review({
         {!manual && (
           <>
             <div className="os-heading">{t('Refine with AI')}</div>
+            {!!voice && (
+              <small>
+                {t('Sample {{id}}', { id: voice })} · {t('Voice sample')}
+              </small>
+            )}
             <textarea
               value={feedback}
               rows={3}
@@ -350,7 +362,7 @@ export function Review({
     );
   }
   const active = editing && scope[editing.index];
-  if (editing && active?.editable) {
+  if (editing && active?.editable && !active.styleOnly) {
     return (
       <>
         <div className="os-heading">
@@ -427,7 +439,8 @@ export function Review({
           </span>{' '}
           ·{' '}
           <span>
-            {scope.length - count} {t('Reference')}
+            {scope.length - count - Number(!!voice)} {t('Reference')}
+            {!!voice && ' · ' + t('Voice sample')}
           </span>
         </small>
       </div>
@@ -449,6 +462,19 @@ export function Review({
             <BookOpen size={14} />
             {t('Reference')}
           </button>
+          {format === 'xlsx' && !scope.length && (
+            <button
+              disabled={dirty || !available}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => capture(false, true)}
+              title={t(
+                'Select a rectangle with headers on one sheet. Use 2–24 columns and up to 80 populated cells.',
+              )}
+            >
+              <Presentation size={14} />
+              {t('Range to slide')}
+            </button>
+          )}
         </div>
       )}
       {!scope.length ? (
@@ -487,7 +513,14 @@ export function Review({
           }}
         />
       )}
-      {scope.length > 0 && (
+      {writing && <VoicePanel scope={scope} sample={sample} />}
+      {!!voice && (
+        <small>
+          {t('Sent with the review for tone only. Excluded from edits, sources, chat and slides.')}
+          {!count && <button onClick={() => sample(0)}>{t('Clear sample')}</button>}
+        </small>
+      )}
+      {scope.length > Number(!!voice) && (
         <div className="os-line os-destinations">
           <button disabled={dirty} onClick={() => takeToChat(instruction)}>
             <MessagesSquare size={14} />
@@ -524,6 +557,7 @@ export function Review({
                 </button>
               ),
           )}
+        {writing && count > 0 && <button onClick={natural}>{t('Keep my voice')}</button>}
         {prompts[format].map((text, i) => (
           <button disabled={pending} key={text} onClick={() => setPrompt(t(text))}>
             {t(titles[format][i])}
@@ -570,7 +604,7 @@ export function Review({
         ) : (
           <button
             className="os-primary"
-            disabled={dirty || !scope.length || !instruction.trim()}
+            disabled={dirty || !scope.length || !instruction.trim() || (!!voice && !count)}
             onClick={() => ask(instruction)}
           >
             <Send size={14} />

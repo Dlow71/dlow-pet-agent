@@ -1,3 +1,4 @@
+import { officeDesigns, slideLayouts } from '../../contracts/src/office-design';
 import { deskFormat, type OfficeLink } from '../../contracts/src/office';
 import { createHash } from 'node:crypto';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
@@ -19,6 +20,19 @@ const dataRow = {
   type: 'array',
   maxItems: 100,
   items: { anyOf: [string, { type: 'number' }, { type: 'boolean' }] },
+};
+const sheetRows = {
+  type: 'array',
+  maxItems: 1000,
+  items: {
+    ...dataRow,
+    items: {
+      anyOf: [
+        ...dataRow.items.anyOf,
+        object({ expression: { type: 'string', maxLength: 8192 } }, ['expression']),
+      ],
+    },
+  },
 };
 const figureFields = { imageAssetId: string, alt: { type: 'string', maxLength: 320 } };
 const result = (properties: Record<string, unknown>) => ({
@@ -227,7 +241,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
         originalPreserved: { type: 'boolean' },
       }),
       description:
-        'Choose one assetId or project path (up to 8 MiB). Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. For DOCX layout only, use formatting alone with the target layoutId and up to 500 zero-based body paragraph numbers across groups. Copy only intended properties from a sample format into set. Use one line spacing and one first-line indent unit per group. Skip formatBlocked and mixed properties. Read the result with layout=true. Preserve the original and save a new output copy. Read the file first. Match one unique phrase or set all for a global edit. Use part, zero-based paragraph and optional UTF-16 offset to disambiguate. PPTX speaker notes require an explicit notes part and paragraph. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX cells take one of value, formula (SUM/AVERAGE/MIN/MAX range) or expression (local A1 arithmetic starting with = and supported functions). Formula caches are recalculated locally.',
+        'Choose one assetId or project path (up to 8 MiB). Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. For DOCX layout only, use formatting alone with the target layoutId and up to 500 zero-based body paragraph numbers across groups. Copy only intended properties from a sample format into set. Use one line spacing and one first-line indent unit per group. Skip formatBlocked and mixed properties. Read the result with layout=true. Preserve the original and save a new output copy. Read the file first. Preserve the author’s voice, evidence, caveats, terminology and citations. Revise only what the task needs. Match one unique phrase or set all for a global edit. Use part, zero-based paragraph and optional UTF-16 offset to disambiguate. PPTX speaker notes require an explicit notes part and paragraph. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX cells take one of value, formula (SUM/AVERAGE/MIN/MAX range) or expression (local A1 arithmetic starting with = and supported functions). Formula caches are recalculated locally.',
       parameters: object(
         {
           ...location,
@@ -356,10 +370,11 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
       label: 'Create an Office file',
       outputSchema: artifact,
       description:
-        'Create editable files. DOCX uses paragraphs or ordered blocks (heading with level, paragraph or reference with text, table with rectangular rows including headers, image with imageAssetId). XLSX uses rows. PPTX uses slides. Use concise slide titles, bullets (can be empty), optional takeaway and notes. Use a PNG/JPEG attachment by imageAssetId for a Word figure or in place of a slide chart. Avoid guessing unseen images. Charts use 2–24 labels with 1–5 named series of matching length. Include units, keep sources in notes and verify the data. Use edit_office for an existing template.',
+        'Create editable Office files. Use academic for research (default), journal for editorial prose, brief for a bold data briefing. Match the author’s register. Prefer concrete observations and precise limits. Skip stock introductions, inflated claims and repetitive summaries. DOCX accepts paragraphs or blocks (heading with level, subtitle, lead, paragraph, note, plain-text equation with optional number in caption, reference, header-first table, image). For a thesis start with an optional cover (text is a short label above the file title, optional subtitle and details lines). Include contents (text is its label, level is the deepest heading, default 2). Check cached page numbers in Word after layout changes. XLSX accepts header-first rows or named sheets (10000 cells total). Strings are literal. Use {expression:"=C2/B2"} for a locally verified formula (up to 1000). Supply column formats in order, e.g. integer or percent (0.25 displays as 25.00%). PPTX slides need one specific claim or question in the title, optional takeaway, bullets (may be empty) and optional caption for units/source. Avoid restating a title. Put spoken details, qualifications and sources in notes. Default layout adapts to content. Use comparison for two peers, sequence only for 2–4 ordered steps, auto for charts. An opening may include one image. For 2–3 contrasting figures use measures with labels, exact values and optional detail, empty bullets, auto layout, no media. For an editable table use table.rows (header first, 2–8 × 2–6, one short line per cell) with optional highlightRow (1 = first data row), auto layout, empty bullets, no measures or media. Use an inspected PNG/JPEG imageAssetId for a Word figure or instead of a slide chart. Charts use 2–24 short labels and 1–5 named series of matching length. Verify units and values. Use edit_office for existing templates.',
       parameters: object(
         {
           format: { type: 'string', enum: ['docx', 'xlsx', 'pptx'] },
+          design: { type: 'string', enum: officeDesigns },
           outputName: string,
           title: string,
           paragraphs: { type: 'array', maxItems: 200, items: string },
@@ -371,10 +386,24 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
               {
                 kind: {
                   type: 'string',
-                  enum: ['heading', 'paragraph', 'table', 'image', 'reference'],
+                  enum: [
+                    'cover',
+                    'contents',
+                    'heading',
+                    'subtitle',
+                    'lead',
+                    'paragraph',
+                    'note',
+                    'equation',
+                    'table',
+                    'image',
+                    'reference',
+                  ],
                 },
                 text: string,
                 level: { type: 'integer', minimum: 1, maximum: 3 },
+                subtitle: { type: 'string', maxLength: 100 },
+                details: { type: 'array', maxItems: 6, items: { type: 'string', maxLength: 72 } },
                 pageBreakBefore: { type: 'boolean' },
                 rows: {
                   type: 'array',
@@ -388,8 +417,32 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
               ['kind'],
             ),
           },
-          rows: { type: 'array', maxItems: 1000, items: dataRow },
+          rows: sheetRows,
           sheetName: string,
+          sheets: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 12,
+            items: object(
+              {
+                name: { type: 'string', minLength: 1, maxLength: 31 },
+                rows: sheetRows,
+                formats: {
+                  type: 'array',
+                  maxItems: 100,
+                  items: { type: 'string', enum: ['auto', 'integer', 'decimal', 'percent'] },
+                },
+                freezeFirstColumn: { type: 'boolean' },
+                filter: { type: 'boolean' },
+                summaryRow: {
+                  type: 'boolean',
+                  description:
+                    'Last row already contains totals. Emphasize it and exclude it from filtering.',
+                },
+              },
+              ['name', 'rows'],
+            ),
+          },
           slides: {
             type: 'array',
             maxItems: 20,
@@ -398,6 +451,38 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
                 title: string,
                 bullets: { type: 'array', maxItems: 10, items: string },
                 takeaway: { type: 'string', maxLength: 150 },
+                layout: { type: 'string', enum: slideLayouts },
+                caption: { type: 'string', maxLength: 220 },
+                table: object(
+                  {
+                    rows: {
+                      type: 'array',
+                      minItems: 2,
+                      maxItems: 8,
+                      items: {
+                        type: 'array',
+                        minItems: 2,
+                        maxItems: 6,
+                        items: { anyOf: [{ type: 'string', maxLength: 80 }, { type: 'number' }] },
+                      },
+                    },
+                    highlightRow: { type: 'integer', minimum: 1, maximum: 7 },
+                  },
+                  ['rows'],
+                ),
+                measures: {
+                  type: 'array',
+                  minItems: 2,
+                  maxItems: 3,
+                  items: object(
+                    {
+                      label: { type: 'string', maxLength: 80 },
+                      value: { type: 'string', maxLength: 40 },
+                      detail: { type: 'string', maxLength: 120 },
+                    },
+                    ['label', 'value'],
+                  ),
+                },
                 notes: { type: 'string', maxLength: 6000 },
                 ...figureFields,
                 chart: object(
