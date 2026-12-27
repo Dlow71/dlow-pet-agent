@@ -136,6 +136,23 @@ try {
     await page.keyboard.press('Escape');
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.ok(await toggle.evaluate((el) => el === document.activeElement));
+    // Expanding an open drawer hides both mobile buttons. Leave the keyboard
+    // on a visible category or in the active search field, preserving edits.
+    await page.keyboard.press('Enter');
+    await page.locator('.settings-menu-close:focus').waitFor();
+    await page.setViewportSize({ width: 880, height: 600 });
+    await page.locator('.settings-category[aria-current=page]:focus').waitFor({ timeout: 4000 });
+    await page.locator('.settings-main:not([inert])').waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await toggle.click();
+    const search = page.getByRole('searchbox', { name: 'Search settings' });
+    await search.fill('MCP');
+    await page.setViewportSize({ width: 1180, height: 800 });
+    await page.locator('.settings-main:not([inert])').waitFor();
+    assert.equal(await search.inputValue(), 'MCP');
+    assert.ok(await search.evaluate((el) => el === document.activeElement));
+    assert.equal(await editor.inputValue(), '{"unfinished":true}');
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Back to workbench' }).click();
     await trigger.click();
     await page.locator('[role=menuitemradio][aria-checked=true]:focus').waitFor();

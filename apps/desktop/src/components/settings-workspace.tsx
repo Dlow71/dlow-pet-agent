@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
@@ -135,18 +135,34 @@ export function SettingsWorkspace({
   const scroll = useRef<HTMLElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const menuClose = useRef<HTMLButtonElement>(null);
+  const navigation = useRef<HTMLElement>(null);
+  const restoreMenuFocus = useRef(false);
   const closeMenu = () => {
+    restoreMenuFocus.current = true;
     setMenuOpen(false);
-    // The toolbar is inert until React commits the closed state.
-    requestAnimationFrame(() => menuTrigger.current?.focus({ preventScroll: true }));
   };
-  useEffect(() => {
-    if (!menuOpen) return;
+  useLayoutEffect(() => {
+    // The toolbar becomes interactive in the closing commit. Return focus
+    // before paint so a later frame cannot steal it from the next input.
+    if (!menuOpen) {
+      if (restoreMenuFocus.current) menuTrigger.current?.focus({ preventScroll: true });
+      restoreMenuFocus.current = false;
+      return;
+    }
     const narrow = window.matchMedia('(max-width: 760px)');
     const onResize = () => {
-      if (!narrow.matches) setMenuOpen(false);
+      if (narrow.matches) return;
+      // On expansion both mobile controls disappear. Keep an active search
+      // in place, otherwise hand off the hidden close button to the category.
+      if (document.activeElement === menuClose.current || document.activeElement === document.body) {
+        const panel = navigation.current;
+        const selected = panel?.querySelector<HTMLButtonElement>('button[aria-current="page"]');
+        (selected ?? panel?.querySelector('input'))?.focus();
+      }
+      setMenuOpen(false);
     };
-    menuClose.current?.focus();
+    if (narrow.matches) menuClose.current?.focus();
+    else onResize();
     const keyboard = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
         event.preventDefault();
@@ -187,7 +203,7 @@ export function SettingsWorkspace({
           onClick={closeMenu}
         />
       )}
-      <aside id="settings-navigation" className="settings-navigation">
+      <aside id="settings-navigation" className="settings-navigation" ref={navigation}>
         <div className="settings-navigation-heading">
           <button
             type="button"
