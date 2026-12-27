@@ -28,10 +28,14 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - run: bun run test
       - run: bun run test:electron
       - run: bun run test:electron:smoke
       - run: bun run desktop:preview
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Verify packaged macOS application
         run: |
           app_dir=mac
