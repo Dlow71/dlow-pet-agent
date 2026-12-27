@@ -18,7 +18,13 @@ import {
 import { checkFeedback } from './feedback-smoke';
 import { selectVoice, checkDesign, checkThesisNavigation } from './office-design-smoke';
 import { checkOfficeWindow, checkSlideWindow } from './window-size';
-import { createOffice, readOffice, readOfficeArchive } from '../packages/capabilities/src/office';
+import { reviewedWord, marked, replacement } from '../packages/capabilities/test/review-documents';
+import {
+  createOffice,
+  readOffice,
+  readFeedback,
+  readOfficeArchive,
+} from '../packages/capabilities/src/office';
 import { clearedSmokeEnvironment } from './smoke-updates';
 
 const desktop = resolve('apps/desktop');
@@ -849,6 +855,83 @@ try {
   await page.locator('.office-studio').waitFor({ state: 'hidden' });
   console.log(
     'Verified Pi layout read, isolated formatting copy, exact properties and the format-only comparison.',
+  );
+
+  // Ask the bundled Pi tools to resolve a marked phrase that also occurs
+  // unmarked inside a table. Confirm the tool receipt and reopen the bytes
+  // stored by the host independently of the provider's final message.
+  const beforeMarks = requests.length;
+  const reviewInput = await reviewedWord('table');
+  const reviewFile = await ipc('upload_asset', {
+    sessionId,
+    name: 'supervised.docx',
+    dataBase64: Buffer.from(reviewInput).toString('base64'),
+  });
+  const feedback = await readFeedback(reviewInput, 'docx');
+  const reviewId = feedback.reviewId;
+  assert(reviewId);
+  const assetId = reviewFile.id;
+  const answer = 'Distinguished visits from unique readers.';
+  exchange = {
+    completion: 'End of marked text protocol test.',
+    actions: [
+      { name: 'read_feedback', args: { assetId } },
+      {
+        name: 'edit_office',
+        args: {
+          assetId,
+          reviewId,
+          outputName: 'targeted-phrase.docx',
+          replacements: [{ commentId: 'c-7', find: marked, replace: replacement }],
+        },
+      },
+      {
+        name: 'edit_office',
+        args: {
+          assetId,
+          outputName: 'thread-response.docx',
+          replies: { reviewId, items: [{ commentId: 'c-7', text: answer }] },
+        },
+      },
+    ],
+  };
+  await ipc('send_message', {
+    sessionId,
+    requestId: randomUUID(),
+    attachmentIds: [assetId],
+    message:
+      'Read comments. Save two copies, one revising the marked phrase, another only replying to the comment.',
+  });
+  await page.locator('.message-assistant').filter({ hasText: exchange.completion }).waitFor();
+  assert.equal(requests.length, beforeMarks + 4);
+  for (const [index, token] of [reviewId, 'editedCommentIds', 'repliesAdded'].entries()) {
+    const receipt = JSON.parse(requests[beforeMarks + index + 1]).messages.at(-1);
+    assert.equal(receipt.role, 'tool');
+    assert(JSON.stringify(receipt.content).includes(token));
+  }
+  for (const name of ['targeted-phrase.docx', 'thread-response.docx']) {
+    const result = (await ipc('get_snapshot')).assets.find((a: any) => a.name === name);
+    assert(result?.hasOriginal);
+    const source = { assetId: result.id };
+    const back = await ipc('office_action', { sessionId, source, action: 'origin' });
+    assert.deepEqual(Buffer.from(back.bytes), Buffer.from(reviewInput));
+    const loaded = await ipc('office_action', { sessionId, source, action: 'open' });
+    const data = new Uint8Array(loaded.bytes);
+    const after = await readFeedback(data, 'docx');
+    const root = after.items.find((e) => e.id === 'c-7')!;
+    assert(root && !root.resolved);
+    assert.equal(root.quote, name === 'targeted-phrase.docx' ? replacement : marked);
+    const hits = await readOffice(data, 0, undefined, { query: marked });
+    assert((hits.blocks as any[]).some((e) => e.table === 1 && e.text.includes(marked)));
+    const comments = after.items.filter((e) => e.parentId === 'c-7');
+    if (name === 'thread-response.docx') {
+      assert.equal(comments.length, 2);
+      assert.equal(comments[1].author, 'Waven');
+      assert.equal(comments[1].body, answer);
+    } else assert.equal(comments.length, 1);
+  }
+  console.log(
+    'Verified Pi edits only the quoted occurrence and saves a separate threaded reply with original bytes intact.',
   );
 
   // Exercise the actual renderer → host → bundled Pi bridge. A text-only

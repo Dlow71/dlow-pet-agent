@@ -8,6 +8,7 @@ import { replyTarget, type ReplyRequest } from '../../contracts/src/word-replies
 import type { DocumentFeedback } from '../../contracts/src/feedback';
 import { pdfFeedback, pdfTextPage } from './pdf-feedback';
 import { inspectWord } from './word-feedback';
+import { planCommentEdits } from './word-comment-edits';
 import type { FormatRequest } from './word-format-options';
 import { wordIndex } from './word-structure';
 import { feedbackPage, feedbackPreview } from './feedback';
@@ -248,6 +249,7 @@ function officeIndex(
 }
 
 export interface TextReplacement {
+  commentId?: string;
   find: string;
   replace: string;
   all?: boolean;
@@ -304,6 +306,7 @@ function guardReviewedRange(paragraph: XmlElement, start: number, end: number) {
 export async function editOffice(
   bytes: Uint8Array,
   input: {
+    reviewId?: string;
     replacements?: TextReplacement[];
     cells?: CellEdit[];
     formatting?: FormatRequest;
@@ -327,6 +330,20 @@ export async function editOffice(
     chartReview = false;
   if (type === 'docx' && wordWriteRestricted(parts))
     throw new Error('This Word document is restricted to read-only review');
+  const fromComments =
+    input.reviewId !== undefined || input.replacements?.some((r) => r?.commentId !== undefined);
+  if (
+    fromComments &&
+    (type !== 'docx' ||
+      bytes.length > MAX_FILE ||
+      input.reviewId !== reviewId(digest(bytes)) ||
+      input.replies !== undefined ||
+      input.formatting !== undefined ||
+      input.cells !== undefined)
+  )
+    throw new Error(
+      'Use the current Word reviewId with only comment-targeted replacements. Read comments again.',
+    );
   if (input.replies !== undefined) {
     if (
       type !== 'docx' ||
@@ -355,9 +372,10 @@ export async function editOffice(
     const review = type === 'docx' ? inspectWord(parts, true) : undefined;
     const original = review?.feedback;
     if (original?.partial) throw new Error('Could not preserve review marks');
-    const replacements = input.replacements ?? [];
-    if (replacements.length < 1 || replacements.length > 40)
-      throw new Error('Provide 1–40 text replacements');
+    const items = input.replacements ?? [];
+    if (items.length < 1 || items.length > 40) throw new Error('Provide 1–40 text replacements');
+    const commentEdits = fromComments && review ? planCommentEdits(review, items) : undefined;
+    const replacements: TextReplacement[] = commentEdits?.replacements ?? items;
     const namespace = type === 'docx' ? WORD : DRAWING;
     const notes = new Set<string>();
     const wantsNotes =
@@ -479,7 +497,9 @@ export async function editOffice(
       if (changed.has(path)) parts.set(path, serialized(document));
     }
     if (original?.entries.length) {
-      const next = inspectWord(parts, true).feedback;
+      const checked = inspectWord(parts, true);
+      commentEdits?.verify(checked);
+      const next = checked.feedback;
       const reopened = new Map(next.entries.map((e) => [e.id, e]));
       if (
         next.partial ||

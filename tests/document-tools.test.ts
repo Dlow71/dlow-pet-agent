@@ -380,3 +380,34 @@ test('Pi can reply in a new DOCX only after reading the current review and alway
   await expect(call('edit_office', args)).rejects.toThrow('again');
   expect(saved.size).toBe(1);
 });
+
+test('Pi targets the instructor’s marked phrase on the same source version, even with an identical table cell', async () => {
+  const { base, call, saved } = await localProject();
+  const path = 'review-copy.docx',
+    source = await reviewedWord('table');
+  await writeFile(join(base, path), source);
+  const { version, reviewId, items } = await call('read_feedback', { path, query: '人次' });
+  const commentId = items[0].id;
+  const request = {
+    path,
+    version,
+    reviewId,
+    outputName: 'targeted.docx',
+    replacements: [{ commentId, find: marked, replace: replacement }],
+  };
+  const result = await call('edit_office', request);
+  expect(result).toMatchObject({
+    editedCommentIds: [commentId],
+    changes: 1,
+    originalPreserved: true,
+  });
+  const assetId = result.artifact.id;
+  const edited = await call('read_feedback', { assetId });
+  expect(edited.items.find((e: any) => e.id === commentId).quote).toBe(replacement);
+  const other = await call('read_file', { assetId, query: marked });
+  expect(other.blocks.filter((b: any) => b.table === 1)).toHaveLength(1);
+  const { path: removedPath, version: removedVersion, ...out } = request;
+  await expect(call('edit_office', { ...out, assetId })).rejects.toThrow('reviewId');
+  expect(saved.size).toBe(1);
+  expect(await readFile(join(base, path))).toEqual(Buffer.from(source));
+});

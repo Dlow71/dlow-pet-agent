@@ -86,7 +86,16 @@ const revisions = new Map<string, FeedbackKind>([
 ]);
 
 type Point = { part: string; paragraph: number; offset: number };
-type Marker = { start?: Point; end?: Point; point?: Point; ambiguous?: boolean };
+type Marker = {
+  start?: Point;
+  end?: Point;
+  point?: Point;
+  ambiguous?: boolean;
+  // Source w:t offsets for the literal editor. The displayed offsets also
+  // count tabs, line breaks and hyphens represented by separate elements.
+  textStart?: number;
+  textEnd?: number;
+};
 const range = (start: Point, end = start): WordAnchor => ({
   ...start,
   endParagraph: end.paragraph,
@@ -117,6 +126,7 @@ function readStory(
   for (const [i, p] of paragraphs.entries()) {
     const line: WordLine = { text: '', refs: [], revised: false };
     lines.push(line);
+    let textOffset = 0;
     const here = (): Point => ({ part, paragraph: i + 1, offset: line.text.length });
     let highlight: { color: string; start: Point; end: Point } | undefined;
     const flush = () => {
@@ -167,6 +177,8 @@ function readStory(
           tag === 'commentRangeStart' ? 'start' : tag === 'commentRangeEnd' ? 'end' : 'point';
         if (marker[key]) marker.ambiguous = true;
         marker[key] = here();
+        if (key === 'start') marker.textStart = textOffset;
+        if (key === 'end') marker.textEnd = textOffset;
         if (key === 'point') line.refs.push(line.text.length + line.refs.length);
         markers.set(id, marker);
         return;
@@ -182,7 +194,9 @@ function readStory(
         if (highlight && highlight.color !== color) flush();
       }
       const start = here();
-      line.text += textToken(e);
+      const token = textToken(e);
+      line.text += token;
+      if (tag === 't') textOffset += token.length;
       children(e, (c) => walk(c, depth + 1));
       if (color && color !== 'none' && line.text.length > start.offset) {
         if (highlight && highlight.end.offset !== start.offset) flush();

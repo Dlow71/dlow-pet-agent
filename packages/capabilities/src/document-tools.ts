@@ -209,7 +209,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
       name: 'read_feedback',
       label: 'Read comments and revisions / 读取批注和修订',
       description:
-        'Read Word comments, resolved flags and revisions or PDF annotations. Choose one assetId or project-relative path. Optional literal query matches reviewer, thread text, quote, kind or state. Continue using nextCursor independently of read_file. The total includes replies and tracked changes. Use threadCount, replyCount, resolvedCount and revisionCount to distinguish them. Items contain id, parentId for replies, body (reviewer text), quote (marked passage), nearby (context only) and one-based PDF page or Word paragraph. Visual or partial marks need verification. If reviewId is available, edit_office can attempt replies to open Word comments in a new copy. Do this only when requested.',
+        'Read Word comments, resolved flags and revisions or PDF annotations. Choose one assetId or project-relative path. Optional literal query matches reviewer, thread text, quote, kind or state. Continue using nextCursor independently of read_file. The total includes replies and tracked changes. Use threadCount, replyCount, resolvedCount and revisionCount to distinguish them. Items contain id, parentId for replies, body (reviewer text), quote (marked passage), nearby (context only) and one-based PDF page or Word paragraph. For a single marked passage, prefer reviewId and commentId in edit_office over converting paragraph numbers. Visual or partial marks need verification. If reviewId is available, edit_office can attempt replies to open Word comments in a new copy. Do this only when requested.',
       parameters: reader,
       outputSchema: result({
         format: string,
@@ -240,15 +240,17 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
         recalculated: integer,
         chartUpdates: integer,
         chartReview: { type: 'boolean' },
+        editedCommentIds: { type: 'array', items: string },
         repliesAdded: integer,
         originalPreserved: { type: 'boolean' },
       }),
       description:
-        'Choose one assetId or project path (up to 8 MiB). Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. Only when asked to put replies inside a Word copy, use replies alone with reviewId from read_feedback and open root comment IDs. These replies are labelled Waven. Read the output with read_feedback. Never infer approval or claim changes without evidence. For DOCX layout only, use formatting alone with the target layoutId and up to 500 zero-based body paragraph numbers across groups. Copy only intended properties from a sample format into set. Use one line spacing and one first-line indent unit per group. Skip formatBlocked and mixed properties. Read the result with layout=true. Preserve the original and save a new output copy. Read the file first. Preserve the author’s voice, evidence, caveats, terminology and citations. Revise only what the task needs. Match one unique phrase or set all for a global edit. Use part, zero-based paragraph and optional UTF-16 offset to disambiguate. PPTX speaker notes require an explicit notes part and paragraph. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX cells take one of value, formula (SUM/AVERAGE/MIN/MAX range) or expression (local A1 arithmetic starting with = and supported functions). Formula caches are recalculated locally.',
+        'Choose one assetId or project path (up to 8 MiB). Edit a DOCX/PPTX by literal text replacement, or XLSX by cell edits. To revise marked Word text, give top-level reviewId from read_feedback and replacements with commentId, find and replace. Use one exact phrase unique within each open root quote, one replacement per comment, no other selectors. Re-read the copy to verify. Only when asked to put replies inside a Word copy, use replies alone with reviewId from read_feedback and open root comment IDs. These replies are labelled Waven. Read the output with read_feedback. Never infer approval or claim changes without evidence. For DOCX layout only, use formatting alone with the target layoutId and up to 500 zero-based body paragraph numbers across groups. Copy only intended properties from a sample format into set. Use one line spacing and one first-line indent unit per group. Skip formatBlocked and mixed properties. Read the result with layout=true. Preserve the original and save a new output copy. Read the file first. Preserve the author’s voice, evidence, caveats, terminology and citations. Revise only what the task needs. Match one unique phrase or set all for a global edit. Use part, zero-based paragraph and optional UTF-16 offset to disambiguate. PPTX speaker notes require an explicit notes part and paragraph. Existing package parts and surrounding formatting are retained; replacement text inherits its starting run style. XLSX cells take one of value, formula (SUM/AVERAGE/MIN/MAX range) or expression (local A1 arithmetic starting with = and supported functions). Formula caches are recalculated locally.',
       parameters: object(
         {
           ...location,
           outputName: string,
+          reviewId: { ...string, description: 'For comment-targeted replacements only.' },
           replies: object(
             {
               reviewId: string,
@@ -298,6 +300,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
               {
                 find: string,
                 replace: string,
+                commentId: string,
                 all: { type: 'boolean' },
                 part: string,
                 paragraph: integer,
@@ -340,6 +343,7 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
           outputName: string;
           formatting?: FormatRequest;
           replies?: ReplyRequest;
+          reviewId?: string;
           replacements?: import('./office').TextReplacement[];
           cells?: import('./office').CellEdit[];
         };
@@ -376,6 +380,9 @@ export function documentTools(context: CapabilityContext, cache: ReviewCache): A
             changes: edited.changes,
             ...(input.formatting ? { formattedParagraphs: edited.changes } : {}),
             ...(input.replies ? { repliesAdded: edited.changes } : {}),
+            ...(input.reviewId
+              ? { editedCommentIds: input.replacements!.map((r) => r.commentId!) }
+              : {}),
             originalPreserved: true,
             recalculated: edited.recalculated,
             chartUpdates: edited.chartUpdates,
