@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { assertContained, assertNodeMatchesToolchain, assertSafeOutput, assertSafeTree, assertUnchanged, digestFile, FEED_URL, inspectArtifacts, prepareRelease, RELEASE_NOTES, validateBundleFacts, validateManifest, validateProvenance, validateZipEntries, withReleaseAttempt } from '../scripts/release-prepare';
+import { baselineVersion, assertContained, assertNodeMatchesToolchain, assertSafeOutput, assertSafeTree, assertUnchanged, digestFile, FEED_URL, inspectArtifacts, prepareRelease, RELEASE_NOTES, validateBundleFacts, validateManifest, validateProvenance, validateZipEntries, withReleaseAttempt } from '../scripts/release-prepare';
 import { buildCnbDownloadBaseUrl, prepareUpdateFeed } from '../scripts/prepare-update-feed';
 
 const version = '0.6.0';
@@ -75,6 +75,15 @@ async function generated() {
 }
 
 describe('strict local Mac release validation', () => {
+  test('uses the version in the pinned Mac manifest and rejects equal, older or malformed candidates', async () => {
+    const { text } = await generated();
+    expect(baselineVersion(text, '0.7.0')).toBe(version);
+    for (const v of [version, '0.5.1', '0.6.0-beta.2', 'bad']) {
+      expect(() => baselineVersion(text, v)).toThrow('newer');
+    }
+    expect(() => baselineVersion('invalid', '0.7.0')).toThrow();
+  });
+
   test('binds the artifact to its clean build-time source and lockfile', () => {
     const source = 'a'.repeat(40);
     const lock = 'b'.repeat(64);

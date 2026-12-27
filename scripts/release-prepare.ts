@@ -7,13 +7,14 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } fr
 import { execFile } from 'node:child_process';
 import { promisify, parseArgs } from 'node:util';
 import { buildCnbDownloadBaseUrl, prepareUpdateFeed } from './prepare-update-feed';
-import { parseUpdateManifestYaml } from '../apps/desktop/electron/updates';
+import { compareSemver, parseUpdateManifestYaml } from '../apps/desktop/electron/updates';
 
 export const FEED_URL = 'https://updates.dlowapi.me/dlowapi/';
 export const RELEASE_NOTES = 'Mac（Apple Silicon）手动更新。请先保存工作并完全退出 Waven，再打开 DMG，将 Waven 拖入「应用程序」并选择替换。本版未经 Apple 公证。\n\nMac (Apple silicon) manual update. Save your work and quit Waven. Open the DMG, drag Waven to Applications and choose Replace. This build is not notarized by Apple.';
 const exec = promisify(execFile);
 const projectRoot = resolve(import.meta.dir, '..');
-const baselineHash = 'e691f4cec9869cc23220e18d98a708b092cf0bf6515d1be699df65b22a4fc0f7';
+// Rechecked against both the public Mac feed and the origin before 0.7.0.
+const baselineHash = '0d2f640965e36a1c365883d83830117421a9b5bb361a87c17162f6f69b8717e6';
 
 export interface FileDigest {
   name: string;
@@ -352,6 +353,13 @@ export async function withReleaseAttempt<T>(options: PrepareReleaseOptions, vali
   }
 }
 
+export function baselineVersion(text: string, candidate: string) {
+  const live = parseUpdateManifestYaml(text, FEED_URL, false, 'arm64', 'darwin');
+  requireCondition(live?.preferredDownloadUrl, 'Cannot read the existing Mac download');
+  requireCondition(compareSemver(candidate, live.version) > 0, 'Release must be newer than the live Mac version');
+  return live.version;
+}
+
 export async function prepareRelease(options: PrepareReleaseOptions) {
   return withReleaseAttempt(options, (statusPath, previousReceiptPath) => validateRelease(options, statusPath, previousReceiptPath));
 }
@@ -367,8 +375,10 @@ async function validateRelease(options: PrepareReleaseOptions, attemptStatusPath
   requireCondition(outputRelative.startsWith(`..${sep}`) || outputRelative === '..' || isAbsolute(outputRelative), 'Output must be outside artifact directory');
   // No credentials or remote writes are accepted by this command. The baseline is an anonymous snapshot taken separately.
   const snapshot = resolve(options.onlineBaseline ?? join(root, '.local/release-baseline/electron-mac.yml'));
-  const online = await digestFile(snapshot);
-  requireCondition(online.sha256 === baselineHash, 'Online baseline changed or snapshot invalid; review concurrent release before proceeding');
+  const feedBytes = await readFile(snapshot);
+  const onlineHash = createHash('sha256').update(feedBytes).digest('hex');
+  requireCondition(onlineHash === baselineHash, 'Online baseline changed or snapshot invalid; review concurrent release before proceeding');
+  const liveVersion = baselineVersion(feedBytes.toString('utf8'), options.version);
   const sourceSha = await command('git', ['rev-parse', 'HEAD'], root);
   const dirty = await command('git', ['status', '--porcelain', '--untracked-files=normal'], root);
   requireCondition(!dirty, `Release source is not clean: ${dirty}`);
@@ -440,7 +450,7 @@ async function validateRelease(options: PrepareReleaseOptions, attemptStatusPath
     tools: { node: nodeVersion, bun: bunVersion, macOS: await command('/usr/bin/sw_vers', ['-productVersion']) },
     recordedAt: new Date().toISOString(), artifactBuildTime: (await stat(app)).mtime.toISOString(),
     releaseDir, manifest: { path: feed.feedFiles[0], ...manifest },
-    onlineBaseline: { path: snapshot, version: '0.5.1', sha256: online.sha256 },
+    onlineBaseline: { path: snapshot, version: liveVersion, sha256: onlineHash },
     artifacts: before, checksumFile: { path: feed.checksumFile, ...checksums }, uploadPlan: feed.uploadPlanFile,
     checks: { archiveIntegrity: 'pass', extractedAppIdentity: 'pass', coreFileEquality: 'pass', adHocIntegrity: 'pass', clientRouting: 'pass', gatekeeperFirstOpen: 'not-tested', finderInstall: 'not-tested', upgrade051: 'not-tested', realModel: 'not-tested', publicDownload: 'phase-B-not-tested' },
   };
