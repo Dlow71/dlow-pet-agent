@@ -225,7 +225,7 @@ export default function WordView({
                 throw new Error('Select text in a single paragraph');
               return [range];
             },
-            async reveal({ at, commentRanges }, comment) {
+            async reveal({ at, commentRanges }, comment, pictureParagraph) {
               if (at.kind !== 'docx') throw new Error('Cannot locate selection');
               const serial = ++navigation.current;
               const current = () => serial === navigation.current && !!frame.current;
@@ -259,6 +259,7 @@ export default function WordView({
               // page even after pagination. Avoid walking the DOM on every frame.
               const until = performance.now() + 45000;
               let interval = 16;
+              let positionedPicture = false;
               while (current() && performance.now() < until) {
                 await new Promise<void>((resolve) => setTimeout(resolve, interval));
                 interval = Math.min(150, interval * 2);
@@ -285,6 +286,24 @@ export default function WordView({
                 const box = viewport.getBoundingClientRect(),
                   rect = line.getBoundingClientRect();
                 if (rect.height <= 0 || box.height <= 0) continue;
+                if (pictureParagraph && !positionedPicture) {
+                  const figure = CSS.escape(pictureParagraph);
+                  const pic = viewport
+                    .querySelector<HTMLElement>(
+                      `:is([data-para-id="${figure}"],.layout-paragraph[data-block-id="${figure}"]) .layout-run-image`,
+                    )
+                    ?.getBoundingClientRect();
+                  // The mirrored paragraph has no height. Only include a
+                  // nearby painted image if the selected ink stays visible.
+                  if (pic && pic.height > 0 && pic.bottom <= rect.top + 2) {
+                    const spare = box.height - (rect.bottom - pic.top);
+                    if (spare >= 4 && (pic.top < box.top || rect.bottom > box.bottom)) {
+                      positionedPicture = true;
+                      viewport.scrollTop += pic.top - box.top - Math.min(54, spare / 3);
+                      continue;
+                    }
+                  }
+                }
                 if (rect.bottom <= box.top || rect.top >= box.bottom) {
                   viewport.scrollTop += rect.top - box.top - box.height / 2 + rect.height / 2;
                   continue;

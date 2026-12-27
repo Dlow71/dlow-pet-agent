@@ -1,4 +1,5 @@
 import { readWordParts } from './word-parts';
+import { numberedCaption } from '../../contracts/src/numbered-objects';
 import type { Element } from '@xmldom/xmldom';
 import { parseWordXml } from './word-feedback';
 
@@ -57,15 +58,16 @@ function caption(p: Element | undefined) {
     .join('')
     .replace(/\s+/g, ' ')
     .trim();
-  return /^(?:图|图表|Fig(?:ure)?\.?)\s*[\dA-Z一二三四五六七八九十]/i.test(text) &&
-    text.length <= 200
+  return numberedCaption(text, 'figure') ||
+    (text.length <= 200 && /^(?:图表?|Fig(?:ure)?\.?)\s*[A-Z](?=\s|$|[:：])/i.test(text))
     ? text
     : '';
 }
-export function wordFigures(bytes: Uint8Array, start = 0, limit = 6) {
+export function wordFigures(bytes: Uint8Array, at: number | { paragraph: number } = 0, limit = 6) {
   if (
-    !Number.isSafeInteger(start) ||
-    start < 0 ||
+    (typeof at === 'number'
+      ? !Number.isSafeInteger(at) || at < 0
+      : !Number.isSafeInteger(at?.paragraph) || at.paragraph < 1) ||
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
     limit > 6
@@ -107,7 +109,11 @@ export function wordFigures(bytes: Uint8Array, start = 0, limit = 6) {
     const path = id && targets.get(id);
     if (path) figures.push({ paragraph: i + 1, path, caption: caption(paragraphs[i + 1]) });
   }
-  const page = figures.slice(start, start + limit);
+  // Source ordinals and gallery positions differ after filtering. A request
+  // for an unsupported drawing must never return the next eligible image.
+  const start =
+    typeof at === 'number' ? at : figures.findIndex((item) => item.paragraph === at.paragraph);
+  const page = start < 0 ? [] : figures.slice(start, start + (typeof at === 'number' ? limit : 1));
   const media: Record<string, Uint8Array> = page.length
     ? readWordParts(bytes, new Set(page.map((p) => p.path)))
     : {};

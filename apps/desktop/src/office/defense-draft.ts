@@ -1,4 +1,5 @@
 import { defenseCopy, type DefenseSlide } from '../../../../packages/contracts/src/defense';
+import { numberedCaption } from '../../../../packages/contracts/src/numbered-objects';
 import type { OfficeDesign } from '../../../../packages/contracts/src/office-design';
 import { composeSlide, type SlidePlan } from '../../../../packages/contracts/src/slide-layout';
 
@@ -91,9 +92,7 @@ export function excerptSlide(source: Excerpt, id: number): DefenseSlide {
 function exhibit(page: DraftSlide, zh: boolean) {
   const { table, picture } = page;
   const label = table?.caption || picture?.origin?.caption || '';
-  const id = label.match(
-    /^(?:图表?|表|Fig(?:ure)?\.?|Table)\s*(?:[A-Z][.-]?)?(?:\d+|[一二三四五六七八九十]+)(?:[-–.－]\d+)*/i,
-  )?.[0];
+  const id = numberedCaption(label, table ? 'table' : 'figure')?.label;
   const number = id && id.length <= 22 ? id : '';
   if (
     table &&

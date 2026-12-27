@@ -10,7 +10,10 @@ export type Illustrated = SlidePicture & {
   origin?: { caption: string; paragraph: number };
 };
 export type Thumbnail = Illustrated & { position: number; paragraph: number };
-export type FigureJob = { kind: 'list' | 'select'; offset: number } | { kind: 'file' };
+export type FigureJob =
+  | { kind: 'list' | 'select'; offset: number }
+  | { kind: 'file' }
+  | { kind: 'paragraph'; paragraph: number };
 export type FigureResult =
   { items: Thumbnail[]; total: number; skipped: boolean } | { image: Illustrated };
 
@@ -81,9 +84,16 @@ async function encode(bytes: Uint8Array, alt: string, thumbnail = false): Promis
 }
 export async function slideImages(bytes: Uint8Array, job: FigureJob): Promise<FigureResult> {
   if (job.kind === 'file') return { image: await encode(bytes, '') };
-  const page = wordFigures(bytes, job.offset, job.kind === 'list' ? 6 : 1);
-  if (job.kind === 'select') {
-    if (!page.items[0]) throw rejected();
+  const page = wordFigures(
+    bytes,
+    job.kind === 'paragraph' ? job : job.offset,
+    job.kind === 'list' ? 6 : 1,
+  );
+  if (job.kind !== 'list') {
+    if (!page.items[0])
+      throw new Error(
+        'This figure could not be confirmed. Choose a visible PNG or JPEG on the slide.',
+      );
     const { bytes, caption, paragraph } = page.items[0];
     return { image: { ...(await encode(bytes, caption)), origin: { caption, paragraph } } };
   }

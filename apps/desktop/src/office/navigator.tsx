@@ -1,5 +1,6 @@
 import { useWording, WordingNote, WordingText } from './wording';
 import { CitationLink } from './citation-link';
+import { figureIndex, matchingFigures, type PaperObject } from './figure-index';
 import { SubmissionCheck } from './submission-check';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +20,7 @@ import type { DeskFormat } from '../../../../packages/contracts/src/office';
 
 type NavigatorProps = {
   checks?: boolean;
+  fromPaper?: (item: PaperObject) => void;
   file: { name: string; bytes: Uint8Array };
   feedback: () => void;
   pieces: Piece[];
@@ -30,6 +32,7 @@ type NavigatorProps = {
 
 export function Navigator({
   checks,
+  fromPaper,
   file,
   feedback,
   pieces,
@@ -55,6 +58,12 @@ export function Navigator({
   const match = useMemo(() => matchQuery(query), [query]);
   const citations = mode === 'Citations';
   const wording = mode === 'Wording';
+  const exhibits = mode === 'Figures and tables';
+  const objects = useMemo(() => (exhibits ? figureIndex(pieces) : undefined), [pieces, exhibits]);
+  const figures = useMemo(
+    () => (objects ? matchingFigures(objects.links, query) : []),
+    [objects, query],
+  );
   const scan = useWording(pieces, wording);
   const needle = citationNumbers(query.trim());
   const links = useMemo(
@@ -72,7 +81,7 @@ export function Navigator({
     [data, match, query, citations, needle],
   );
   const candidates = useMemo<(Finding & { highlight?: WritingHint })[]>(() => {
-    if (mode === 'Citations') return [];
+    if (mode === 'Citations' || exhibits) return [];
     if (wording) return scan.items;
     const pages = new Set<number>();
     function firstOnPage(piece: Piece) {
@@ -95,9 +104,10 @@ export function Navigator({
                 (mode === 'Slide titles' && firstOnPage(p))),
           )
           .map((piece) => ({ piece, message: '', detail: '' }));
-  }, [mode, pieces, data, wording, scan.items]);
+  }, [mode, pieces, data, wording, scan.items, exhibits]);
   const search = useMemo(() => navigationSearch(candidates), [candidates]);
   const items = useMemo(() => search(query), [search, query]);
+  const count = citations ? links.length : exhibits ? figures.length : items.length;
   return (
     <>
       <div className="os-search">
@@ -116,7 +126,7 @@ export function Navigator({
         {[
           'All',
           ...(word
-            ? ['Outline', 'Citations', 'Checks', 'Wording']
+            ? ['Outline', 'Citations', 'Figures and tables', 'Checks', 'Wording']
             : format === 'xlsx'
               ? ['Formulas']
               : format === 'pptx'
@@ -135,14 +145,36 @@ export function Navigator({
             {x === 'Checks' && data.findings.length > 0 ? ' ' + data.findings.length : ''}
           </button>
         ))}
-        {(mode !== 'Checks' || !!query.trim()) && (
-          <small>{citations ? links.length : items.length}</small>
-        )}
+        {(mode !== 'Checks' || !!query.trim()) && <small>{count}</small>}
       </div>
       {data.partial && (citations || mode === 'Checks') && (
         <p className="os-warning">
           {t('The citation index is partial. Check the remaining entries in the document.')}
         </p>
+      )}
+      {objects && (
+        <>
+          <p className="os-info">
+            {t(
+              'Match mentions to numbered captions below figures or above tables. Reviews include caption text only.',
+            )}
+          </p>
+          {objects.partial && (
+            <p className="os-warning">
+              {t('Only part of the document was indexed. Check remaining captions in the file.')}
+            </p>
+          )}
+          {figures.slice(0, limit).map((link) => (
+            <CitationLink
+              key={link.key}
+              link={link}
+              locate={locate}
+              add={add}
+              fromPaper={fromPaper}
+              partial={objects.partial}
+            />
+          ))}
+        </>
       )}
       {citations && (
         <>
@@ -193,7 +225,7 @@ export function Navigator({
           )}
         </small>
       )}
-      {!scan.pending && (format === 'pdf' || !!query.trim()) && !items.length && (
+      {!scan.pending && (format === 'pdf' || !!query.trim()) && !count && (
         <p className="os-info">{t(pieces.length ? 'No matches' : 'No readable text')}</p>
       )}
       {items.length > 1 &&
@@ -279,10 +311,10 @@ export function Navigator({
           </article>
         );
       })}
-      {!scan.pending && mode !== 'Checks' && !query.trim() && !items.length && !links.length && (
+      {!scan.pending && mode !== 'Checks' && format !== 'pdf' && !query.trim() && !count && (
         <p className="os-info">{t('No matches in this view')}</p>
       )}
-      {(items.length > limit || links.length > limit) && (
+      {count > limit && (
         <button className="os-link" onClick={() => setLimit(limit + 45)}>
           {t('Read more')}
         </button>

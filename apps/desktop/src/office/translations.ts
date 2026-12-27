@@ -1,4 +1,23 @@
 export const officeChinese: Record<string, string> = {
+  'Figures and tables': '图表关联',
+  'Match mentions to numbered captions below figures or above tables. Reviews include caption text only.':
+    '按编号关联正文、图下题注和表上题注。与正文一起审阅时，只引用题注文字。',
+  'Only part of the document was indexed. Check remaining captions in the file.':
+    '图表索引只涵盖部分段落，请在原稿核对其余题注。',
+  'Caption not confirmed': '未定位到对应题注',
+  'Multiple captions with this number': '有多个同号题注',
+  'Mentioning paragraphs': '处正文提及',
+  'Make a slide with this figure': '用这张图做 PPT',
+  'Make a slide with this table': '用这张表做 PPT',
+  'Choose the matching caption to review the text.': '先选定题注，再对照正文审阅。',
+  'Use this caption': '选择此题注',
+  'Review text with caption': '结合题注审阅正文',
+  'This table could not be confirmed. Paste its visible cells into a slide instead.':
+    '未能核实原表，请复制需要的可见单元格，在答辩草稿中粘贴。',
+  'This figure could not be confirmed. Choose a visible PNG or JPEG on the slide.':
+    '未能核实原图。请在答辩草稿中选择可见的 PNG 或 JPEG 图片。',
+  'Remove the voice sample selection before using this caption as a source.':
+    '此题注已选为文风样本。要用作资料，请先取消文风样本选择。',
   'Change {{n}} of {{count}}': '改动 {{n}} / {{count}}',
   'Next edit': '下一处改动',
   'Previous edit': '上一处改动',

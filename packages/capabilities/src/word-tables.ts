@@ -1,4 +1,5 @@
 import type { Element } from '@xmldom/xmldom';
+import { numberedCaption } from '../../contracts/src/numbered-objects';
 import { parseWordXml } from './word-feedback';
 import { readWordParts } from './word-parts';
 
@@ -171,7 +172,9 @@ export function wordTables(bytes: Uint8Array): WordTables {
     const label =
       p?.namespaceURI === ns && p.localName === 'p' && ordinary(p, blocked) ? text(p)?.trim() : '';
     const caption =
-      label && label.length <= 200 && /^(?:表|Table)\s*[\dA-Z一二三四五六七八九十]/i.test(label)
+      label &&
+      (numberedCaption(label, 'table') ||
+        (label.length <= 200 && /^(?:表|Table)\s*[A-Z](?=\s|$|[:：])/i.test(label)))
         ? label
         : '';
     items.push({ paragraph, caption, rows });

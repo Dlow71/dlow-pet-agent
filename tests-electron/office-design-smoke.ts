@@ -321,6 +321,16 @@ export async function checkThesisNavigation(
           })),
         ],
       ),
+      { kind: 'paragraph', text: 'Table B.1 compares two time slots.' },
+      {
+        kind: 'table',
+        caption: '表 B-1　Evening counts',
+        rows: [
+          ['Hour', 'Trips'],
+          ['17', '14,208'],
+          ['18', '14,038'],
+        ],
+      },
     ],
   });
   const name = 'navigation.docx';
@@ -407,9 +417,31 @@ export async function checkThesisNavigation(
   await action(/^(Previous edit|上一处改动)$/).click();
   assert.equal(await pair.locator('ins').evaluate((el) => el.scrollTop), 0);
   await action(/^(Discard|丢弃|放弃)$/).click();
+  await page.locator('.os-rail nav button').nth(1).click();
+  await action(/^(Figures and tables|图表关联)$/).click();
+  const query = pane.locator('.os-search input');
+  await query.fill('表Ｂ－１');
+  const match = pane.locator('article').filter({ hasText: 'Evening counts' });
+  await match.waitFor();
+  assert.equal(await pane.locator('article').count(), 1);
+  assert.doesNotMatch(await pane.innerText(), /没有匹配项|No matches/);
+  await match.locator('details summary').click();
+  await match.getByText('Table B.1 compares two time slots.').waitFor();
+  await proof(page, 'table-link');
+  await action(/Make a slide with this table|用这张表做 PPT/).click();
+  const titleField = pane.locator('.os-slide-edit textarea').first();
+  assert.equal(await titleField.inputValue(), 'Evening counts');
+  const proofText = await page.locator('.os-stage .os-slide-proof').textContent();
+  assert.match(proofText!, /14,208/);
+  assert.match(proofText!, /14,038/);
+  assert.doesNotMatch(proofText!, /5\.13/);
+  await proof(page, 'table-link-slide');
+  await action(/Back to selections|返回选段/).click();
+  await action(/^(Discard|丢弃|放弃)$/).click();
+  assert.equal(await pane.locator('.os-selection-heading').count(), 2);
   await page.locator('.os-top button').first().click();
   await page.locator('.office-studio').waitFor({ state: 'hidden' });
   console.log(
-    'Verified automatic contents, returning from reading view and full-width page entry.',
+    'Verified automatic contents, page entry, word-level differences and one-slide export preview from a cross-referenced table.',
   );
 }

@@ -13,6 +13,8 @@ import { FeedbackPanel, type FeedbackJump } from './feedback-panel';
 import type { PageTarget, PdfReference } from './pdf-view';
 import type { FeedbackEntry } from '../../../../packages/contracts/src/feedback';
 import { DefensePanel } from './defense-panel';
+import { paperSlide } from './paper-slide';
+import { leadingPicture, type PaperObject } from './figure-index';
 import { useDocumentGuard } from '../components/use-document-guard';
 import { placedTable, wordSource, selectedRange } from './slide-tables';
 import { rangeSlide, initialView, cleanSlide, inspectSlide, type DeckView } from './defense-draft';
@@ -806,7 +808,8 @@ export default function Studio({
       if (active.current && n === locateSequence.current) setLocating(true);
     }, 240);
     try {
-      await editor.current.reveal(piece, comment);
+      const picture = doc && !comment ? leadingPicture(doc.pieces, piece) : undefined;
+      await editor.current.reveal(piece, comment, picture);
     } catch (e) {
       if (active.current && n === locateSequence.current) report(e);
     } finally {
@@ -945,6 +948,25 @@ export default function Studio({
         setRequestId('');
       }
     }
+  }
+  function fromPaper(item: PaperObject) {
+    if (!doc || dirty || reviewing || paused || textMode || format !== 'docx') return;
+    const caption = { ...select(item.caption), editable: false };
+    if (scope.some((s) => s.key === caption.key && s.styleOnly))
+      return report(
+        new Error('Remove the voice sample selection before using this caption as a source.'),
+      );
+    void run(async (fresh) => {
+      const draft = await paperSlide(doc, item, (task) => processFile(task, abort.current?.signal));
+      fresh();
+      add([caption], true, (next) => {
+        const id = evidenceOnly(next).findIndex((s) => s.key === caption.key) + 1;
+        if (!id) return report(new Error('Review scope changed'));
+        setSavedDeck(undefined);
+        setDeck(initialView);
+        setSlides([{ ...draft, sources: [id] }]);
+      });
+    });
   }
   function createSlides() {
     if (!slides || !doc || proofs.some((p) => p.problem)) return;
@@ -1645,6 +1667,7 @@ export default function Studio({
               {!dirty && tab === 'Navigate' && (
                 <div className="os-pane">
                   <Navigator
+                    fromPaper={locked || textMode || reviewing || choice ? undefined : fromPaper}
                     checks={openChecks}
                     file={doc}
                     feedback={() => {

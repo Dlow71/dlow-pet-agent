@@ -109,7 +109,7 @@ export type Indexed = {
 export type Editor = {
   save: () => Promise<Uint8Array>;
   capture: (index: Piece[]) => Promise<Slice[]>;
-  reveal: (piece: Piece, comment?: string) => Promise<void>;
+  reveal: (piece: Piece, comment?: string, pictureParagraph?: string) => Promise<void>;
 };
 export type EditorProps = {
   bytes: Uint8Array;

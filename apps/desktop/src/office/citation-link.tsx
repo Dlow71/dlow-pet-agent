@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { BookOpen, LocateFixed } from 'lucide-react';
+import type { FigureLink, PaperObject } from './figure-index';
+import { BookOpen, LocateFixed, Presentation } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { select, type Piece, type Slice } from './document';
 import type { inspectThesis } from './research';
 type Props = {
-  link: ReturnType<typeof inspectThesis>['links'][number];
+  link: ReturnType<typeof inspectThesis>['links'][number] | FigureLink;
+  fromPaper?: (item: PaperObject) => void;
   partial: boolean;
   locate: (p: Piece) => void;
   add: (items: Slice[], focus?: boolean) => void;
@@ -12,13 +14,33 @@ type Props = {
 
 // Keep the duplicate-number choice local to this file and this numbered
 // citation. A different paragraph with the same number is never auto-paired.
-export function CitationLink({
-  link: { number, entry, candidates, uses },
-  locate,
-  add,
-  partial,
-}: Props) {
+export function CitationLink({ link, fromPaper, locate, add, partial }: Props) {
   const { t } = useTranslation();
+  const { uses } = link;
+  const exhibit = 'objects' in link;
+  const entry = exhibit
+    ? link.objects.length === 1
+      ? link.objects[0].caption
+      : undefined
+    : link.entry;
+  const candidates = exhibit
+    ? link.objects.length > 1
+      ? link.objects.map((o) => o.caption)
+      : undefined
+    : link.candidates;
+  const start = (caption: Piece) => {
+    if (!exhibit || !fromPaper) return;
+    const item = link.objects.find((o) => o.caption === caption);
+    if (!item) return;
+    return (
+      <button className="os-link" type="button" onClick={() => fromPaper(item)}>
+        <Presentation size={13} />
+        {t(
+          item.kind === 'figure' ? 'Make a slide with this figure' : 'Make a slide with this table',
+        )}
+      </button>
+    );
+  };
   const [selected, choose] = useState<Piece>();
   const [expanded, expand] = useState(false);
   const [count, show] = useState(12);
@@ -33,24 +55,37 @@ export function CitationLink({
   return (
     <article className="os-block">
       <div className="os-line">
-        <strong>[{number}]</strong>
+        <strong>{exhibit ? link.label : '[' + link.number + ']'}</strong>
         {entry ? (
           jump(entry)
         ) : (
           <span className="os-warning">
-            {t(candidates ? 'Duplicate reference number' : 'No numbered entry found')}
+            {t(
+              exhibit
+                ? candidates
+                  ? 'Multiple captions with this number'
+                  : 'Caption not confirmed'
+                : candidates
+                  ? 'Duplicate reference number'
+                  : 'No numbered entry found',
+            )}
           </span>
         )}
         <small>
-          {uses.length} {t('Citing paragraphs')}
+          {uses.length} {t(exhibit ? 'Mentioning paragraphs' : 'Citing paragraphs')}
         </small>
       </div>
       {entry && <p>{entry.text}</p>}
+      {entry && start(entry)}
       {candidates && (
         <>
           {!!uses.length && (
             <small>
-              {t('Choose the intended entry before reviewing. The document is unchanged.')}
+              {t(
+                exhibit
+                  ? 'Choose the matching caption to review the text.'
+                  : 'Choose the intended entry before reviewing. The document is unchanged.',
+              )}
             </small>
           )}
           {candidates.slice(0, listCount).map((item) => (
@@ -64,11 +99,18 @@ export function CitationLink({
                     aria-pressed={source === item}
                     onClick={() => choose(source === item ? undefined : item)}
                   >
-                    {t(source === item ? 'Selected for review' : 'Use this entry')}
+                    {t(
+                      source === item
+                        ? 'Selected for review'
+                        : exhibit
+                          ? 'Use this caption'
+                          : 'Use this entry',
+                    )}
                   </button>
                 )}
               </div>
               <p>{item.text}</p>
+              {start(item)}
             </div>
           ))}
           {listCount < candidates.length && (
@@ -76,7 +118,7 @@ export function CitationLink({
           )}
         </>
       )}
-      {!uses.length && !partial && (
+      {!uses.length && !partial && !exhibit && (
         <strong className="os-warning">{t('No matching citation')}</strong>
       )}
       {!!uses.length && (
@@ -98,7 +140,13 @@ export function CitationLink({
                   }
                 >
                   <BookOpen size={13} />
-                  {t(source || candidates ? 'Review with citation' : 'Review passage')}
+                  {t(
+                    source || candidates
+                      ? exhibit
+                        ? 'Review text with caption'
+                        : 'Review with citation'
+                      : 'Review passage',
+                  )}
                 </button>
               </div>
             ))}

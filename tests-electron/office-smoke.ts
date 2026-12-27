@@ -439,6 +439,9 @@ try {
         'Verified reverse multi-paragraph selection, both conflict choices, read-only reference and return to the same Word editor.',
       );
       await pane.getByRole('button', { name: /^(Citations|引文关联)$/ }).click();
+      await pane.locator('.os-search input').fill('Study visits');
+      await pane.locator('article').first().waitFor();
+      assert.doesNotMatch(await pane.innerText(), /No matches|没有匹配项/);
       await pane.locator('details summary').first().click();
       await pane.locator('details[open] p').filter({ hasText: 'Study visits' }).first().waitFor();
       assert.match(await pane.innerText(), /Study visits/);
